@@ -26,7 +26,7 @@ Nguyên tắc: engine + eval trước, service sau. Mỗi milestone kết thúc 
 - [ ] `eval/`: sinh cặp copy nguyên văn / sửa nhẹ / đảo câu / cùng chủ đề; script precision/recall → `docs/findings/eval-v0.md`
 
 ## M3 — Kho tài liệu trên Postgres (tuần 6–7)
-- [ ] SQLAlchemy models 10 bảng + Alembic migration đầu
+- [ ] SQLAlchemy models 10 bảng + Alembic migration đầu (`documents`, `checks` có `pages_without_text`, `extractor`)
 - [ ] `PostgresFingerprintRetriever` (1 truy vấn JOIN + GROUP BY), so kết quả với `InMemoryRetriever`
 - [ ] Ingest: lưu câu, fingerprint, cập nhật `hash_df` / `sentence_df`; xóa tài liệu giảm DF
 - [ ] `pipeline_version`; CLI `import-folder`, `reindex --all`, `stats`, `delete-document`
@@ -34,13 +34,14 @@ Nguyên tắc: engine + eval trước, service sau. Mỗi milestone kết thúc 
 
 ## M4 — API + worker (tuần 8–9)
 - [ ] FastAPI theo contract `ARCHITECTURE.md` mục 8; auth `X-API-Key`; upload stream xuống đĩa; magic bytes, dung lượng, số trang, mật khẩu
+- [ ] `summary` của check (GET + webhook) có `pages_without_text`, `extractor`
 - [ ] `request_id` idempotent; trạng thái documents/checks đúng sơ đồ
 - [ ] Celery 4 queue, `prefetch=1`, `acks_late`, time limit, `max_tasks_per_child`; lỗi → `failed` + `error_code`
 - [ ] `Storage` Protocol + `LocalStorage`; xóa file bài check ngay sau khi sinh kết quả
 - [ ] Xuất `openapi.json` vào `docs/` cho bên .NET
 
 ## M5 — Report + highlight (tuần 10–11)
-- [ ] `report.pdf` đủ 7 phần theo `ARCHITECTURE.md` mục 6.1, nguồn `private` ẩn danh
+- [ ] `report.pdf` đủ 7 phần theo `ARCHITECTURE.md` mục 6.1 (mục 1 có số trang không trích được chữ, extractor), nguồn `private` ẩn danh
 - [ ] `highlight.pdf`: annotation theo màu nguồn, popup, số thứ tự khớp report, bookmark
 - [ ] Test trang xoay / cropbox lệch
 - [ ] Font mono cho report (đoạn code, mã tài liệu): Noto Mono thiếu chữ tiếng Việt → chọn Noto Sans Mono hoặc DejaVu Sans Mono, thêm vào Docker image, test in đủ chữ tiếng Việt

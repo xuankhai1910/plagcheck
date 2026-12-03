@@ -57,7 +57,7 @@ Service gồm 12 module. 4 module đầu là hạ tầng thông thường; modul
 
 - **Nhiệm vụ:** PDF → danh sách trang → dòng → từ, mỗi từ có `bbox`, font, cỡ chữ.
 - **Công nghệ:** **pdfplumber** (dựa trên pdfminer.six) làm chính; `pdftotext` (poppler) làm đường dự phòng/so chéo. Lý do chọn xem mục 5 (đã test thật).
-- **Cách làm:** phát hiện trang scan (gần như không có text nhưng có ảnh lớn); phát hiện text rác do font cũ (VNI/TCVN3) bằng tỷ lệ âm tiết tiếng Việt hợp lệ; sửa ligature (`ﬁ` → `fi`), gộp từ bị ngắt dòng bằng gạch nối.
+- **Cách làm:** pdfplumber `extract_words(x_tolerance=1.5, use_text_flow=True)`; phát hiện trang scan (gần như không có text nhưng có ảnh phủ gần hết trang) và PDF không có lớp text; phát hiện text rác do font cũ (VNI/TCVN3) bằng tỷ lệ âm tiết tiếng Việt hợp lệ; text kém hoặc nhiều từ dính thì chạy lại bằng `pdftotext -bbox-layout` và giữ bản tốt hơn (mục 5.2); sửa ligature (`ﬁ` → `fi`), gộp từ bị ngắt dòng bằng gạch nối.
 - **Khó:** có. Phần này quyết định 50% chất lượng toàn hệ thống.
 
 ### 3.6 Structure analyzer (phân loại vùng)
@@ -69,7 +69,7 @@ Service gồm 12 module. 4 module đầu là hạ tầng thông thường; modul
   - Header/footer: cùng một chuỗi lặp lại ở cùng vị trí y trên nhiều trang.
   - Tài liệu tham khảo: từ tiêu đề `TÀI LIỆU THAM KHẢO` đến hết (hoặc đến `PHỤ LỤC`).
   - Caption: dòng bắt đầu `Hình x.y`, `Bảng x.y`.
-  - Code: font monospace (pdfplumber cho biết tên font).
+  - Code: font monospace (pdfplumber cho biết tên font). Tài liệu đi đường dự phòng `pdftotext` không có tên font → luật này tắt cho tài liệu đó và ghi vào stats.
   - Bìa: mọi trang trước `LỜI CẢM ƠN` / `LỜI MỞ ĐẦU` / `CHƯƠNG 1`.
 - **Khó:** mỗi khoa một mẫu trình bày. Cần test trên nhiều PDF thật; luật sẽ phải bổ sung dần.
 
@@ -198,12 +198,35 @@ Nguyên nhân: PDF từ LaTeX không chứa ký tự dấu cách; thư viện ph
 
 Bài học: **bộ test trích xuất phải có trong eval set** (PDF từ Word, LaTeX, Google Docs, bản in ra PDF, font cũ) và chạy lại mỗi khi đổi thư viện.
 
-Các kiểm tra bắt buộc trước khi xử lý tiếp:
+### 5.1 Đo lại ở M0 (2026-12-03)
 
-- **Text rác:** tỷ lệ token là âm tiết tiếng Việt hợp lệ < 80% → lỗi `UNREADABLE_TEXT`.
-- **Từ dính:** tỷ lệ token dài bất thường cao → chạy lại bằng poppler, giữ bản tốt hơn.
-- **Scan:** > 30% số trang gần như không có text → lỗi `SCANNED_PDF` (OCR để sau v1).
-- **Giới hạn:** ≤ 50 MB, ≤ 400 trang, không mật khẩu (giá trị cấu hình được).
+Spike `eval/extract_spike.py` trên 33 mẫu, chi tiết ở `docs/findings/extraction.md`. 30 mẫu là bản Chrome in từ trình xem tài liệu trên web: chỉ dùng để kiểm độ bền, **không** dùng để chốt ngưỡng. 3 mẫu là PDF gốc (2 LaTeX, 1 Word đi qua công cụ chuyển đổi). Kho thật là PDF gốc (bài nộp qua app chính, file từ thư viện số của trường), nên các ngưỡng ghi `TẠM` dưới đây chờ đo lại trên PDF Word xuất thẳng (Save as PDF).
+
+### 5.2 Cổng chất lượng
+
+Chạy theo thứ tự, trước mọi bước so khớp. `CHỐT` = đã duyệt; `TẠM` = giá trị khởi đầu. Mọi số nằm trong `config.py` (nhóm `extraction`, `quality`, `limits`).
+
+1. **Giới hạn:** ≤ 50 MB, ≤ 400 trang, không mật khẩu (cấu hình được) → `TOO_LARGE` / `ENCRYPTED_PDF`.
+2. **Scan hoặc không có lớp text** → `SCANNED_PDF` (OCR để sau v1):
+   - Trang gần trống: < 50 ký tự khác khoảng trắng (`TẠM`).
+   - Trang giống scan: trang gần trống có ảnh phủ ≥ 80% diện tích trang (`CHỐT`).
+   - `SCANNED_PDF` khi trang giống scan > 30% số trang (`CHỐT`) **hoặc** trang gần trống > 70% số trang (`TẠM`). Vế sau bắt PDF không có lớp text mà cũng không có ảnh lớn (ví dụ chữ vẽ thành đường vector). Không thêm mã lỗi riêng: `SCANNED_PDF` nghĩa là "không có lớp text, cần OCR".
+   - Trang hình (ảnh phủ < 80% trang) và trang trắng không tính là scan: tài liệu nhiều trang hình hoặc khoảng 40% trang trắng vẫn được kiểm tra.
+   - Tài liệu qua cổng vẫn ghi `pages_without_text` (số trang gần trống) vào kết quả và report, để trang scan lẻ không bị bỏ qua lặng lẽ.
+3. **Trích xuất:** pdfplumber `extract_words(x_tolerance=1.5, use_text_flow=True)`. `use_text_flow` là `TẠM`: nó đọc theo thứ tự trong PDF, có thể đảo thứ tự ở trang có bảng, text box, 2 cột → đo lại trên PDF Word xuất thẳng.
+4. **Chọn extractor** (cơ chế `CHỐT`, ngưỡng `TẠM`):
+   - Tỷ lệ hợp lệ thô = số âm tiết hợp lệ / số token có chữ cái.
+   - Token dính = không phải âm tiết hợp lệ, có chữ tiếng Việt, tách được thành ≥ 2 âm tiết hợp lệ.
+   - Tỷ lệ hợp lệ thô < 80% hoặc token dính > 2% → chạy lại bằng `pdftotext -bbox-layout` (giữ tọa độ từ cho highlight; timeout 120 s).
+   - Giữ bản tốt hơn: tỷ lệ hợp lệ thô cao hơn; hòa thì ít token dính hơn; vẫn hòa thì giữ pdfplumber.
+   - Ghi extractor đã dùng (`pdfplumber` / `pdftotext`) vào kết quả. Bản `pdftotext` không có tên font → luật vùng `code` tắt (mục 3.6), ghi vào stats.
+5. **Text đọc được**, xét trên bản đã chọn; không đạt → `UNREADABLE_TEXT` (cơ chế `CHỐT`, ngưỡng `TẠM`):
+   - (a) Token ASCII không phải âm tiết (tiếng Anh, code) chỉ được bỏ khỏi mẫu số nếu **trông như chữ**: chỉ gồm chữ cái, có ít nhất 1 nguyên âm, dài ≤ 20. Trong các token ASCII không phải âm tiết, tỷ lệ trông như chữ < 80% → `UNREADABLE_TEXT` (chặn font hỏng sinh rác ASCII).
+   - (b) Mẫu số = token có chữ cái − token ASCII trông như chữ. Mẫu số < 30% số token có chữ cái (tài liệu chủ yếu tiếng Anh) → chỉ xét (a).
+   - (c) Còn lại: âm tiết hợp lệ / mẫu số < 80% → `UNREADABLE_TEXT` (font mã cũ VNI/TCVN3, chữ vỡ).
+   - **Âm tiết hợp lệ** (`CHỐT`): phụ âm đầu + vần đúng chính tả, tối đa 1 dấu thanh, không kiểm luật k/gh/ngh; so sau khi NFC và bỏ dấu câu hai đầu token. Từ tiếng Anh trùng dạng âm tiết ("do", "the") vẫn tính hợp lệ.
+
+Bộ kiểm tra bắt buộc của cổng (fixture tổng hợp + mẫu thật): xem `docs/PLAN.md`, M1.
 
 ## 6. Report PDF và file highlight
 
@@ -213,7 +236,7 @@ Mỗi lần check sinh 2 file giống Coopy, nhưng nhóm theo đoạn, có đi�
 
 - **Công nghệ:** template HTML/CSS (Jinja2) → PDF bằng WeasyPrint; nhúng font tiếng Việt (ví dụ Noto Serif/Noto Sans). Một template, sửa bằng CSS, không cần vẽ PDF bằng tay như ReportLab.
 - **Cấu trúc:**
-  1. Thông tin tài liệu: tên file (decode đúng), tác giả, thời gian nộp/trả, số trang, số câu, số từ hợp lệ, **số tài liệu đã đối chiếu**, phiên bản kho.
+  1. Thông tin tài liệu: tên file (decode đúng), tác giả, thời gian nộp/trả, số trang, **số trang không trích được chữ** (`pages_without_text`), extractor đã dùng, số câu, số từ hợp lệ, **số tài liệu đã đối chiếu**, phiên bản kho.
   2. Kết quả tổng: `word_coverage` (số lớn) + `sentence_ratio`; tách theo nhóm nguồn; mức cảnh báo; tách nguyên văn / gần nguyên văn.
   3. Phần bị loại trừ: số từ theo từng loại (bìa, mục lục, tham khảo, caption, câu ngắn, câu phổ biến).
   4. Bảng nguồn: màu, tên/metadata (ẩn danh nếu `private`), % đóng góp (cộng đúng bằng % tổng), số đoạn.
@@ -238,12 +261,12 @@ Mười bảng; hai bảng lớn nhất là `fingerprints` (\~6.000 dòng/tài l
 | --- | --- | --- |
 | `api_clients` | id, name, key\_hash, webhook\_url, webhook\_secret | App .NET là client đầu tiên |
 | `sources` | id, code, name, kind (`internal` / `external` / `internet`), default\_visibility | Dùng để tách % theo nhóm nguồn |
-| `documents` | id, external\_id (unique), source\_id, collection, title, author, year, faculty, visibility, status, error\_code, file\_path, sha256, page\_count, token\_count, **pipeline\_version** | Kho tài liệu; `pipeline_version` cho biết tài liệu nào cần index lại khi đổi thuật toán |
+| `documents` | id, external\_id (unique), source\_id, collection, title, author, year, faculty, visibility, status, error\_code, file\_path, sha256, page\_count, pages\_without\_text, extractor, token\_count, **pipeline\_version** | Kho tài liệu; `pipeline_version` cho biết tài liệu nào cần index lại khi đổi thuật toán |
 | `document_sentences` | doc\_id, sent\_no, page, zone, text, token\_count, sent\_hash | Hiển thị câu nguồn + trang nguồn trong report |
 | `fingerprints` | hash (bigint), doc\_id, pos | Index trên `hash` (truy xuất) và `doc_id` (xóa) |
 | `hash_df` | hash, df | Cập nhật khi ingest/xóa; lọc hash phổ biến |
 | `sentence_df` | sent\_hash, df | Lọc câu phổ biến |
-| `checks` | id, request\_id (unique), client\_id, status, error\_code, sha256, page\_count, params (jsonb), corpus\_size, timings (jsonb), expires\_at | Không có bảng fingerprint cho bài check |
+| `checks` | id, request\_id (unique), client\_id, status, error\_code, sha256, page\_count, pages\_without\_text, extractor, params (jsonb), corpus\_size, timings (jsonb), expires\_at | Không có bảng fingerprint cho bài check |
 | `check_results` | check\_id, word\_coverage, sentence\_ratio, level, matched\_sources, summary (jsonb), matches (jsonb), report\_path, highlight\_path | `matches` + 2 file bị xóa khi hết TTL; các cột số giữ lại |
 | `outbox_events` | id, client\_id, type, payload, attempts, next\_attempt\_at, delivered\_at | Webhook tin cậy |
 
@@ -283,14 +306,16 @@ Webhook gửi tới URL đã đăng ký của client:
   "check_id": "chk_01J…",
   "request_id": "dotnet-req-123",
   "summary": { "word_coverage": 0.124, "sentence_ratio": 0.081, "level": "medium",
-               "matched_sources": 5, "documents_compared": 8421 },
+               "matched_sources": 5, "documents_compared": 8421,
+               "pages_without_text": 2, "extractor": "pdfplumber" },
   "files": { "report": "/v1/checks/chk_01J…/report.pdf",
              "highlight": "/v1/checks/chk_01J…/highlight.pdf" },
   "expires_at": "2026-12-05T10:00:00Z"
 }
 ```
 
-- Event khác: `check.failed` (kèm `error_code`: `SCANNED_PDF`, `UNREADABLE_TEXT`, `ENCRYPTED_PDF`, `TOO_LARGE`, `INTERNAL`), `document.indexed`, `document.failed`.
+- Event khác: `check.failed` (kèm `error_code`: `SCANNED_PDF`, `UNREADABLE_TEXT`, `ENCRYPTED_PDF`, `TOO_LARGE`, `INTERNAL`), `document.indexed`, `document.failed`. `SCANNED_PDF` dùng cho mọi PDF không có lớp text, kể cả không có ảnh (mục 5.2). Contract chưa có trường `message`/`detail` nên chưa trả lý do (`image_pages` / `no_text_layer`).
+- `pages_without_text`, `extractor` trong `summary` là trường thêm sau M0 (chỉ thêm, không đổi trường cũ).
 - Header: `X-Signature: sha256=<HMAC(secret, timestamp + "." + body)>`, `X-Timestamp`. Phía .NET: kiểm chữ ký, từ chối nếu lệch giờ > 5 phút, xử lý idempotent theo `event_id`, trả 2xx thật nhanh rồi tải file sau.
 
 **Retention** (trả lời câu hỏi của mày về lịch sử): đúng, % trùng phải giữ lâu dài, nhưng **nơi giữ chính là DB của .NET** — .NET lưu `summary` từ webhook cùng 2 file PDF, Angular đọc từ đó. Service:

@@ -30,7 +30,7 @@ src/plagcheck/
   config.py                 # Settings: mọi ngưỡng + đường dẫn + secrets
   engine/                   # LÕI THUẦN: không import service/, sqlalchemy, celery, fastapi
     models.py               # dataclass: Word, Line, Page, Token, Sentence, Fingerprint, Match, Passage, CheckStats
-    extract/                # pdfplumber (chính), poppler (dự phòng), quality.py (UNREADABLE_TEXT, SCANNED_PDF, từ dính)
+    extract/                # pdfplumber (chính), pdftotext -bbox-layout (dự phòng), quality.py (cổng SCANNED_PDF / UNREADABLE_TEXT, chọn extractor; ARCHITECTURE 5.2)
     zones.py                # cover/toc/list_of_figures/header_footer/caption/body/references/appendix/code
     normalize.py            # NFC, thống nhất bỏ dấu, lowercase, <num>, giữ map về từ gốc
     segment.py              # cắt câu bằng luật
@@ -80,6 +80,7 @@ docs/
 - Không `print`; dùng `structlog`. Log không chứa nội dung văn bản của bài check.
 - Lỗi nghiệp vụ dùng exception có `error_code` (`SCANNED_PDF`, `UNREADABLE_TEXT`, `ENCRYPTED_PDF`, `TOO_LARGE`, `INTERNAL`).
 - Văn bản tiếng Việt: luôn NFC trước khi so sánh; test phải có ca `hoà/hòa`, `thuỷ/thủy`, ligature `ﬁ`, từ ngắt dòng bằng gạch nối, PDF xuất từ LaTeX (không có ký tự dấu cách).
+- Cổng chất lượng (ARCHITECTURE mục 5.2): test phải có PDF nhiều trang hình, PDF ~40% trang trắng (cả hai phải qua), PDF chữ vẽ thành vector (`SCANNED_PDF`), font hỏng sinh rác toàn ASCII (`UNREADABLE_TEXT`), tài liệu chủ yếu tiếng Anh (phải qua).
 
 ## 7. Báo cáo cuối mỗi milestone
 
