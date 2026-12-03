@@ -65,7 +65,7 @@ Nguyên tắc: engine + eval trước, service sau. Mỗi milestone kết thúc 
   tài liệu tham khảo, phụ lục, code (font monospace).
   - Tài liệu đi đường pdftotext không có tên font, nên luật `code` tắt và stats ghi `code_rule_disabled`.
   - Test chạy cả hai đường. Số đo: `docs/findings/zones.md`.
-- [ ] **10. Đo trên mẫu thật.**
+- [x] **10. Đo trên mẫu thật.**
   - Target `make gate-check` (trong Docker) chạy cổng của engine trên `data/samples/` và fixture tổng hợp,
     so với `eval/expected_gates.tsv` (mẫu thật) và truth JSON (fixture).
     File TSV chỉ có mã ẩn danh, verdict, extractor mong đợi và cột "bắt buộc" nên được commit.
@@ -75,6 +75,8 @@ Nguyên tắc: engine + eval trước, service sau. Mỗi milestone kết thúc 
     số trang có tỷ lệ hợp lệ < 80%. Không in chữ. Sai ở mẫu bắt buộc thì exit ≠ 0; sai ở mẫu không bắt buộc thì chỉ in.
   - Script phân vùng in **khoảng trang** của từng vùng theo mã mẫu, không in chữ.
   - Kết quả ghi vào `docs/findings/zones.md` và `docs/findings/extraction.md` (mục mới, số đo của engine).
+  - Đã làm: `make gate-check` (`eval/gate_check.py`, findings/extraction.md mục 10),
+    `make zone-ranges` (`eval/zone_ranges.py`: khoảng trang + tốc độ, findings/zones.md mục 2 và 8).
 
 ### Fixture (C4, D-c, AGENTS mục 6)
 

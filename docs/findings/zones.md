@@ -1,8 +1,10 @@
 # Phân vùng (`engine/zones.py`, M1 task 9)
 
-Ngày đo: 2026-12-03, trong Docker image (poppler 25.03). Số đo trên mẫu thật là *thử tay* (script tạm, không commit, chỉ in
-khoảng trang, số dòng, số từ, vị trí y và "hình dạng" dòng với chữ thay bằng `a`, số thay bằng `#`; không in chữ của tài liệu).
-`make gate-check` và script khoảng trang của task 10 sẽ in lại các số này.
+Ngày đo: 2026-12-03, trong Docker image (poppler 25.03).
+- Khoảng trang (mục 2) và tốc độ (mục 8) do `make zone-ranges` (`eval/zone_ranges.py`) in ra `eval/out/zone_ranges.md`.
+  Script chỉ in mã mẫu, khoảng trang, số dòng/từ/token/câu và thời gian.
+- Các mục 3–5 là *thử tay* bằng script tạm, không commit. Script chỉ in vị trí y và "hình dạng" dòng
+  (chữ thay bằng `a`, số thay bằng `#`), không in chữ của tài liệu.
 
 Luật và thứ tự ưu tiên: docstring của `engine/zones.py`. Mọi ngưỡng ở `Settings.zones` (TẠM, DECISIONS).
 
@@ -151,3 +153,45 @@ Caption trên mẫu thật giảm: S31 từ 67 xuống 44 dòng, S33 từ 100 xu
 - Danh mục chữ viết tắt, lời cảm ơn, lời cam đoan vẫn là `body` (DECISIONS, TẠM). Các câu này giống nhau giữa nhiều đồ án;
   bộ lọc `sentence_df` của M2 sẽ cho biết có cần vùng riêng không.
 - Luật caption chỉ gắn nhãn dòng chưa có nhãn, nên caption trong phụ lục là `appendix`.
+
+## 8. Tốc độ (tiêu chí 7 của PLAN M1)
+
+`make zone-ranges` đo trên 25 mẫu qua cổng, mỗi tài liệu chạy riêng từng bước bằng `time.perf_counter`:
+trích xuất + cổng (gồm pdftotext khi chạy dự phòng), phân vùng, chuẩn hóa, cắt câu.
+Không tính thời gian dựng image và khởi động container. Máy: Docker trên host Windows 11, mẫu nằm trên ổ mount từ Windows.
+8 mẫu bị cổng từ chối không tính (S01, S04, S19, S22, S23, S29: SCANNED_PDF; S26: TOO_LARGE; S28: UNREADABLE_TEXT).
+
+| ID | Extractor | Trang | Trích xuất + cổng (s) | Phân vùng (s) | Chuẩn hóa (s) | Cắt câu (s) | Tổng (s) | Trang/s | Token | Câu |
+|---|---|---|---|---|---|---|---|---|---|---|
+| S02 | pdfplumber | 37 | 1,04 | 0,06 | 0,03 | 0,01 | 1,13 | 32,7 | 3886 | 306 |
+| S03 | pdfplumber | 41 | 0,56 | 0,03 | 0,01 | 0,00 | 0,61 | 67,5 | 1396 | 120 |
+| S05 | pdfplumber | 40 | 2,80 | 0,13 | 0,07 | 0,02 | 3,02 | 13,2 | 9311 | 522 |
+| S06 | pdfplumber | 94 | 4,72 | 0,19 | 0,12 | 0,03 | 5,07 | 18,5 | 15336 | 1247 |
+| S07 | pdfplumber | 99 | 5,12 | 0,12 | 0,10 | 0,02 | 5,35 | 18,5 | 9740 | 879 |
+| S08 | pdfplumber | 28 | 0,65 | 0,04 | 0,03 | 0,00 | 0,73 | 38,5 | 2342 | 152 |
+| S09 | pdfplumber | 59 | 2,23 | 0,09 | 0,05 | 0,01 | 2,39 | 24,7 | 6720 | 483 |
+| S10 | pdfplumber | 33 | 1,15 | 0,04 | 0,03 | 0,01 | 1,23 | 26,9 | 3933 | 293 |
+| S11 | pdfplumber | 49 | 1,89 | 0,10 | 0,06 | 0,01 | 2,07 | 23,6 | 7928 | 662 |
+| S12 | pdfplumber | 37 | 1,05 | 0,07 | 0,04 | 0,01 | 1,17 | 31,7 | 4451 | 398 |
+| S13 | pdfplumber | 77 | 2,00 | 0,10 | 0,06 | 0,01 | 2,18 | 35,3 | 8570 | 665 |
+| S14 | pdfplumber | 17 | 0,32 | 0,02 | 0,01 | 0,00 | 0,35 | 48,3 | 1271 | 68 |
+| S15 | pdfplumber | 237 | 6,71 | 0,35 | 0,22 | 0,09 | 7,37 | 32,1 | 30824 | 2347 |
+| S16 | pdfplumber | 49 | 1,99 | 0,09 | 0,07 | 0,03 | 2,18 | 22,5 | 8462 | 453 |
+| S17 | pdfplumber | 76 | 3,16 | 0,16 | 0,13 | 0,02 | 3,47 | 21,9 | 13203 | 965 |
+| S18 | pdfplumber | 77 | 2,37 | 0,09 | 0,06 | 0,01 | 2,53 | 30,5 | 7756 | 531 |
+| S20 | pdfplumber | 118 | 4,49 | 0,16 | 0,08 | 0,03 | 4,76 | 24,8 | 9212 | 659 |
+| S21 | pdfplumber | 48 | 2,17 | 0,11 | 0,06 | 0,01 | 2,36 | 20,4 | 8112 | 603 |
+| S24 | pdfplumber | 59 | 2,32 | 0,12 | 0,07 | 0,02 | 2,52 | 23,4 | 9346 | 512 |
+| S25 | pdfplumber | 88 | 3,35 | 0,16 | 0,10 | 0,02 | 3,64 | 24,2 | 13855 | 1008 |
+| S27 | pdfplumber | 53 | 1,47 | 0,11 | 0,07 | 0,02 | 1,67 | 31,8 | 8441 | 639 |
+| S30 | pdftotext | 81 | 7,19 | 0,15 | 0,13 | 0,03 | 7,49 | 10,8 | 14790 | 1020 |
+| S31 | pdfplumber | 90 | 2,90 | 0,30 | 0,21 | 0,08 | 3,48 | 25,8 | 26642 | 1396 |
+| S32 | pdfplumber | 48 | 1,77 | 0,10 | 0,05 | 0,01 | 1,93 | 24,8 | 7150 | 1073 |
+| S33 | pdfplumber | 51 | 3,68 | 0,13 | 0,09 | 0,04 | 3,94 | 13,0 | 11646 | 779 |
+
+**25 mẫu, 1.686 trang, 72,6 s: 23,2 trang/s trên tổng, trung vị 24,8 trang/s.**
+
+- Trích xuất + cổng chiếm 92,4% thời gian, phân vùng 4,1%, chuẩn hóa 2,7%, cắt câu 0,7%.
+- Mẫu duy nhất chạy pdftotext dự phòng (S30) chậm nhất: 10,8 trang/s, vì phải trích xuất hai lần.
+- S05 và S33 (13 trang/s) chậm vì pdfplumber chậm trên các file này. Bước sau cổng của hai mẫu vẫn dưới 0,3 s.
+- Chưa đặt mục tiêu tốc độ ở M1 (PLAN).

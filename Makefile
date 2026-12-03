@@ -7,7 +7,7 @@ COMPOSE ?= docker compose
 # Run a command in the dev image (poppler, Noto fonts, WeasyPrint libs) with the repo mounted.
 IN_DOCKER = $(COMPOSE) run --rm --build tools
 
-.PHONY: install lint fmt type test test-docker test-int check up down migrate fixtures spike gate-check
+.PHONY: install lint fmt type test test-docker test-int check up down migrate fixtures spike gate-check zone-ranges
 
 install:
 	$(UV) sync
@@ -53,6 +53,11 @@ spike:
 # row fails. Counts only; table in eval/out/gate_check.md. Docker image only (poppler).
 gate-check:
 	$(IN_DOCKER) python -m eval.gate_check
+
+# Page ranges of every zone and the speed of extraction + gate + zones + normalize + segment on
+# every sample with an id (counts only; eval/out/zone_ranges.md). Docker image only.
+zone-ranges:
+	$(IN_DOCKER) python -m eval.zone_ranges --all
 
 up:
 	$(COMPOSE) up -d --wait postgres redis
