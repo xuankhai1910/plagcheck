@@ -1,0 +1,29 @@
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+htmlcov/
+dist/
+build/
+
+# Secrets
+.env
+.env.*
+!.env.example
+
+# Dữ liệu thật — KHÔNG commit
+data/samples/*
+!data/samples/.gitkeep
+eval/datasets/
+storage/
+*.pdf
+!tests/fixtures/**/*.pdf
+
+# Editor
+.vscode/
+.idea/
+.DS_Store

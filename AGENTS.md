@@ -1,0 +1,94 @@
+# AGENTS.md — Plagiarism Check Service (Swantech)
+
+File này là luật làm việc cho mọi coding agent trong repo. Đọc hết trước khi làm bất cứ việc gì.
+
+## 1. Dự án là gì
+
+Service backend Python độc lập, không có UI. App .NET 8 + Angular (repo khác) gửi PDF sang qua REST;
+service so với kho tài liệu của trường, sinh `report.pdf` (kiểu Coopy) + `highlight.pdf` (PDF gốc có tô màu),
+rồi báo kết quả qua webhook có chữ ký HMAC.
+
+- Thiết kế đầy đủ, là nguồn sự thật: `docs/ARCHITECTURE.md`. Mâu thuẫn giữa code và file đó → hỏi, không tự chọn.
+- Lộ trình và trạng thái: `docs/PLAN.md`.
+- Các quyết định đã chốt / giá trị mặc định tạm: `docs/DECISIONS.md`.
+
+## 2. Ràng buộc cứng (không được vi phạm)
+
+1. **Tài liệu đem kiểm tra không bao giờ vào kho.** Fingerprint của bài check chỉ sống trong job, không ghi vào bảng `fingerprints`, `hash_df`, `sentence_df`.
+2. **Không gọi API/model bên ngoài.** Mọi xử lý chạy local, chỉ CPU. Không dùng LLM, embedding, OCR ở v1.
+3. **Ngoài phạm vi v1:** DOCX, PDF scan/OCR, semantic similarity, nguồn Internet, nhận diện trích dẫn hợp lệ. Không làm, kể cả "tiện tay".
+4. **Giữ ánh xạ token → từ gốc → (trang, bbox) suốt pipeline.** Không có ánh xạ này thì không làm được highlight.
+5. **Mọi ngưỡng/tham số nằm trong `config.py`** (pydantic-settings, đọc từ env): k=5, w=8, top_k=50, min_shared_hashes=3, sim 0.70/0.90, min_sentence_tokens=8, DF thresholds, RESULT_TTL, giới hạn file… Không hard-code số trong logic.
+6. **Không commit PDF thật.** `data/samples/`, `eval/datasets/`, `storage/` nằm trong `.gitignore`. Test dùng PDF tổng hợp do script sinh ra.
+7. **Giấy phép:** không thêm thư viện GPL chạy trong cùng process. PyMuPDF (AGPL) chỉ được dùng trong `report/highlight_pdf.py`. poppler chỉ gọi qua binary `pdftotext`. Không dùng underthesea/pyvi.
+8. **Không thêm dependency ngoài danh sách ở `docs/ARCHITECTURE.md` mục 9** mà chưa hỏi.
+
+## 3. Cấu trúc repo (giữ đúng)
+
+```
+src/plagcheck/
+  config.py                 # Settings: mọi ngưỡng + đường dẫn + secrets
+  engine/                   # LÕI THUẦN: không import service/, sqlalchemy, celery, fastapi
+    models.py               # dataclass: Word, Line, Page, Token, Sentence, Fingerprint, Match, Passage, CheckStats
+    extract/                # pdfplumber (chính), poppler (dự phòng), quality.py (UNREADABLE_TEXT, SCANNED_PDF, từ dính)
+    zones.py                # cover/toc/list_of_figures/header_footer/caption/body/references/appendix/code
+    normalize.py            # NFC, thống nhất bỏ dấu, lowercase, <num>, giữ map về từ gốc
+    segment.py              # cắt câu bằng luật
+    fingerprint.py          # shingle k + xxhash64 + winnowing w
+    retrieval.py            # Protocol CandidateRetriever + InMemoryRetriever
+    align.py                # anchor pairs ±2 câu, LCS sim (rapidfuzz Indel), gộp đoạn
+    scoring.py              # word_coverage, sentence_ratio, theo nguồn, mức cảnh báo
+    pipeline.py             # index_document(), check_document()
+  report/                   # report_pdf.py (Jinja2+WeasyPrint), highlight_pdf.py (PyMuPDF), templates/
+  service/
+    api/                    # FastAPI routers, schemas, auth X-API-Key
+    db/                     # SQLAlchemy models, repositories, PostgresFingerprintRetriever
+    worker/                 # Celery app + tasks (queues: check, ingest, webhook, maintenance)
+    storage.py              # Protocol Storage + LocalStorage
+    webhook.py              # outbox + HMAC
+  cli.py                    # Typer: import-folder, reindex, stats, delete-document, check-local
+migrations/                 # Alembic
+eval/                       # sinh eval set + đo precision/recall
+tests/unit, tests/integration, tests/fixtures (script sinh PDF)
+docs/
+```
+
+`engine/` phải chạy được và test được hoàn toàn bằng file local, không cần Docker.
+
+## 4. Stack và tooling
+
+- Python 3.12, quản lý bằng **uv** (`pyproject.toml`, `uv.lock`). Layout `src/`.
+- Lint/format: **ruff**. Type check: **mypy** (strict cho `engine/`). Test: **pytest** (+ pytest-cov).
+- Lệnh chuẩn (đặt trong `Makefile`): `make lint`, `make type`, `make test`, `make test-int` (cần Docker), `make up`, `make down`, `make migrate`.
+- Docker Compose: `api`, `worker`, `beat`, `postgres`, `redis`. Image phải có `poppler-utils` và font Noto (tiếng Việt) cho WeasyPrint.
+
+## 5. Cách làm việc
+
+1. **Một milestone một lần**, theo `docs/PLAN.md`. Không nhảy sang milestone sau khi chưa được duyệt.
+2. **Đầu mỗi milestone:** đọc lại phần liên quan trong `ARCHITECTURE.md`, viết kế hoạch ngắn (file sẽ tạo/sửa, test sẽ viết, câu hỏi còn mở) rồi **dừng chờ duyệt**.
+3. **Test trước hoặc cùng lúc với code.** Mỗi module engine có unit test; mỗi lỗi tìm ra thêm một test tái hiện.
+4. **Trước khi báo xong:** `make lint type test` phải xanh. Dán kết quả rút gọn vào báo cáo. Không được nói "đã chạy" nếu chưa chạy.
+5. **Commit nhỏ, theo task**, kiểu Conventional Commits (`feat(engine): winnowing fingerprinter`). Không commit code đang đỏ.
+6. **Cập nhật tài liệu cùng commit:** tick ô trong `docs/PLAN.md`; quyết định mới ghi vào `docs/DECISIONS.md` (ngày, quyết định, lý do); kết quả đo/thử nghiệm ghi vào `docs/findings/`.
+7. **Gặp điều mơ hồ:** nếu rẻ để đổi lại sau → chọn phương án hợp lý nhất, ghi vào `DECISIONS.md` với nhãn `TẠM`, làm tiếp. Nếu ảnh hưởng API contract, schema DB, hoặc thuật toán lõi → hỏi trước.
+8. **Không tối ưu sớm.** Đúng và đo được trước, nhanh sau.
+
+## 6. Quy ước code
+
+- Code, tên biến, docstring, commit message: tiếng Anh. Tài liệu trong `docs/`: tiếng Việt.
+- Type hints đầy đủ; dataclass `frozen=True, slots=True` cho model engine.
+- Không `print`; dùng `structlog`. Log không chứa nội dung văn bản của bài check.
+- Lỗi nghiệp vụ dùng exception có `error_code` (`SCANNED_PDF`, `UNREADABLE_TEXT`, `ENCRYPTED_PDF`, `TOO_LARGE`, `INTERNAL`).
+- Văn bản tiếng Việt: luôn NFC trước khi so sánh; test phải có ca `hoà/hòa`, `thuỷ/thủy`, ligature `ﬁ`, từ ngắt dòng bằng gạch nối, PDF xuất từ LaTeX (không có ký tự dấu cách).
+
+## 7. Báo cáo cuối mỗi milestone
+
+```
+## Milestone Mx — <tên>
+Đã làm: …
+Chưa làm / để sau: …
+Kết quả lint/type/test: …
+Số đo (nếu có): …
+Quyết định TẠM cần chủ dự án xác nhận: …
+Đề xuất bước tiếp theo: …
+```
