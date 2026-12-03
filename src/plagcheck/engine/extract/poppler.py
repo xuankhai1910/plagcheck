@@ -5,6 +5,11 @@ top-left origin, points) with the standard library. The XHTML is poppler's outpu
 from the user; characters that XML 1.0 forbids (control codes from broken fonts) are replaced
 before parsing. Words carry no font name or size: the ``code`` zone rule is off for this path.
 
+``-bbox-layout`` can write the pieces of one word as separate ``<word>`` elements that touch (on
+one real sample, 42% of neighbouring pairs: findings 9.10); plain ``pdftotext`` joins them.
+Neighbours on a line closer than ``extraction.pdftotext_join_gap`` x the word height are joined
+here, with the union of their boxes.
+
 Only poppler is accepted: xpdf's ``pdftotext`` has no ``-bbox-layout`` and splits words
 differently (DECISIONS.md).
 """
@@ -55,6 +60,22 @@ def _clip(value: float, high: float) -> float:
     return min(max(value, 0.0), high)
 
 
+def join_touching(words: list[Word], join_gap: float) -> list[Word]:
+    """Join neighbouring words whose horizontal gap is at most ``join_gap`` x the height of the
+    left word (negative gaps, i.e. overlaps, down to minus that height)."""
+    joined: list[Word] = []
+    for word in words:
+        if joined:
+            last = joined[-1]
+            gap = word.bbox.x0 - last.bbox.x1
+            height = last.bbox.height
+            if -height <= gap <= join_gap * height:
+                joined[-1] = Word(last.text + word.text, last.page, last.bbox.union(word.bbox))
+                continue
+        joined.append(word)
+    return joined
+
+
 def parse_bbox_layout(xhtml: str, settings: Settings) -> tuple[Page, ...]:
     """Pages of a ``pdftotext -bbox-layout`` document."""
     root = ET.fromstring(_XML_FORBIDDEN.sub("�", xhtml))
@@ -81,7 +102,8 @@ def parse_bbox_layout(xhtml: str, settings: Settings) -> tuple[Page, ...]:
                 )
                 words.append(Word(text, number, bbox))
             if words:
-                lines.append(Line(tuple(words)))
+                joined = join_touching(words, settings.extraction.pdftotext_join_gap)
+                lines.append(Line(tuple(joined)))
         chars = sum(1 for line in lines for w in line.words for ch in w.text if not ch.isspace())
         pages.append(
             Page(

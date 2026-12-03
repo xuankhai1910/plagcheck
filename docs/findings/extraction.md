@@ -553,6 +553,51 @@ Tỷ lệ theo bảng ARCHITECTURE 5.2; "thành phần" là tỷ lệ token củ
 - `legacy_tcvn3`: chữ hoa có dấu không có trong bảng mã TCVN3 của fixture nên vẫn là Unicode, đủ 17,1% âm tiết có dấu: nhánh `vi`, trượt vì tỷ lệ hợp lệ.
 - `owner_password`: pdfplumber và pdftotext (poppler 25.03) đều đọc được file chỉ có owner password (cấm copy); poppler bỏ qua quyền copy.
 
+### 9.10 pdftotext `-bbox-layout` tách mảnh từ (M1, sửa ở `poppler.py`)
+
+Ngày đo: 2026-12-03, poppler 25.03 trong Docker. Script tạm, không commit.
+
+**Vấn đề.** Spike ở 9.8 đọc pdftotext ở chế độ chữ thường (không có bbox). Engine dùng `pdftotext -bbox-layout`.
+Ở chế độ này, poppler có thể ghi một từ thành nhiều `<word>` sát nhau (khoảng cách ≈ 0 hoặc âm).
+Chế độ chữ thường thì nối các mảnh đó lại. Khi không gộp mảnh, cổng của engine trên S30 có:
+pdftotext 56,5% tỷ lệ thô, pdfplumber 61,5%. Kết quả là engine giữ pdfplumber, trái với 9.8 và yêu cầu của PLAN.
+
+**Đo khoảng cách giữa hai từ liền kề trên một dòng**, tính bằng (x0 từ sau − x1 từ trước) / chiều cao từ trước:
+
+- S30: 9.637 trên 22.848 cặp (42%) có khoảng cách ≤ 0,05. Khoảng trắng thật tập trung từ 0,18 trở lên.
+- S06: hình dạng tương tự, khoảng trắng thật ở 0,20–0,23.
+- S31: chỉ có khoảng trắng thật.
+
+**Tỷ lệ thô của bản pdftotext khi gộp hai từ có khoảng cách ≤ ngưỡng:**
+
+| Mẫu | chữ thường (spike 9.8) | không gộp | ≤ 0 | ≤ 0,02 | ≤ 0,05 | ≤ 0,1 | ≤ 0,15 |
+|---|---|---|---|---|---|---|---|
+| S30 | 83,8% | 56,5% | 71,4% | 81,0% | 86,1% | 87,9% | 88,0% |
+| S06 | 86,6% | - | - | 85,4% | 88,4% | 89,5% | 90,9% |
+| S31 | 90,2% | 90,1% | không đổi | không đổi | không đổi | không đổi | không đổi |
+
+**Sửa.** `poppler.parse_bbox_layout` gộp hai từ liền kề trên một dòng khi:
+
+- khoảng cách ≤ `extraction.pdftotext_join_gap` × chiều cao từ trước (mặc định 0,1, TẠM);
+- chồng lấn không quá một lần chiều cao.
+
+Bbox của từ gộp là hợp của các bbox, nên highlight vẫn phủ đủ từ. 0,1 nằm giữa hai cụm (mảnh ≤ 0,05, khoảng trắng ≥ 0,18).
+
+**Cổng của engine sau khi sửa** (bộ D-c):
+
+| Mẫu | Verdict | Extractor giữ | thô (giữ) | thô (bản kia) |
+|---|---|---|---|---|
+| S30 | OK | pdftotext | 87,9% | pdfplumber 61,5% |
+| S20 | OK | pdfplumber | 45,3% | pdftotext 45,3% |
+| S32 | OK | pdfplumber | 75,5% | pdftotext 72,8% |
+| S28 | UNREADABLE_TEXT (`low_syllable_ratio`) | pdfplumber | 15,6% | pdftotext 15,6% |
+| S31 | OK | pdfplumber | 90,1% | (không chạy; nếu chạy: 90,1%) |
+
+- **S06 và S24 (sát ngưỡng dính 2%, mục 9.8)**: bản pdftotext gộp mảnh đạt 89,5% và 92,0% tỷ lệ thô,
+  so với 82,9% và 82,6% của pdfplumber. Nếu tỷ lệ dính vượt 2%, pdftotext sẽ chạy và được giữ.
+  Verdict không đổi, chỉ đổi extractor (bản pdftotext không có font: luật vùng `code` tắt).
+- Fixture tổng hợp (ReportLab) không có mảnh từ: các test Docker của cổng không đổi kết quả.
+
 ## Phụ lục: bảng số do script sinh ra (lần chạy sau Q1/Q6, 33 mẫu)
 
 Dán nguyên văn từ `eval/out/extraction_tables.md`. Bảng của lần chạy M0 (30 mẫu) nằm trong file này ở commit `eefbefd`;

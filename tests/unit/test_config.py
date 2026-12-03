@@ -53,6 +53,7 @@ def test_defaults_match_architecture() -> None:
     # §5 extraction and quality
     assert s.extraction.x_tolerance == 1.5
     assert s.extraction.use_text_flow is True
+    assert s.extraction.pdftotext_join_gap == 0.1
     assert s.quality.min_valid_syllable_ratio == 0.80
     assert s.quality.scanned_page_ratio == 0.30
     assert s.quality.scan_like_image_coverage == 0.80

@@ -39,6 +39,14 @@ class ExtractionSettings(_Group):
         "pdftotext", description="poppler pdftotext binary; xpdf is refused (DECISIONS.md)."
     )
     pdftotext_timeout_s: float = Field(120.0, gt=0, description="Per-file timeout. TẠM.")
+    pdftotext_join_gap: Ratio = Field(
+        0.1,
+        ge=0,
+        le=1,
+        description="pdftotext -bbox-layout emits pieces of one word (font changes, stacked marks) "
+        "as separate words; neighbours on a line closer than this share of the word height are "
+        "joined, like plain pdftotext does. TẠM.",
+    )
 
 
 class QualitySettings(_Group):

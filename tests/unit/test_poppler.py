@@ -104,6 +104,33 @@ def test_boxes_are_clipped_to_the_page_and_empty_words_dropped() -> None:
     assert next(page.words).bbox == BBox(0, 0, 100, 40)
 
 
+def test_touching_pieces_of_a_word_are_joined() -> None:
+    """-bbox-layout splits a word where the font changes; plain pdftotext does not (9.10)."""
+    line = _line(
+        _word("Trư", 10, 100, 25, 112),
+        _word("ờng", 25, 100, 40, 112),  # gap 0
+        _word("hợp", 39, 100, 55, 112),  # overlap 1
+        _word("lý", 56, 100, 65, 112),  # gap 1 <= 0.1 x 12
+        _word("Đại", 68, 100, 85, 112),  # gap 3: a space
+        _word("học", 88, 101, 105, 113),
+        _word("x", 70, 100, 75, 112),  # back by more than the height: not one word
+    )
+    (page,) = poppler.parse_bbox_layout(_xhtml(_page(line)), SETTINGS)
+    assert [w.text for w in page.words] == ["Trườnghợplý", "Đại", "học", "x"]
+    assert next(page.words).bbox == BBox(10, 100, 65, 112)
+    assert page.chars == len("TrườnghợplýĐạihọcx")
+
+    strict = Settings(_env_file=None, extraction={"pdftotext_join_gap": 0})  # type: ignore[arg-type]
+    (page,) = poppler.parse_bbox_layout(_xhtml(_page(line)), strict)
+    assert [w.text for w in page.words] == ["Trườnghợp", "lý", "Đại", "học", "x"]
+
+
+def test_join_touching_keeps_lines_without_pieces() -> None:
+    words = [Word("a", 1, BBox(0, 0, 5, 10)), Word("b", 1, BBox(8, 0, 12, 10))]
+    assert poppler.join_touching(words, 0.1) == words
+    assert poppler.join_touching([], 0.1) == []
+
+
 # ----------------------------------------------------------------------------- running pdftotext
 
 _POPPLER_BANNER = "pdftotext version 25.03.0\nCopyright 2005-2025 The Poppler Developers\n"
