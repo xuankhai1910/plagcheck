@@ -30,6 +30,11 @@ class ExtractionSettings(_Group):
     """PDF text extraction (ARCHITECTURE.md §3.5, §5)."""
 
     x_tolerance: float = Field(1.5, gt=0, description="pdfplumber extract_words x_tolerance.")
+    use_text_flow: bool = Field(
+        True,
+        description="pdfplumber keeps the PDF content-stream order instead of re-sorting by "
+        "position. TẠM: re-measure on tables, text boxes and two columns of Word PDFs.",
+    )
     pdftotext_bin: str = Field(
         "pdftotext", description="poppler pdftotext binary; xpdf is refused (DECISIONS.md)."
     )
@@ -40,13 +45,46 @@ class QualitySettings(_Group):
     """Text-quality gates applied before any matching (ARCHITECTURE.md §5)."""
 
     min_valid_syllable_ratio: Ratio = Field(
-        0.80, ge=0, le=1, description="Below this share of valid syllables -> UNREADABLE_TEXT."
+        0.80,
+        ge=0,
+        le=1,
+        description="Over all letter tokens: below this, re-extract with pdftotext. With word-like "
+        "ASCII tokens left out of the denominator: below this -> UNREADABLE_TEXT. TẠM.",
     )
     scanned_page_ratio: Ratio = Field(
-        0.30, ge=0, le=1, description="More than this share of near-empty pages -> SCANNED_PDF."
+        0.30, ge=0, le=1, description="More than this share of scan-like pages -> SCANNED_PDF."
+    )
+    scan_like_image_coverage: Ratio = Field(
+        0.80,
+        gt=0,
+        le=1,
+        description="A near-empty page whose images cover at least this share of it is scan-like.",
+    )
+    no_text_page_ratio: Ratio = Field(
+        0.70,
+        ge=0,
+        le=1,
+        description="More than this share of near-empty pages -> SCANNED_PDF (no text layer). TẠM.",
     )
     near_empty_page_chars: PositiveInt = Field(
         50, description="A page with fewer non-space characters counts as near-empty. TẠM."
+    )
+    ascii_word_min_ratio: Ratio = Field(
+        0.80,
+        ge=0,
+        le=1,
+        description="Share of ASCII non-syllable tokens that must look like words "
+        "(letters only, a vowel, short); below it -> UNREADABLE_TEXT. TẠM.",
+    )
+    ascii_word_max_len: PositiveInt = Field(
+        20, description="Longest ASCII token that can still look like a word. TẠM."
+    )
+    min_syllable_denominator_ratio: Ratio = Field(
+        0.30,
+        ge=0,
+        le=1,
+        description="If the syllable-ratio denominator is below this share of letter tokens "
+        "(mostly English), only the ASCII word check decides. TẠM.",
     )
     max_glued_token_ratio: Ratio = Field(
         0.02,

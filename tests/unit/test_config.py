@@ -52,8 +52,16 @@ def test_defaults_match_architecture() -> None:
     assert (s.scoring.level_low_below, s.scoring.level_high_above) == (0.02, 0.15)
     # §5 extraction and quality
     assert s.extraction.x_tolerance == 1.5
+    assert s.extraction.use_text_flow is True
     assert s.quality.min_valid_syllable_ratio == 0.80
     assert s.quality.scanned_page_ratio == 0.30
+    assert s.quality.scan_like_image_coverage == 0.80
+    assert s.quality.no_text_page_ratio == 0.70
+    assert s.quality.near_empty_page_chars == 50
+    assert s.quality.max_glued_token_ratio == 0.02
+    assert s.quality.ascii_word_min_ratio == 0.80
+    assert s.quality.ascii_word_max_len == 20
+    assert s.quality.min_syllable_denominator_ratio == 0.30
     assert s.limits.max_file_bytes == 50 * 1024 * 1024
     assert s.limits.max_pages == 400
     # §8 retention, §3.12 webhook
