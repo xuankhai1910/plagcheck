@@ -39,7 +39,7 @@ Nguyên tắc: engine + eval trước, service sau. Mỗi milestone kết thúc 
   - Parse XHTML (`page`/`line`/`word`, tọa độ `xMin…yMax`) bằng `xml.etree` của thư viện chuẩn, không thêm dependency.
   - Từ chối pdftotext không phải poppler.
   - Test trong Docker: tọa độ từ pdftotext khớp pdfplumber trên fixture (sai lệch ≤ 1 pt ở `x0`, `x1`, `bottom`; cạnh trên xem DECISIONS).
-- [ ] **5. `extract/quality.py`: cổng theo ARCHITECTURE 5.2.**
+- [x] **5. `extract/quality.py`: cổng theo ARCHITECTURE 5.2.**
   - Bước 1: giới hạn.
   - Bước 2: SCANNED_PDF, với lý do nội bộ `image_pages` / `no_text_layer` ghi vào stats và log.
   - Bước 3–4: chọn extractor theo luật Q6 (bản qua bước 5; cùng qua/cùng trượt thì pdftotext cần hơn ≥ 2 điểm tỷ lệ thô).

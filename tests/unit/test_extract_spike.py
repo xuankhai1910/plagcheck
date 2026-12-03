@@ -41,7 +41,8 @@ from eval.extract_spike import (
     sample_pdfs,
 )
 from plagcheck.config import Settings
-from plagcheck.engine.extract.quality import TokenKind
+from plagcheck.engine.extract.quality import TokenCounts, TokenKind, judge
+from plagcheck.engine.models import Extractor
 
 SETTINGS = Settings(_env_file=None)
 QUALITY = SETTINGS.quality
@@ -298,92 +299,21 @@ def _shown(result: GateResult) -> str:
     return f"{result.verdict} ({result.reason})" if result.reason else result.verdict
 
 
-@pytest.mark.parametrize(
-    ("tokens", "branch", "shown"),
-    [
-        (VIETNAMESE + ["database", "server"] * 100, "vi", "OK"),
-        (VIETNAMESE + ["CSDL", "ASP.NET", "a[i]", "printf"] * 100, "vi", "OK"),  # code, acronyms
-        (ENGLISH + VIETNAMESE[:40], "other", "OK"),
-        (VIETNAMESE[:40] + GARBAGE, "other", "UNREADABLE_TEXT (not_vietnamese_or_english)"),
-        (TCVN3 + VIETNAMESE[:120], "vi", "UNREADABLE_TEXT (low_syllable_ratio)"),  # 17% accented
-        (TCVN3 + VIETNAMESE[:40], "other", "UNREADABLE_TEXT (not_vietnamese_or_english)"),
-        (VIETNAMESE + ["thểnhầm"] * 10, "vi", "UNREADABLE_TEXT (glued_tokens)"),  # 2.4% glued
-        (VIETNAMESE + ["thểnhầm"] * 8, "vi", "OK"),  # 1.96% glued
-        (["(cid:12)"] * 100, "other", "UNREADABLE_TEXT (not_vietnamese_or_english)"),
-    ],
-)  # fmt: skip
-def test_readable(tokens: list[str], branch: str, shown: str) -> None:
-    result = readable(stats_of(tokens), QUALITY, "pdfplumber")
-    assert (result.branch, _shown(result)) == (branch, shown)
+def test_spike_gates_are_the_engine_gates() -> None:
+    """The spike only formats the engine's step 4-5 outcome (cases: test_quality_gate.py)."""
+    mixed = TCVN3 + VIETNAMESE[:120]
+    shown = readable(stats_of(mixed), QUALITY, "pdfplumber")
+    engine = judge(TokenCounts.of(mixed), Extractor.PDFPLUMBER, QUALITY)
+    assert (shown.verdict, shown.reason, shown.branch) == ("UNREADABLE_TEXT", engine.failure, "vi")
+    assert (shown.raw_valid, shown.valid_share) == (engine.raw_valid, engine.valid_share)
+    assert readable(stats_of(ENGLISH), QUALITY, "pdftotext").extractor == "pdftotext"
 
-
-def test_readable_keeps_code_heavy_vietnamese_text() -> None:
-    """Half code tokens: retired rule 5.2(a) rejected it; P1 judges only the Vietnamese part."""
-    result = readable(stats_of(VIETNAMESE + ["a[i]", "x=y+1", "CSDL", "std::cout"] * 100), QUALITY,
-                      "pdfplumber")  # fmt: skip
-    assert (result.verdict, result.branch) == ("OK", "vi")
-    assert result.raw_valid == pytest.approx(400 / 700)  # "x=y+1" has a digit: not counted
-    assert result.valid_share == pytest.approx(1.0)
-
-
-def test_readable_rejects_unaccented_syllables_that_are_not_english() -> None:
-    """Glyphs remapped to ASCII letters: many tokens are valid unaccented syllables by chance."""
-    result = readable(stats_of(["ca", "ba", "la", "ta", "mi", "ma", "Qz", "kx"] * 100), QUALITY,
-                      "pdfplumber")  # fmt: skip
-    assert (result.branch, result.verdict) == ("other", "UNREADABLE_TEXT")
-    assert (result.denominator_share or 0.0) > QUALITY.min_syllable_denominator_ratio
-
-
-def test_function_words_count_garbage_in_the_denominator() -> None:
-    """English abstract + references around an ASCII-garbage body must not pass (Q1, point 4)."""
-    english = ENGLISH[:90]  # 10 x "the system ... school": 40 function words (44%)
-    garbage = ["xqzt", "Wkh", "vbvwhp", "q[pz", "lmn"] * 72  # 360 tokens: 80% of the document
-    result = readable(stats_of(english + garbage), QUALITY, "pdfplumber")
-    assert result.branch == "other"
-    assert result.function_word_share == pytest.approx(40 / 450)
-    assert result.verdict == "UNREADABLE_TEXT"
-    # Over ASCII-looking tokens only the English part would have passed:
-    assert readable(stats_of(english), QUALITY, "pdfplumber").verdict == "OK"
-
-
-def test_choose_extraction_keeps_pdfplumber_when_it_is_not_weak() -> None:
-    fragmented = stats_of(["hệ", "th", "ống", "qu", "ản"] * 80)
-    result = choose_extraction(stats_of(VIETNAMESE), fragmented, QUALITY)
-    assert (result.extractor, result.other_raw_valid) == ("pdfplumber", None)
-
-
-def test_choose_extraction_takes_the_only_extraction_that_passes() -> None:
-    garbled = stats_of(TCVN3)  # weak, fails step 5
-    assert choose_extraction(garbled, stats_of(VIETNAMESE), QUALITY).extractor == "pdftotext"
-    weak_but_ok = stats_of(VIETNAMESE + ["database"] * 200)  # raw 67%, passes
-    poppler_fails = stats_of(TCVN3 + ["hệ"] * 10)
-    assert choose_extraction(weak_but_ok, poppler_fails, QUALITY).extractor == "pdfplumber"
-
-
-@pytest.mark.parametrize(
-    ("poppler_extra_valid", "extractor"),
-    [(0, "pdfplumber"), (30, "pdfplumber"), (40, "pdftotext")],  # +1.6 / +2.1 points
-)
-def test_choose_extraction_needs_a_clear_raw_gain_when_both_pass(
-    poppler_extra_valid: int, extractor: str
-) -> None:
-    plumber = stats_of(VIETNAMESE + ["database"] * 200)  # raw 400 / 600 = 66.7%
-    poppler = stats_of(VIETNAMESE + ["hệ"] * poppler_extra_valid + ["database"] * 200)
-    result = choose_extraction(plumber, poppler, QUALITY)
-    assert (result.passed, result.extractor) == (True, extractor)
-    assert result.other_raw_valid is not None  # pdftotext ran
-
-
-def test_choose_extraction_needs_a_clear_raw_gain_when_both_fail() -> None:
-    plumber = stats_of(TCVN3 + VIETNAMESE[:40])
-    poppler = stats_of(TCVN3 + VIETNAMESE[:40] + ["hệ"] * 5)
-    assert choose_extraction(plumber, poppler, QUALITY).extractor == "pdfplumber"
-    poppler = stats_of(TCVN3 + VIETNAMESE[:40] + ["hệ"] * 100)
-    assert choose_extraction(plumber, poppler, QUALITY).extractor == "pdftotext"
-
-
-def test_choose_extraction_without_pdftotext_keeps_pdfplumber() -> None:
-    assert choose_extraction(stats_of(TCVN3), None, QUALITY).extractor == "pdfplumber"
+    chosen = choose_extraction(stats_of(mixed), stats_of(VIETNAMESE), QUALITY)
+    assert (chosen.verdict, chosen.extractor) == ("OK", "pdftotext")
+    assert chosen.other_raw_valid == pytest.approx(120 / 620)
+    not_weak = choose_extraction(stats_of(VIETNAMESE), stats_of(TCVN3), QUALITY)
+    assert (not_weak.extractor, not_weak.other_raw_valid) == ("pdfplumber", None)
+    assert choose_extraction(stats_of(mixed), None, QUALITY).extractor == "pdfplumber"
 
 
 def _doc(pages: int, near_empty: int, scan_like: int, tokens: list[str]) -> DocResult:

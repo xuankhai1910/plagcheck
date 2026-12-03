@@ -3,14 +3,39 @@
 The syllable check is deliberately lenient (DECISIONS.md, CHỐT): onset + rhyme against the
 orthography, at most one tone mark, no k/gh/ngh spelling rules. English words that spell a
 Vietnamese syllable ("the", "do") count as valid; that is fine for a text-quality ratio.
+
+``extract_checked`` runs the five steps of §5.2 on a PDF. The token-level pieces (``TokenCounts``,
+``judge``, ``needs_fallback``, ``choose_extraction``, ``scan_verdict``) are public so the
+extraction spike measures real samples with the same code.
 """
 
 from __future__ import annotations
 
 import re
 import unicodedata
+from collections import Counter
+from collections.abc import Iterable, Sequence
+from dataclasses import dataclass, replace
 from enum import StrEnum
 from functools import lru_cache
+from pathlib import Path
+
+import structlog
+
+from plagcheck.config import QualitySettings, Settings
+from plagcheck.engine.extract import plumber, poppler
+from plagcheck.engine.models import (
+    Branch,
+    ErrorCode,
+    ExtractionResult,
+    Extractor,
+    Page,
+    PlagcheckError,
+    QualityReport,
+    TextQuality,
+)
+
+log = structlog.get_logger(__name__)
 
 TONE_MARKS = frozenset("̣̀́̃̉")  # huyền sắc ngã hỏi nặng (combining)
 
@@ -122,3 +147,212 @@ def is_function_word(token: str) -> bool:
 def is_accented_syllable(token: str) -> bool:
     """A valid syllable with a non-ASCII letter (tone mark, â ă ê ô ơ ư, đ)."""
     return classify(token) is TokenKind.VALID and not clean(token).isascii()
+
+
+# ----------------------------------------------------------------------------- step 5: readability
+
+
+@dataclass(frozen=True, slots=True)
+class TokenCounts:
+    """Counts behind the ratios of ARCHITECTURE.md §5.2 (L, valid, ASCII non-syllables...)."""
+
+    letter_tokens: int = 0  # L: a letter and no digit
+    valid: int = 0
+    ascii_other: int = 0
+    glued: int = 0
+    accented: int = 0  # valid syllables with a non-ASCII letter
+    function_words: int = 0  # English function words, garbage tokens included in L
+
+    @classmethod
+    def of(cls, tokens: Iterable[str]) -> TokenCounts:
+        kinds: Counter[TokenKind] = Counter()
+        accented = function_words = 0
+        for token in tokens:
+            kind = classify(token)
+            kinds[kind] += 1
+            if kind is TokenKind.SKIP:
+                continue
+            if kind is TokenKind.VALID and not clean(token).isascii():
+                accented += 1
+            if is_function_word(token):
+                function_words += 1
+        return cls(
+            letter_tokens=kinds.total() - kinds[TokenKind.SKIP],
+            valid=kinds[TokenKind.VALID],
+            ascii_other=kinds[TokenKind.ASCII_OTHER],
+            glued=kinds[TokenKind.GLUED],
+            accented=accented,
+            function_words=function_words,
+        )
+
+    def __add__(self, other: TokenCounts) -> TokenCounts:
+        return TokenCounts(
+            self.letter_tokens + other.letter_tokens,
+            self.valid + other.valid,
+            self.ascii_other + other.ascii_other,
+            self.glued + other.glued,
+            self.accented + other.accented,
+            self.function_words + other.function_words,
+        )
+
+    @property
+    def denominator(self) -> int:
+        """D = L - ASCII tokens that are not syllables."""
+        return self.letter_tokens - self.ascii_other
+
+
+def judge(
+    counts: TokenCounts, extractor: Extractor, quality: QualitySettings, low_valid_pages: int = 0
+) -> TextQuality:
+    """Step 5 (Q1, P1) on one extraction: branch ``vi`` when accented syllables and D are a large
+    enough share of L, judged by valid / D and the glued share; otherwise the branch ``other``,
+    judged by English function words over every letter token."""
+    letters = counts.letter_tokens
+
+    def share(n: int) -> float:
+        return n / letters if letters else 0.0
+
+    vietnamese = (
+        share(counts.accented) >= quality.min_accented_syllable_ratio
+        and share(counts.denominator) >= quality.min_syllable_denominator_ratio
+    )
+    failure: str | None = None
+    if vietnamese:
+        d = counts.denominator  # > 0 unless both branch thresholds are configured to 0
+        if (counts.valid / d if d else 0.0) < quality.min_valid_syllable_ratio:
+            failure = "low_syllable_ratio"
+        elif share(counts.glued) > quality.max_glued_token_ratio:
+            failure = "glued_tokens"
+    elif share(counts.function_words) < quality.min_function_word_ratio:
+        failure = "not_vietnamese_or_english"
+    return TextQuality(
+        extractor=extractor,
+        letter_tokens=letters,
+        valid=counts.valid,
+        ascii_other=counts.ascii_other,
+        glued=counts.glued,
+        accented=counts.accented,
+        function_words=counts.function_words,
+        low_valid_pages=low_valid_pages,
+        branch=Branch.VIETNAMESE if vietnamese else Branch.OTHER,
+        failure=failure,
+    )
+
+
+def measure(pages: Sequence[Page], extractor: Extractor, quality: QualitySettings) -> TextQuality:
+    """Step 5 on the words of ``pages``, with the number of text pages whose valid / D is below
+    the threshold (stats only: it does not change the verdict)."""
+    total = TokenCounts()
+    low_valid_pages = 0
+    for page in pages:
+        counts = TokenCounts.of(w.text for w in page.words)
+        total += counts
+        d = counts.denominator
+        if not page.near_empty and d > 0 and counts.valid / d < quality.min_valid_syllable_ratio:
+            low_valid_pages += 1
+    return judge(total, extractor, quality, low_valid_pages)
+
+
+# ----------------------------------------------------------------------------- steps 2 and 4
+
+
+def needs_fallback(first: TextQuality, quality: QualitySettings) -> bool:
+    """Step 4: re-extract with pdftotext when the raw ratio is low or words are glued."""
+    return (first.raw_valid or 0.0) < quality.min_valid_syllable_ratio or (
+        first.glued_share or 0.0
+    ) > quality.max_glued_token_ratio
+
+
+def choose_extraction(
+    first: TextQuality, second: TextQuality | None, quality: QualitySettings
+) -> tuple[TextQuality, TextQuality | None]:
+    """Step 4 (Q6): (kept, other). Keep the only extraction that passes step 5; if both or
+    neither pass, keep pdftotext (``second``) only when its raw ratio is higher by at least
+    ``extractor_switch_min_gain``, else pdfplumber (it has font names for the code zone)."""
+    if second is None:
+        return first, None
+    if first.passed != second.passed:
+        return (first, second) if first.passed else (second, first)
+    gain = (second.raw_valid or 0.0) - (first.raw_valid or 0.0)
+    if gain >= quality.extractor_switch_min_gain:
+        return second, first
+    return first, second
+
+
+def scan_like(page: Page, quality: QualitySettings) -> bool:
+    """A near-empty page mostly covered by images (pdfplumber measures the coverage)."""
+    return page.near_empty and (page.image_coverage or 0.0) >= quality.scan_like_image_coverage
+
+
+def scan_verdict(
+    pages: int, near_empty: int, scan_like_pages: int, quality: QualitySettings
+) -> str | None:
+    """Step 2: the SCANNED_PDF reason (``image_pages`` / ``no_text_layer``), or None."""
+    if not pages:
+        return "no_text_layer"
+    if scan_like_pages / pages > quality.scanned_page_ratio:
+        return "image_pages"
+    if near_empty / pages > quality.no_text_page_ratio:
+        return "no_text_layer"
+    return None
+
+
+# ----------------------------------------------------------------------------- the gate
+
+
+def _log_report(report: QualityReport, error_code: ErrorCode | None, reason: str | None) -> None:
+    """Counts and ratios only: never text of the document (AGENTS.md §6)."""
+    fields: dict[str, object] = {
+        "pages": report.pages,
+        "pages_without_text": report.pages_without_text,
+        "scan_like_pages": report.scan_like_pages,
+        "error_code": error_code.value if error_code else None,
+        "reason": reason,
+    }
+    for name, quality in (("kept", report.kept), ("other", report.other)):
+        if quality is None:
+            continue
+        fields[f"{name}_extractor"] = quality.extractor.value
+        fields[f"{name}_branch"] = quality.branch.value
+        fields[f"{name}_failure"] = quality.failure
+        fields[f"{name}_low_valid_pages"] = quality.low_valid_pages
+        for ratio, value in quality.ratios().items():
+            fields[f"{name}_{ratio}"] = None if value is None else round(value, 4)
+    log.info("quality_gate", **fields)
+
+
+def extract_checked(pdf: Path, settings: Settings, password: str | None = None) -> ExtractionResult:
+    """Extract ``pdf`` through the quality gate of ARCHITECTURE.md §5.2.
+
+    Raises PlagcheckError: TOO_LARGE, ENCRYPTED_PDF, INTERNAL (step 1, from the extractors),
+    SCANNED_PDF (step 2) or UNREADABLE_TEXT (step 5); the last two carry the QualityReport.
+    """
+    quality = settings.quality
+    pages = plumber.extract(pdf, settings, password)  # steps 1 and 3
+    report = QualityReport(
+        pages=len(pages),
+        pages_without_text=sum(p.near_empty for p in pages),
+        scan_like_pages=sum(scan_like(p, quality) for p in pages),
+    )
+    reason = scan_verdict(report.pages, report.pages_without_text, report.scan_like_pages, quality)
+    if reason is not None:
+        _log_report(report, ErrorCode.SCANNED_PDF, reason)
+        raise PlagcheckError(ErrorCode.SCANNED_PDF, reason, report)
+
+    first = measure(pages, Extractor.PDFPLUMBER, quality)
+    fallback: tuple[Page, ...] | None = None
+    second: TextQuality | None = None
+    if needs_fallback(first, quality):
+        fallback = poppler.extract(pdf, settings, password)
+        if fallback is not None:
+            second = measure(fallback, Extractor.PDFTOTEXT, quality)
+    kept, other = choose_extraction(first, second, quality)
+    report = replace(report, kept=kept, other=other)
+    if kept.failure is not None:
+        _log_report(report, ErrorCode.UNREADABLE_TEXT, kept.failure)
+        raise PlagcheckError(ErrorCode.UNREADABLE_TEXT, kept.failure, report)
+    _log_report(report, None, None)
+    if kept.extractor is Extractor.PDFTOTEXT:
+        assert fallback is not None  # measured only when pdftotext returned pages
+        pages = fallback
+    return ExtractionResult(pages, report, kept.extractor)

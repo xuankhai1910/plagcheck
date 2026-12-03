@@ -33,7 +33,9 @@ from pdfplumber.utils.exceptions import PdfminerException
 
 from eval.ascii_garbage import garbage_transforms
 from plagcheck.config import QualitySettings, Settings
-from plagcheck.engine.extract.quality import TokenKind, classify, clean, is_function_word
+from plagcheck.engine.extract import quality as engine_gate
+from plagcheck.engine.extract.quality import TokenCounts, TokenKind, classify, clean
+from plagcheck.engine.models import Extractor, TextQuality
 
 log = structlog.get_logger()
 
@@ -103,6 +105,7 @@ class TextStats:
     accented_valid: int = 0  # VALID tokens with a non-ASCII letter (diacritic, đ)
     cid_tokens: int = 0  # "(cid:N)": glyphs pdfminer could not map to Unicode
     kinds: dict[str, int] = field(default_factory=dict)
+    counts: TokenCounts = field(default_factory=TokenCounts)  # what the engine's gate judges
     non_nfc_tokens: int = 0
     ligature_chars: int = 0
     private_use_chars: int = 0
@@ -111,7 +114,7 @@ class TextStats:
     @classmethod
     def of(cls, tokens: Sequence[str]) -> TextStats:
         kinds: Counter[TokenKind] = Counter()
-        short = wordlike = function_words = accented = 0
+        short = wordlike = 0
         nonword: Counter[str] = Counter()
         for token in tokens:
             kind = classify(token)
@@ -124,10 +127,7 @@ class TextStats:
                     wordlike += 1
                 else:
                     nonword[ascii_nonword_kind(token, ASCII_WORD_MAX_LEN)] += 1
-            if kind == TokenKind.VALID and not word.isascii():
-                accented += 1
-            if kind != TokenKind.SKIP and is_function_word(token):
-                function_words += 1
+        counts = TokenCounts.of(tokens)
         text = "".join(tokens)
         return cls(
             tokens=len(tokens),
@@ -135,10 +135,11 @@ class TextStats:
             short_letter_tokens=short,
             ascii_wordlike=wordlike,
             ascii_nonword=dict(nonword),
-            function_words=function_words,
-            accented_valid=accented,
+            function_words=counts.function_words,
+            accented_valid=counts.accented,
             cid_tokens=sum(1 for t in tokens if "(cid:" in t),
             kinds={k.value: kinds.get(k, 0) for k in TokenKind},
+            counts=counts,
             non_nfc_tokens=sum(1 for t in tokens if unicodedata.normalize("NFC", t) != t),
             ligature_chars=sum(1 for ch in text if "\ufb00" <= ch <= "\ufb06"),
             private_use_chars=sum(1 for ch in text if "\ue000" <= ch <= "\uf8ff"),
@@ -217,6 +218,23 @@ class GateResult:
     @property
     def passed(self) -> bool:
         return self.verdict == "OK"
+
+    @classmethod
+    def of(cls, kept: TextQuality, other: TextQuality | None = None) -> GateResult:
+        """The engine's step-5 outcome (engine/extract/quality.py) as a row of the tables."""
+        return cls(
+            verdict="OK" if kept.passed else "UNREADABLE_TEXT",
+            reason=kept.failure,
+            extractor=kept.extractor.value,
+            branch=kept.branch.value,
+            raw_valid=kept.raw_valid,
+            glued_share=kept.glued_share,
+            denominator_share=kept.denominator_share,
+            accented_share=kept.accented_share,
+            valid_share=kept.valid_share,
+            function_word_share=kept.function_word_share,
+            other_raw_valid=other.raw_valid if other else None,
+        )
 
 
 @dataclass(slots=True)
@@ -385,83 +403,37 @@ def verdict(doc: DocResult, r: ExtractorResult, settings: Settings, *, lenient: 
     return "OK"
 
 
-def _raw_valid(stats: TextStats) -> float:
-    return stats.ratio(TokenKind.VALID) or 0.0
-
-
-def _glued(stats: TextStats) -> float:
-    return stats.ratio(TokenKind.GLUED) or 0.0
-
-
 def readable(stats: TextStats, quality: QualitySettings, extractor: str) -> GateResult:
-    """ARCHITECTURE 5.2 step 5 (Q1, P1) on one extraction.
-
-    Vietnamese branch when accented syllables / L and D / L are high enough: valid / D and the
-    glued share decide. Otherwise the text must read like English (function words / L), which
-    rejects broken-font ASCII garbage.
-    """
-    ascii_other = stats.kinds.get(TokenKind.ASCII_OTHER.value, 0)
-    valid = stats.kinds.get(TokenKind.VALID.value, 0)
-    denominator = stats.letter_tokens - ascii_other
-    result = GateResult(
-        verdict="OK",
-        extractor=extractor,
-        raw_valid=stats.ratio(TokenKind.VALID),
-        glued_share=stats.ratio(TokenKind.GLUED),
-        denominator_share=stats.share(denominator),
-        accented_share=stats.share(stats.accented_valid),
-        valid_share=valid / denominator if denominator else None,
-        function_word_share=stats.share(stats.function_words),
-    )
-    vietnamese = (result.accented_share or 0.0) >= quality.min_accented_syllable_ratio and (
-        result.denominator_share or 0.0
-    ) >= quality.min_syllable_denominator_ratio
-    result.branch = "vi" if vietnamese else "other"
-    if vietnamese:
-        if (result.valid_share or 0.0) < quality.min_valid_syllable_ratio:
-            result.verdict, result.reason = "UNREADABLE_TEXT", "low_syllable_ratio"
-        elif (result.glued_share or 0.0) > quality.max_glued_token_ratio:
-            result.verdict, result.reason = "UNREADABLE_TEXT", "glued_tokens"
-    elif (result.function_word_share or 0.0) < quality.min_function_word_ratio:
-        result.verdict, result.reason = "UNREADABLE_TEXT", "not_vietnamese_or_english"
-    return result
+    """ARCHITECTURE 5.2 step 5 (Q1, P1) on one extraction: the engine's ``judge``."""
+    return GateResult.of(engine_gate.judge(stats.counts, Extractor(extractor), quality))
 
 
 def choose_extraction(
     plumber: TextStats, poppler: TextStats | None, quality: QualitySettings
 ) -> GateResult:
-    """ARCHITECTURE 5.2 steps 4-5 (Q6): re-extract with pdftotext when the raw ratio is low or
-    words are glued; keep the extraction that passes step 5, and if both or neither pass, keep
-    pdftotext only when its raw ratio is clearly higher."""
-    first = readable(plumber, quality, "pdfplumber")
-    weak = (
-        _raw_valid(plumber) < quality.min_valid_syllable_ratio
-        or _glued(plumber) > quality.max_glued_token_ratio
-    )
-    if not weak or poppler is None:
-        return first
-    second = readable(poppler, quality, "pdftotext")
-    if first.passed != second.passed:
-        kept, other = (first, second) if first.passed else (second, first)
-    elif _raw_valid(poppler) - _raw_valid(plumber) >= quality.extractor_switch_min_gain:
-        kept, other = second, first
-    else:
-        kept, other = first, second  # pdfplumber keeps font names for the code zone
-    kept.other_raw_valid = other.raw_valid
-    return kept
+    """ARCHITECTURE 5.2 steps 4-5 (Q6) with the engine's functions: pdftotext is looked at only
+    when pdfplumber's raw ratio is low or words are glued."""
+    first = engine_gate.judge(plumber.counts, Extractor.PDFPLUMBER, quality)
+    second = None
+    if poppler is not None and engine_gate.needs_fallback(first, quality):
+        second = engine_gate.judge(poppler.counts, Extractor.PDFTOTEXT, quality)
+    return GateResult.of(*engine_gate.choose_extraction(first, second, quality))
 
 
 def gate(doc: DocResult, settings: Settings) -> GateResult:
-    """ARCHITECTURE 5.2 as approved after M1 Q1/Q6, from the spike's measurements of ``doc``."""
+    """ARCHITECTURE 5.2 as approved after M1 Q1/Q6, from the spike's measurements of ``doc``.
+
+    The spike reads pdftotext as plain text; the engine's ``extract_checked`` uses
+    ``-bbox-layout``: same words, plus coordinates.
+    """
     q, r = settings.quality, doc.plumber
     if doc.size_bytes > settings.limits.max_file_bytes or r.pages > settings.limits.max_pages:
         return GateResult("TOO_LARGE")
     if r.error:
         return GateResult("ENCRYPTED_PDF" if "Password" in r.error else f"ERROR({r.error})")
-    if r.pages and (r.scan_like_pages or 0) / r.pages > q.scanned_page_ratio:
-        return GateResult("SCANNED_PDF", "image_pages")
-    if r.near_empty_share > q.no_text_page_ratio:
-        return GateResult("SCANNED_PDF", "no_text_layer")
+    reason = engine_gate.scan_verdict(r.pages, r.near_empty_pages, r.scan_like_pages or 0, q)
+    if reason is not None:
+        return GateResult("SCANNED_PDF", reason)
     primary = r.stats
     if settings.extraction.use_text_flow and "text_flow" in doc.variants:
         primary = doc.variants["text_flow"].stats
