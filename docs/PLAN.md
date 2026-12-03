@@ -106,7 +106,7 @@ Token `(cid:N)` chưa có fixture: ReportLab không sinh được font thiếu T
    `engine/` không import `service/`, sqlalchemy, celery, fastapi (test kiến trúc đã có).
 2. Mọi fixture ở bảng trên ra đúng kết quả, trên cả hai extractor nếu fixture có chữ.
 3. `make gate-check` trên 33 mẫu thật, bộ D-c phải đúng:
-   - S20, S30, S31, S32, S33 → OK; S30 phải dùng extractor `pdftotext`.
+   - S20, S30, S31, S32, S33 → OK; S30 phải dùng extractor `pdftotext`; S32 phải giữ `pdfplumber` (vùng `code`).
    - S28 → UNREADABLE_TEXT.
    - S01, S22 → SCANNED_PDF (`image_pages`); S04, S19, S23, S29 → SCANNED_PDF (`no_text_layer`).
    - S26 → TOO_LARGE.
@@ -137,6 +137,8 @@ Token `(cid:N)` chưa có fixture: ReportLab không sinh được font thiếu T
     - P2: như P1 nhưng giữ luật (a) trong nhánh tài liệu chủ yếu ASCII;
     - P3: giữ nguyên 5.2.
   - Chi tiết và số đo: findings mục 9.3–9.6.
+  - Lưu ý: chỉ bỏ hoặc hạ ngưỡng (a) thì chưa đủ. Với mẫu số của 5.2(b), S20 chỉ đạt 59,8% ở bước (c) và vẫn bị loại.
+    Mẫu số phải bỏ **mọi** token ASCII khác âm tiết, ở cả P1 lẫn P2.
 - **Q2: lý do của SCANNED_PDF.**
   - Contract mục 8 không có trường `message`/`detail`, nên chưa trả `reason` ra ngoài; engine vẫn tính và ghi stats/log.
   - Có muốn thêm trường tùy chọn (additive, ví dụ `error_detail`) vào contract ở M4 không?
@@ -144,6 +146,11 @@ Token `(cid:N)` chưa có fixture: ReportLab không sinh được font thiếu T
   Không chặn: verdict không đổi.
 - **Q4:** xin 1–2 PDF thật chủ yếu tiếng Anh, để kiểm mục "tài liệu chủ yếu tiếng Anh → OK" của D-c trên dữ liệu thật.
 - **Q5:** xin 3–5 PDF đồ án Word xuất thẳng (không qua công cụ chuyển đổi).
+- **Q6: chọn extractor sát nút** (findings 9.7).
+  - S20 chuyển sang pdftotext chỉ vì hơn 0,09 điểm tỷ lệ thô, và mất luật vùng `code`.
+  - Đề xuất: chỉ giữ pdftotext khi tỷ lệ thô cao hơn ≥ 2 điểm (TẠM, trong `config.py`).
+    Kết quả: S20 và S32 giữ pdfplumber, S30 vẫn dùng pdftotext.
+  - Việc này sửa luật D-e đã duyệt, nên cần xác nhận.
 
 ### Quyết định TẠM sẽ ghi vào DECISIONS khi làm (rẻ để đổi lại)
 

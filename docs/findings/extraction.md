@@ -342,6 +342,12 @@ Viết tắt không có nguyên âm là chuyện thường trong đồ án tiế
   Ngưỡng nào loại S28 (9,6%) theo dòng 2 cũng loại luôn S20 (29,2%).
 - **Chỉ dòng 3 tách rõ** (≤ 31,6% so với ≥ 97,2%). Đây chính là tỷ lệ "lenient / không tính ASCII" của M0.
 
+**Bỏ riêng (a) hoặc hạ ngưỡng của nó vẫn chưa đủ.**
+- Với mẫu số của 5.2(b), tức chỉ bỏ token ASCII giống từ, S20 chỉ đạt 59,8% ở bước (c) và vẫn bị loại.
+  Đây là mẫu phải-OK duy nhất dưới 80% ở bước (c).
+- Vì vậy việc đổi mẫu số thành "bỏ **mọi** token ASCII khác âm tiết" (bước 1 của mục 9.4) là bắt buộc,
+  ở cả P1 lẫn P2.
+
 ### 9.4 Phương án thay thế (chưa duyệt, chỉ có trong spike: `readable_alt`)
 
 1. Mẫu số bỏ **mọi** token ASCII khác âm tiết, không chỉ token giống từ.
@@ -396,9 +402,29 @@ Ngưỡng mới (10% hư từ, 10% âm tiết có dấu, danh sách hư từ) s�
 | P3 | Giữ 5.2 nguyên văn | 8 OK, 17 mẫu đọc được bị loại; **không đạt D-c** | Loại cả 4 kiểu | Không dùng được |
 
 - **Lý do đề xuất P1:** hư từ đo trực tiếp "đọc như tiếng Anh", và chữ rác chỉ đạt ≤ 0,4%.
-  Văn bản tiếng Anh thường có phần lớn token là hư từ, nhưng đây là ước lượng chung, chưa đo ở dự án này.
+  Hư từ chiếm một phần đáng kể token của văn bản tiếng Anh thông thường, dù không phải đa số.
+  Đây là ước lượng chung, chưa đo ở dự án này.
 - **Lý do không chọn tỷ lệ "giống từ" của P2:** ở tài liệu tiếng Việt, tỷ lệ này dao động 18,8–95,6%,
   trong khi chữ rác đạt khoảng 60%. Khoảng an toàn hẹp hơn.
+
+### 9.7 Chọn extractor sát nút (bước 4)
+
+Theo cách hiểu TẠM trong DECISIONS, "bản tốt hơn" so bằng tỷ lệ hợp lệ thô. Trên 33 mẫu, các mẫu phải chạy lại bằng pdftotext là:
+
+| Mẫu | pdfplumber (`use_text_flow`): thô / không tính ASCII | pdftotext: thô / không tính ASCII | Bản được giữ |
+|---|---|---|---|
+| S20 | 45,33% / 97,219% | 45,41% / 97,222% | pdftotext, **hơn 0,09 điểm** |
+| S30 | 61,5% / 90,6% | 83,8% / 99,5% | pdftotext, hơn 22 điểm |
+| S32 | 75,52% / 99,2906% | 72,60% / 99,2925% | pdfplumber |
+| S28 | 15,6% / 21,2% | 15,6% / 21,2% | pdfplumber (hòa) |
+
+- **S20 chuyển sang pdftotext chỉ vì hơn 0,09 điểm.** Bản pdftotext không có tên font, nên luật vùng `code` bị tắt
+  đúng trên mẫu nhiều code nhất. Code không bị bắt sẽ đi vào so khớp ở M2 dưới dạng `body`.
+- **So bằng tỷ lệ không tính ASCII còn tệ hơn**: S32, mẫu dùng để kiểm vùng `code`, cũng sẽ chuyển sang pdftotext
+  vì hơn 0,002 điểm.
+- **Đề xuất:** chỉ giữ pdftotext khi tỷ lệ thô của nó cao hơn ít nhất 2 điểm (TẠM, đưa vào `config.py`).
+  Kết quả: S20 và S32 giữ pdfplumber, S30 vẫn dùng pdftotext.
+- Việc này sửa luật "bản tốt hơn" đã duyệt (D-e), nên cần chủ dự án xác nhận (`docs/PLAN.md`, M1, Q6).
 
 ## Phụ lục: bảng số do script sinh ra (lần chạy bổ sung, 33 mẫu)
 
