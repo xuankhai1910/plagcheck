@@ -1,7 +1,9 @@
 # Spike trích xuất: pdfplumber vs pdftotext (M0)
 
 Ngày đo: 2026-12-03. Script: `eval/extract_spike.py`, chạy bằng `make spike` (trong Docker image, xem DECISIONS).
-Toàn bộ số trong file này lấy từ `eval/out/extraction_tables.md` do script sinh ra (phụ lục cuối file), trừ một chỗ ghi rõ "thử tay".
+Số trong file này lấy từ output của script trong `eval/out/`: `extraction_tables.md` (phụ lục cuối file) và
+`extraction_spike.json` (tổng trang/dung lượng, số ký tự PUA), cùng log của lần chạy (số cảnh báo pdfminer).
+Chỗ nào ghi *thử tay* là số đo bằng script tạm, **không** nằm trong `eval/extract_spike.py`, nên chưa tái lập được bằng `make spike`.
 
 ## 1. Tóm tắt
 
@@ -70,8 +72,8 @@ Mẫu thật được đánh mã ẩn danh S01–S30 theo thứ tự tên file. 
 | Trường hợp | Mẫu | Dấu hiệu |
 |---|---|---|
 | Ảnh chụp trang, không có lớp chữ | S01, S26 | 100% trang giống scan |
-| Không có lớp chữ: trang trắng hoặc chỉ có ảnh nhỏ (nhiều khả năng là bản xem trước chưa tải hết) | S04, S19, S23 (0 token); S22 (16/35 trang giống scan, 19 trang ảnh < 20%); S29 (15/62 giống scan, 47 trang ảnh < 20%) | Không trích được chữ |
-| **Có chữ đọc được, bị loại oan** | S03 (16/41 trang gần trống, ảnh < 20% trang), S18 (29/77 gần trống, ảnh 20–60% trang: trang hình), S14 (9/17 trang trắng không có ảnh, 8 trang chữ) | 0 trang giống scan |
+| Không có lớp chữ: trang trắng hoặc chỉ có ảnh nhỏ (nhiều khả năng là bản xem trước chưa tải hết) | S04, S19, S23 (0 token); S22 (16/35 trang giống scan; 19 trang còn lại chỉ có ảnh < 20% trang, *thử tay*); S29 (15/62 giống scan; 47 trang ảnh < 20%, *thử tay*) | Không trích được chữ |
+| **Có chữ đọc được, bị loại oan** | S03 (16/41 trang gần trống, ảnh < 20% trang, *thử tay*), S18 (29/77 gần trống, ảnh 20–60% trang: trang hình, *thử tay*), S14 (9/17 trang trắng không có ảnh, 8 trang chữ) | 0 trang giống scan |
 
 Luật "> 30% trang gần trống" trong ARCHITECTURE mục 5 không phân biệt được trang hình hay trang trắng với trang scan.
 Mỗi luật dưới đây dựa trên số trang giống scan. Phương án 3 cho đúng kết quả mong muốn trên cả 30 mẫu:
@@ -182,7 +184,9 @@ và có kerning. Fixture LaTeX vì thế là **ca dễ**.
    Giữ `x_tolerance=1.5` cho tới khi có mẫu LaTeX thật.
 4. **normalize.py**: NFC; ánh xạ ligature U+FB00–FB06; bỏ ký tự PUA.
 5. **zones.py**: bắt dòng lặp có URL/email (watermark) ngoài header/footer thông thường.
-6. **Xin chủ dự án 3–5 PDF đồ án xuất trực tiếp từ Word và từ LaTeX** để chạy lại `make spike`.
+6. **Spike**: thêm phân bố độ phủ ảnh của trang gần trống vào `eval/extract_spike.py`, để các số *thử tay* ở mục 4.1
+   tái lập được và chọn được ngưỡng "trang giống scan".
+7. **Xin chủ dự án 3–5 PDF đồ án xuất trực tiếp từ Word và từ LaTeX** để chạy lại `make spike`.
 
 ## Phụ lục: bảng số do script sinh ra
 
