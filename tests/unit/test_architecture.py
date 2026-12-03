@@ -105,12 +105,42 @@ def repo_sources() -> list[SourceFile]:
     return files
 
 
-# ------------------------------------------------------------------ the real check
+# ------------------------------------------------------------------ the real checks
+
+# Repository layout required by AGENTS.md §3.
+REQUIRED_MODULES = (
+    "plagcheck.config",
+    "plagcheck.cli",
+    "plagcheck.engine",
+    "plagcheck.engine.models",
+    "plagcheck.engine.extract",
+    "plagcheck.engine.extract.quality",
+    "plagcheck.engine.zones",
+    "plagcheck.engine.normalize",
+    "plagcheck.engine.segment",
+    "plagcheck.engine.fingerprint",
+    "plagcheck.engine.retrieval",
+    "plagcheck.engine.align",
+    "plagcheck.engine.scoring",
+    "plagcheck.engine.pipeline",
+    "plagcheck.report.report_pdf",
+    "plagcheck.report.highlight_pdf",
+    "plagcheck.service.api",
+    "plagcheck.service.db",
+    "plagcheck.service.worker",
+    "plagcheck.service.storage",
+    "plagcheck.service.webhook",
+)
+
+
+def test_repo_layout_matches_agents_md() -> None:
+    modules = {f.module for f in repo_sources()}
+    assert [m for m in REQUIRED_MODULES if m not in modules] == []
 
 
 def test_repo_respects_import_boundaries() -> None:
     files = repo_sources()
-    assert any(f.module == "plagcheck" for f in files), "scanner did not find src/plagcheck"
+    assert any(f.module == "plagcheck.engine" for f in files), "scanner did not find the engine"
     assert find_violations(files) == []
 
 
