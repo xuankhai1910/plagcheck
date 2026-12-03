@@ -11,6 +11,7 @@ from typing import Any
 import pytest
 
 from eval import extract_spike
+from eval.ascii_garbage import garbage_transforms, strip_marks
 from eval.extract_spike import (
     PLUMBER_VARIANTS,
     DocResult,
@@ -24,6 +25,7 @@ from eval.extract_spike import (
     choose_extraction,
     dice,
     fixture_runs,
+    garbage_gates,
     gate,
     load_sample_ids,
     readable,
@@ -441,3 +443,23 @@ def test_readable_alt_keeps_code_heavy_vietnamese_text() -> None:
     tokens = VIETNAMESE + code
     assert readable(stats_of(tokens), QUALITY, "pdfplumber").verdict == "UNREADABLE_TEXT"
     assert readable_alt(stats_of(tokens), QUALITY, "pdfplumber").verdict == "OK"
+
+
+# ----------------------------------------------------------------- broken-font garbage
+
+
+def test_garbage_transforms_give_ascii_and_are_seeded() -> None:
+    words = ["Việt", "đường", "hoà", "thuỷ", "Hệ", "thống."]
+    assert strip_marks("đường") == "duong"
+    first, again = garbage_transforms(words), garbage_transforms(words)
+    assert len(first) == 4
+    for name, transform in first.items():
+        assert all(transform(w).isascii() for w in words), name
+        assert [transform(w) for w in words] == [again[name](w) for w in words]
+
+
+def test_garbage_gates_reject_every_transform() -> None:
+    results = garbage_gates(VIETNAMESE, SETTINGS)
+    assert [r.gates.verdict for r in results] == ["UNREADABLE_TEXT"] * 4
+    assert [r.gates_alt.verdict for r in results] == ["UNREADABLE_TEXT"] * 4
+    assert "### Broken-font ASCII garbage" in render_tables([], SETTINGS, "pdftotext 0", results)

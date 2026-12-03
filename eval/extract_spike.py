@@ -31,6 +31,7 @@ import structlog
 from pdfplumber.page import Page
 from pdfplumber.utils.exceptions import PdfminerException
 
+from eval.ascii_garbage import garbage_transforms
 from eval.vn_syllable import (
     TokenKind,
     ascii_nonword_kind,
@@ -787,7 +788,65 @@ def _synthetic_rows(synthetic: Sequence[DocResult]) -> list[str]:
     )
 
 
-def render_tables(docs: Sequence[DocResult], settings: Settings, poppler_version: str) -> str:
+@dataclass(slots=True)
+class GarbageResult:
+    transform: str
+    stats: TextStats
+    gates: GateResult  # ARCHITECTURE 5.2 step 5
+    gates_alt: GateResult  # readable_alt()
+
+
+def garbage_gates(words: Sequence[str], settings: Settings) -> list[GarbageResult]:
+    """Run both readability checks on broken-font versions of ``words`` (eval/ascii_garbage)."""
+    q = settings.quality
+    results = []
+    for name, transform in garbage_transforms(words).items():
+        stats = TextStats.of([transform(w) for w in words], ascii_word_max_len=q.ascii_word_max_len)
+        results.append(
+            GarbageResult(
+                name, stats, readable(stats, q, "pdfplumber"), readable_alt(stats, q, "pdfplumber")
+            )
+        )
+    return results
+
+
+def _garbage_rows(garbage: Sequence[GarbageResult]) -> list[str]:
+    header = [
+        "transform",
+        "tokens",
+        "ASCII word-like",
+        "verdict, ARCHITECTURE 5.2",
+        "denominator (alternative)",
+        "accented syllables",
+        "English function words",
+        "verdict, alternative",
+    ]
+
+    def shown(g: GateResult) -> str:
+        return f"{g.verdict} ({g.reason})" if g.reason else g.verdict
+
+    rows = [
+        [
+            g.transform,
+            f"{g.stats.tokens:,}",
+            _pct(g.gates.ascii_wordlike_share),
+            shown(g.gates),
+            _pct(g.gates_alt.denominator_share),
+            _pct(g.stats.accented_valid / g.stats.letter_tokens if g.stats.letter_tokens else None),
+            _pct(g.gates_alt.ascii_wordlike_share),
+            shown(g.gates_alt),
+        ]
+        for g in garbage
+    ]
+    return _table(header, rows)
+
+
+def render_tables(
+    docs: Sequence[DocResult],
+    settings: Settings,
+    poppler_version: str,
+    garbage: Sequence[GarbageResult] = (),
+) -> str:
     samples = [d for d in docs if d.kind == "sample"]
     synthetic = [d for d in docs if d.kind == "synthetic"]
     text_docs = [d for d in samples if d.plumber.has_text_layer]
@@ -845,6 +904,13 @@ def render_tables(docs: Sequence[DocResult], settings: Settings, poppler_version
         "",
         *_synthetic_rows(synthetic),
     ]
+    if garbage:
+        out += [
+            "",
+            "### Broken-font ASCII garbage made from the word_style fixture text",
+            "",
+            *_garbage_rows(garbage),
+        ]
     return "\n".join(out) + "\n"
 
 
@@ -923,11 +989,16 @@ def main(argv: Sequence[str] | None = None) -> None:
                 analyse(pdf, doc_id, "synthetic", settings, password=password, truth=run_truth)
             )
 
+    garbage: list[GarbageResult] = []
+    if (word_style := args.fixtures / "word_style.pdf").exists():
+        _, words = run_pdfplumber(word_style, settings, use_text_flow=True)
+        garbage = garbage_gates(words, settings)
+
     (args.out / "extraction_spike.json").write_text(
         json.dumps([asdict(d) for d in docs], ensure_ascii=False, indent=1), encoding="utf-8"
     )
     (args.out / "extraction_tables.md").write_text(
-        render_tables(docs, settings, poppler_version), encoding="utf-8"
+        render_tables(docs, settings, poppler_version, garbage), encoding="utf-8"
     )
     log.info("spike_done", documents=len(docs), out=str(args.out))
 
