@@ -148,6 +148,11 @@ M1 không chờ mẫu (Q4, Q5). Khi có mẫu: chạy lại `make spike` và `ma
 | `x_tolerance=1.5` | Q5 |
 | pdftotext cần hơn ≥ 2 điểm tỷ lệ thô khi cả hai bản cùng qua/cùng trượt (Q6) | Q5 |
 | Luật header/footer với Word (header khác nhau theo section, trang đầu chương không có header) | Q5 |
+| `extraction.pdftotext_join_gap` = 0,1: gộp mảnh từ của `pdftotext -bbox-layout` (đo trên S30, S06, S31; findings 9.10) | Thêm PDF phải chạy pdftotext dự phòng (như S30), và Q5 |
+| `zones.edge_band` = 0,10 (đo vị trí số trang trên 25 mẫu; S07 có số trang cách mép 10–12% vẫn lọt) | Q5, thêm PDF gốc của nhiều khoa |
+| Watermark URL/email: cùng y ± 1% chiều cao, trên ≥ 50% số trang (chỉ S25 có watermark thật) | PDF tải từ các trang tài liệu khác, watermark chỉ trên một số trang |
+| Ngưỡng vùng chưa đo: `max_cover_pages` 5, `toc_entry_page_share` 0,5, `appendix_min_page_share` 0,5, `code_font_share` 0,5, caption (lệch tâm 5%, rộng ≤ 85%), `heading_max_words` 12 | Q5, thêm PDF gốc như S31–S33 |
+| Danh mục chữ viết tắt, lời cảm ơn, lời cam đoan vẫn là `body` | Không chờ mẫu: chờ số đo của M2 (`sentence_df`) |
 
 ### Câu hỏi cho chủ dự án (đã trả lời 2026-12-03, chi tiết ở DECISIONS)
 
