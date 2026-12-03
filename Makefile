@@ -3,8 +3,11 @@
 export PYTHONUTF8 := 1
 
 UV ?= uv
+COMPOSE ?= docker compose
+# Run a command in the dev image (poppler, Noto fonts, WeasyPrint libs) with the repo mounted.
+IN_DOCKER = $(COMPOSE) run --rm --build tools
 
-.PHONY: install lint fmt type test check migrate
+.PHONY: install lint fmt type test test-docker test-int check up down migrate
 
 install:
 	$(UV) sync
@@ -25,7 +28,21 @@ type:
 test:
 	$(UV) run pytest -m "not integration and not docker" --cov --cov-report=term-missing:skip-covered
 
+# Everything except `integration`, inside the dev image (includes the `docker` tests).
+test-docker:
+	$(IN_DOCKER) pytest -m "not integration" -p no:cacheprovider
+
+# Needs `make up` first: talks to postgres/redis published on localhost.
+test-int:
+	$(UV) run pytest -m integration
+
 check: lint type test
+
+up:
+	$(COMPOSE) up -d --wait postgres redis
+
+down:
+	$(COMPOSE) down
 
 migrate:
 	$(error migrate is available from M3 (Alembic is not set up yet))

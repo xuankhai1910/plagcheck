@@ -6,7 +6,7 @@ Nguyên tắc: engine + eval trước, service sau. Mỗi milestone kết thúc 
 - [x] `pyproject.toml` (uv), ruff, mypy, pytest, `Makefile`, `.env.example`
 - [x] Cây thư mục `src/plagcheck/...` đúng `AGENTS.md` mục 3 (file rỗng + docstring)
 - [x] `config.py` với toàn bộ tham số trong `ARCHITECTURE.md` (k, w, top_k, ngưỡng sim, DF, giới hạn file, RESULT_TTL…)
-- [ ] `docker-compose.yml` + `Dockerfile` (poppler-utils, font Noto); `make up` chạy được postgres + redis
+- [x] `docker-compose.yml` + `Dockerfile` (poppler-utils, font Noto); `make up` chạy được postgres + redis
 - [ ] `tests/fixtures/make_pdfs.py`: sinh PDF tiếng Việt tổng hợp (có mục lục, header/footer, caption, tài liệu tham khảo)
 - [ ] Script `eval/extract_spike.py`: chạy pdfplumber vs pdftotext trên `data/samples/*.pdf`, đo số token, tỷ lệ từ dính, tỷ lệ âm tiết hợp lệ → `docs/findings/extraction.md`
 

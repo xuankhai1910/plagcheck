@@ -1,0 +1,89 @@
+# `make up` starts only postgres + redis. api / worker / beat sit behind the `app` profile until
+# M4 provides their code; `tools` (profile `tools`) runs tests and eval scripts in the dev image.
+name: plagcheck
+
+x-app: &app
+  build:
+    context: .
+    target: runtime
+  image: plagcheck:runtime
+  profiles: ["app"]
+  env_file:
+    - path: .env
+      required: false
+  environment:
+    PLAGCHECK_INFRA__DATABASE_URL: postgresql+psycopg://${POSTGRES_USER:-plagcheck}:${POSTGRES_PASSWORD:-change-me}@postgres:5432/${POSTGRES_DB:-plagcheck}
+    PLAGCHECK_INFRA__REDIS_URL: redis://redis:6379/0
+    PLAGCHECK_INFRA__STORAGE_DIR: /var/lib/plagcheck
+  volumes:
+    - storage:/var/lib/plagcheck
+  depends_on:
+    postgres:
+      condition: service_healthy
+    redis:
+      condition: service_healthy
+  restart: unless-stopped
+
+services:
+  postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-plagcheck}
+      POSTGRES_USER: ${POSTGRES_USER:-plagcheck}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-change-me}
+    ports:
+      - "127.0.0.1:${POSTGRES_PORT:-55432}:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U \"$$POSTGRES_USER\" -d \"$$POSTGRES_DB\""]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+    restart: unless-stopped
+
+  # Valkey: BSD-licensed, protocol-compatible Redis fork (ARCHITECTURE.md §9 allows either).
+  redis:
+    image: valkey/valkey:8-alpine
+    ports:
+      - "127.0.0.1:${REDIS_PORT:-56379}:6379"
+    volumes:
+      - redisdata:/data
+    healthcheck:
+      test: ["CMD", "valkey-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+    restart: unless-stopped
+
+  # Commands below need the M4 modules; the services are not started before then.
+  api:
+    <<: *app
+    command: ["uvicorn", "plagcheck.service.api.app:app", "--host", "0.0.0.0", "--port", "8000"]
+    ports:
+      - "127.0.0.1:8000:8000"
+
+  worker:
+    <<: *app
+    command: ["celery", "-A", "plagcheck.service.worker.app", "worker",
+              "-Q", "check,ingest,webhook,maintenance", "--prefetch-multiplier=1"]
+
+  beat:
+    <<: *app
+    command: ["celery", "-A", "plagcheck.service.worker.app", "beat"]
+
+  tools:
+    build:
+      context: .
+      target: dev
+    image: plagcheck:dev
+    profiles: ["tools"]
+    working_dir: /app
+    volumes:
+      - .:/app
+      - ./data/samples:/app/data/samples:ro
+
+volumes:
+  pgdata:
+  redisdata:
+  storage:

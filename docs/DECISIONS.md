@@ -21,4 +21,8 @@ Nhãn: `CHỐT` = đã xác nhận; `TẠM` = giá trị mặc định để là
 | 2026-12-03 | Không so khớp vùng `caption` ở v1 (`filters.include_captions=false`) | TẠM | Mục 3.6 nói "tuỳ chọn caption", mục 4.5 chỉ tính `body` |
 | 2026-12-03 | Toán tử ngưỡng: hash giữ khi `df ≤ max(5, 1%·N)`; câu phổ biến khi `df ≥ 5`; mức thấp khi `< 2%`, cao khi `> 15%`; ứng viên giữ khi `≥ 3` hash chung; sim `≥ 0.70` / `≥ 0.90` | TẠM | Ghi đúng chữ của ARCHITECTURE mục 4.2–4.5 |
 | 2026-12-03 | Biến môi trường dạng `PLAGCHECK_<NHÓM>__<TRƯỜNG>`; sai tên trường trong nhóm → lỗi khi khởi động | TẠM | Bắt lỗi gõ nhầm cấu hình sớm |
+| 2026-12-03 | Docker image: `python:3.12-slim-trixie`, poppler 25.03, `fonts-noto-core` (Noto Serif/Sans có tiếng Việt), `fonts-noto-mono` (Noto Mono, **không** phủ đủ chữ tiếng Việt, chỉ dùng cho code) | TẠM | Nếu M5 cần in tiếng Việt bằng font mono thì thêm `fonts-dejavu-core` |
+| 2026-12-03 | Redis chạy bằng image `valkey/valkey:8` (service vẫn tên `redis`) | TẠM | BSD, tương thích giao thức; ARCHITECTURE mục 9 cho phép |
+| 2026-12-03 | Cổng host mặc định: postgres `55432`, redis `56379`, chỉ bind `127.0.0.1` | TẠM | Máy dev đã có container khác chiếm 5432; đổi qua `POSTGRES_PORT`/`REDIS_PORT` trong `.env` |
+| 2026-12-03 | `api`/`worker`/`beat` nằm sau compose profile `app` đến M4; `make up` chỉ chạy postgres + redis | TẠM | Chưa có code service ở M0 |
 | 2026-12-03 | Makefile có target chạy trong container (`make test-docker`, `make spike`) cho phần cần poppler/WeasyPrint; test thuần Python chạy trên Windows bằng `make test` | CHỐT | Theo chủ dự án |

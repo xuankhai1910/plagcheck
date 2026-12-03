@@ -1,0 +1,19 @@
+.git
+.venv
+**/__pycache__
+.mypy_cache
+.ruff_cache
+.pytest_cache
+.coverage
+htmlcov
+.env
+.env.*
+!.env.example
+
+# Real documents and generated data never go into an image.
+data/
+storage/
+eval/datasets/
+eval/out/
+tests/fixtures/out/
+**/*.pdf

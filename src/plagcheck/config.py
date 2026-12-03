@@ -154,9 +154,9 @@ class InfraSettings(_Group):
     """Connections and paths. Defaults match docker-compose.yml for local development."""
 
     database_url: SecretStr = SecretStr(
-        "postgresql+psycopg://plagcheck:change-me@localhost:5432/plagcheck"
+        "postgresql+psycopg://plagcheck:change-me@localhost:55432/plagcheck"
     )
-    redis_url: str = "redis://localhost:6379/0"
+    redis_url: str = "redis://localhost:56379/0"
     storage_dir: Path = Path("storage")
 
 
