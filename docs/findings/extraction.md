@@ -1,9 +1,15 @@
-# Spike trích xuất: pdfplumber vs pdftotext (M0)
+# Spike trích xuất: pdfplumber vs pdftotext (M0 và bổ sung sau M0)
 
-Ngày đo: 2026-12-03. Script: `eval/extract_spike.py`, chạy bằng `make spike` (trong Docker image, xem DECISIONS).
+Ngày đo: 2026-12-03, cả lần M0 (30 mẫu) lẫn lần bổ sung (33 mẫu). Script: `eval/extract_spike.py` và `eval/ascii_garbage.py`,
+chạy bằng `make spike` (trong Docker image, xem DECISIONS).
 Số trong file này lấy từ output của script trong `eval/out/`: `extraction_tables.md` (phụ lục cuối file) và
 `extraction_spike.json` (tổng trang/dung lượng, số ký tự PUA), cùng log của lần chạy (số cảnh báo pdfminer).
 Chỗ nào ghi *thử tay* là số đo bằng script tạm, **không** nằm trong `eval/extract_spike.py`, nên chưa tái lập được bằng `make spike`.
+
+Mục 1–7 là kết quả M0 trên 30 mẫu S01–S30 (bản in từ trình xem web). Mục 8–9 bổ sung sau khi duyệt M0:
+3 PDF gốc S31–S33 và mô phỏng cổng chất lượng ARCHITECTURE 5.2. Phụ lục là bảng của lần chạy bổ sung.
+Trong đó dòng từng mẫu S01–S30 giống hệt lần M0 trừ cột thời gian; số tổng hợp (trung vị, tốc độ) tính trên 26 mẫu có chữ
+nên khác mục 4. Bảng của lần M0 nằm trong file này ở commit `eefbefd`.
 
 ## 1. Tóm tắt
 
@@ -23,18 +29,36 @@ Chỗ nào ghi *thử tay* là số đo bằng script tạm, **không** nằm tr
 - **Trên PDF tổng hợp, cả hai extractor đều tốt.** Mọi fixture cho đúng verdict mong đợi.
   Fixture kiểu LaTeX (không có ký tự dấu cách) cho 0% từ dính và recall 99,9%.
 
+**Bổ sung sau M0 (mục 8–9, 33 mẫu):**
+
+- **3 PDF gốc S31–S33 sạch hơn mẫu viewer.** Gồm 2 file LaTeX và 1 file Word qua ilovepdf.
+  - Từ dính 0%, tỷ lệ hợp lệ không tính ASCII 99,3–100%, không có trang giống scan.
+  - **Luật gốc (strict < 80%) loại oan S32** (75,5%). Lý do duy nhất là 23,9% token là code C và tên hàm.
+- **Số của chủ dự án khớp trên S31 và S33**, lệch ≤ 0,4 điểm.
+  - **S32 lệch 11 điểm ở tỷ lệ raw** (spike 75,5%, chủ dự án 64,5%), còn tỷ lệ không tính ASCII thì khớp.
+  - Chưa giải thích được độ lệch này, nhưng nó không đổi verdict.
+- **Luật (a) của ARCHITECTURE 5.2 không dùng được.**
+  - Mô phỏng cho 18/33 mẫu ra UNREADABLE_TEXT, trong đó có S20, S30, S31, S32 là các mẫu mà bộ kiểm D-c bắt buộc phải OK.
+  - Không có ngưỡng nào trên tỷ lệ "ASCII giống từ" tách được S28 khỏi nhóm phải OK.
+- **Phần SCANNED_PDF của 5.2 chạy đúng ý**: S03, S14, S18 không còn bị loại oan.
+- **Mục 9.4 đề xuất một phương án thay thế** cho bước kiểm "đọc được".
+  - Kết quả: 25 OK, 6 SCANNED_PDF, 1 TOO_LARGE, 1 UNREADABLE_TEXT. Đạt bộ D-c trên mẫu thật.
+  - Đây là thay đổi thuật toán lõi, nên **chờ chủ dự án quyết**.
+
 ## 2. Môi trường và dữ liệu
 
 | Mục | Giá trị |
 |---|---|
 | Image | `plagcheck:dev` (Debian 13 trixie, Python 3.12.16), Docker Desktop trên Windows, 12 vCPU |
-| pdfplumber / pdfminer.six | 0.11.11 / 20260107, `extract_words(x_tolerance=1.5)` (giá trị trong `config.py`) |
+| pdfplumber / pdfminer.six | 0.11.11 / 20260107, `extract_words(x_tolerance=1.5)`. Bảng chính đo với `use_text_flow=False` như M0; mô phỏng 5.2 dùng `use_text_flow=True` như `config.py` |
 | poppler | `pdftotext` 25.03.0, `-enc UTF-8`, không `-layout` |
-| Mẫu thật | 30 file, 2.000 trang, 259,8 MB, `data/samples/` (không commit) |
+| Mẫu thật | M0: 30 file, 2.000 trang, 259,8 MB. Bổ sung: 33 file, 2.189 trang, 278,5 MB. `data/samples/` (không commit) |
 | Mẫu tổng hợp | 7 file từ `tests/fixtures/make_pdfs.py`, sinh **trong image** bằng Noto Serif / Noto Mono (ReportLab 5.1.3) |
 
-Mẫu thật được đánh mã ẩn danh S01–S30 theo thứ tự tên file. Bảng mã ↔ tên file nằm ở `eval/out/sample_ids.tsv`
-(git-ignored), không đưa vào tài liệu. Script chỉ ghi số đếm và tỷ lệ, không ghi nội dung văn bản.
+Mẫu thật được đánh mã ẩn danh: S01–S30 theo thứ tự tên file ở M0, S31–S33 theo thứ tự chủ dự án giao.
+Mã giữ nguyên giữa các lần chạy (script đọc lại bảng mã), còn file mới nhận số kế tiếp.
+Bảng mã ↔ tên file nằm ở `eval/out/sample_ids.tsv` (git-ignored), không đưa vào tài liệu.
+Script chỉ ghi số đếm và tỷ lệ, không ghi nội dung văn bản.
 
 ## 3. Cách đo
 
@@ -176,6 +200,9 @@ và có kerning. Fixture LaTeX vì thế là **ca dễ**.
 
 ## 7. Hệ quả cho M1
 
+Mục này là kết luận lúc M0. Phần lớn đã thành ARCHITECTURE 5.2 và kế hoạch M1 trong `docs/PLAN.md`.
+Riêng luật "đọc được" thì xem mục 9.
+
 1. **Cổng SCANNED_PDF** (cần chủ dự án quyết, vì khác chữ trong ARCHITECTURE mục 5): đổi sang luật kết hợp ở mục 4.1.
 2. **Cổng UNREADABLE_TEXT và dự phòng pdftotext** (TẠM, xem DECISIONS):
    - tỷ lệ strict < 80% hoặc từ dính > 2% thì chạy lại bằng pdftotext và giữ bản tốt hơn;
@@ -188,72 +215,345 @@ và có kerning. Fixture LaTeX vì thế là **ca dễ**.
    tái lập được và chọn được ngưỡng "trang giống scan".
 7. **Xin chủ dự án 3–5 PDF đồ án xuất trực tiếp từ Word và từ LaTeX** để chạy lại `make spike`.
 
-## Phụ lục: bảng số do script sinh ra
+## 8. Ba PDF gốc S31–S33 (bổ sung sau M0)
 
-Thresholds: near-empty page < 50 chars; SCANNED_PDF > 30% near-empty pages; UNREADABLE_TEXT < 80% valid; GLUED > 2%; pdfplumber x_tolerance=1.5; pdftotext version 25.03.0.
-Producers of the real samples: Skia/PDF m158 x30
+Theo chủ dự án, kho thật gồm PDF gốc: bài nộp chính thức qua app chính và file gốc từ thư viện số.
+30 mẫu viewer chỉ dùng để kiểm độ bền, không dùng để chốt ngưỡng. S31–S33 là ba PDF gốc đầu tiên.
+
+### 8.1 Số đo
+
+| Mẫu | Nguồn (theo chủ dự án, khớp Producer) | Trang | MB | Gần trống / chỉ ảnh / giống scan | Token | Hợp lệ raw | Không tính ASCII | ASCII khác âm tiết | Dính | Trùng khớp với pdftotext |
+|---|---|---|---|---|---|---|---|---|---|---|
+| S31 | LaTeX, MiKTeX dvipdfmx, ký số 2 lần bằng iText | 90 | 3,8 | 3 / 1 / 0 | 29.767 | 90,1% | 99,9% | 9,9% | 0,0% | 99,5% |
+| S32 | LaTeX, xdvipdfmx, nhiều code C (font LMMono) | 48 | 11,6 | 3 / 0 / 0 | 8.389 | 75,5% | 99,3% | 23,9% | 0,0% | 89,4% |
+| S33 | Word 2016 rồi qua ilovepdf, Times New Roman không nhúng | 51 | 3,3 | 0 / 0 / 0 | 11.817 | 91,9% | 100,0% | 8,0% | 0,0% | 99,9% |
+
+Số trên là của pdfplumber, trừ cột cuối. pdftotext cho tỷ lệ hợp lệ raw 90,2% / 72,6% / 91,9%.
+
+### 8.2 Đối chiếu với số của chủ dự án
+
+| Mẫu | Chủ dự án: raw / không tính ASCII / trang gần trống | Spike | Đánh giá |
+|---|---|---|---|
+| S31 | 89,8% / 100% / 3 | 90,1% / 99,9% / 3 | Khớp |
+| S32 | 64,5% / 99,4% / 3 | 75,5% / 99,3% / 3 | **Raw lệch 11 điểm** |
+| S33 | 91,5% / 100% / 0 | 91,9% / 100,0% / 0 | Khớp |
+
+Với S32, spike đã thử mọi cách tính tỷ lệ raw mà nó có:
+
+| Cách tính | Kết quả |
+|---|---|
+| valid / token có chữ, pdfplumber (4.199 / 5.560) | 75,5% |
+| valid / token có chữ, pdftotext (4.210 / 5.799) | 72,6% |
+| valid / mọi token, kể cả số và dấu câu | 50,1% |
+| pdfplumber với `use_text_flow=True` | 75,5% |
+
+- Không cách nào ra 64,5%. Tỷ lệ không tính ASCII thì khớp (99,3% so với 99,4%).
+  Vậy chênh lệch nằm ở cách đếm token ASCII, nhiều khả năng do cách tách token trong khối code C.
+- **Chưa giải thích được.** Cần biết chủ dự án đo bằng công cụ gì.
+- Độ lệch này không đổi kết luận:
+  - cả 75,5% lẫn 64,5% đều dưới 80%, nên luật gốc loại S32 theo số nào cũng vậy;
+  - luật 5.2 và phương án ở mục 9 không dùng tỷ lệ raw để quyết.
+
+### 8.3 So với 30 mẫu viewer
+
+| Chỉ số | 30 mẫu viewer (23 có chữ, 22 đọc được) | 3 PDF gốc |
+|---|---|---|
+| Producer | Skia/PDF m158 (Chrome), 30 file | MiKTeX-dvipdfmx (+ iText), xdvipdfmx, ilovepdf |
+| Không có lớp chữ hoặc toàn ảnh | 7/30 | 0/3 |
+| Từ dính (pdfplumber), cao nhất trên mẫu đọc được | 1,2% | 0,0% |
+| Hợp lệ không tính ASCII, trên mẫu đọc được | 92,9–100% | 99,3–100% |
+| Trùng khớp pdfplumber/pdftotext | trung vị 97,9%, thấp nhất 62,9% | 99,5%, 89,4%, 99,9% |
+| Tác dụng của `use_text_flow=True` lên độ trùng khớp | trung vị 97,9% → 99,6% | không đổi (≤ 0,1 điểm) |
+| Mẫu có dòng lặp (ứng viên header/footer) | 10/30 | 0/3 |
+| Token `(cid:N)` (glyph không có mã Unicode) | S07: 44 | S31: 2 |
+
+**Kết luận từ 3 mẫu gốc:**
+
+- **Không cắt vụn, không dính.** LaTeX thật căn đều hai bên và có kerning, vậy mà vẫn 0% từ dính với `x_tolerance=1.5`.
+  Kết luận này mới dựa trên 2 file.
+- **`use_text_flow` không đổi gì trên 3 file gốc**: lợi ích của nó chỉ thấy trên bản in từ Chrome.
+  Tham số vẫn để TẠM như E1 và vẫn cần đo trên Word xuất thẳng (bảng, text box, 2 cột).
+- **S32 bị luật gốc loại oan.** Phần tiếng Việt sạch (99,3% hợp lệ khi không tính ASCII).
+  Tỷ lệ raw thấp chỉ vì 23,9% token là ASCII (code C, tên hàm), giống hệt kiểu lỗi của S20 trên mẫu viewer.
+- **S32 có độ trùng khớp thấp nhất trong 3 file (89,4%).** pdftotext cho nhiều hơn 8,5% token (9.106 so với 8.389),
+  nhiều khả năng ở khối code. Cần xem lại khi làm vùng `code` ở M1.
+- **Heuristic dòng lặp không thấy dòng nào trên 3 mẫu gốc.** Chưa rõ là mẫu không có header/footer
+  hay heuristic bỏ sót, ví dụ footer chỉ có số trang. M1 kiểm lại trên S31/S33 khi viết `zones.py`.
+- **S33 không phải Word xuất thẳng** (đi qua ilovepdf), nên chưa đại diện cho Word gốc. Mọi ngưỡng vẫn TẠM.
+
+## 9. Mô phỏng cổng chất lượng ARCHITECTURE 5.2 trên 33 mẫu
+
+Script mô phỏng đúng 5.2 như đã duyệt sau M0, kèm các cách hiểu ghi trong DECISIONS:
+cổng scan → dự phòng pdftotext → luật (a)/(b)/(c). Pdfplumber chạy với `use_text_flow=True`.
+Bảng chi tiết ở phụ lục, mục "Quality gates of ARCHITECTURE 5.2".
+
+### 9.1 Kết quả
+
+| Verdict | Luật gốc (pdfplumber strict) | ARCHITECTURE 5.2 | Phương án thay thế (9.4) |
+|---|---|---|---|
+| OK | 19 | **8** | 25 |
+| SCANNED_PDF | 9 | 6 | 6 |
+| TOO_LARGE | 1 | 1 | 1 |
+| UNREADABLE_TEXT | 4 | **18** | 1 |
+
+### 9.2 Cổng SCANNED_PDF chạy đúng ý
+
+- S03, S14, S18 (bị loại oan ở M0) qua cổng scan.
+- Lý do `image_pages`: S01, S22. Lý do `no_text_layer`: S04, S19, S23, S29.
+  S26 dừng ở TOO_LARGE trước khi tới cổng scan.
+- Fixture `blank_pages` có 80% trang trắng nên ra SCANNED_PDF (`no_text_layer`), đúng với ngưỡng 70%.
+- Fixture "~40% trang trắng → OK" và "nhiều trang hình → OK" theo C4 chưa có; M1 sẽ thêm.
+
+### 9.3 Luật (a) loại oan 17 mẫu đọc được
+
+Bộ kiểm D-c:
+
+| Mẫu | Yêu cầu | ASCII giống từ / ASCII khác âm tiết | Verdict 5.2 |
+|---|---|---|---|
+| S20 | OK | 45,1% | UNREADABLE_TEXT (a) |
+| S30 | OK | 50,0% (bản pdftotext) | UNREADABLE_TEXT (a) |
+| S31 | OK | 79,8% | UNREADABLE_TEXT (a) |
+| S32 | OK | 61,6% | UNREADABLE_TEXT (a) |
+| S33 | OK | 89,8% | OK |
+| S28 | UNREADABLE_TEXT | 63,7% | UNREADABLE_TEXT (a) |
+| fixture TCVN3 | UNREADABLE_TEXT | 22,5% | UNREADABLE_TEXT (a) |
+| fixture Word / LaTeX | OK | 81,1% | OK, sát ngưỡng |
+
+Ngoài bộ D-c, luật (a) còn loại 13 mẫu viewer đọc được: S06, S07, S08, S10, S11, S14, S15, S16, S17, S18, S21, S24, S27.
+
+**Nguyên nhân.** Phụ lục, mục "ASCII non-syllable tokens", tách token ASCII "không giống từ" theo lý do:
+
+- **`no_vowel`** (chỉ có chữ cái nhưng không có nguyên âm, dạng viết tắt kiểu CSDL, HTTP, hoặc một chữ cái đơn):
+  nhóm lớn nhất trên đa số mẫu, ví dụ S18 64,8%, S17 55,3%, S11 48,7% số token ASCII khác âm tiết.
+- **`inner_punct`** (có `.` `-` `_` `/` `:` ở giữa, dạng `ASP.NET`, đường dẫn, URL): S32 20,6%, S10 11,8%.
+- **`symbol`** (ngoặc, toán tử: code): S20 33,3%, S16 21,6%.
+
+Viết tắt không có nguyên âm là chuyện thường trong đồ án tiếng Việt, nên ngưỡng 80% "giống từ" quá chặt.
+
+**Không ngưỡng nào trên thành phần ASCII tách được nhóm phải loại khỏi nhóm phải OK:**
+
+| Chỉ số | Phải UNREADABLE: S28 / TCVN3 | Phải OK: S20 / S30 / S31 / S32 / S33 |
+|---|---|---|
+| ASCII giống từ / ASCII khác âm tiết (luật a) | 63,7% / 22,5% | 45,1% / 50,0% / 79,8% / 61,6% / 89,8% |
+| ASCII không giống từ / token có chữ | 9,6% / 5,7% | 29,2% / 7,9% / 2,0% / 9,2% / 0,8% |
+| Hợp lệ / (token có chữ − **mọi** ASCII khác âm tiết) | 21,2% / 31,6% | 97,2% / 99,5% / 100% / 99,3% / 100% |
+
+- **Hai dòng đầu không tách được.** Ngưỡng nào loại S28 (63,7%) cũng loại luôn S32 (61,6%), S30 và S20.
+  Ngưỡng nào loại S28 (9,6%) theo dòng 2 cũng loại luôn S20 (29,2%).
+- **Chỉ dòng 3 tách rõ** (≤ 31,6% so với ≥ 97,2%). Đây chính là tỷ lệ "lenient / không tính ASCII" của M0.
+
+### 9.4 Phương án thay thế (chưa duyệt, chỉ có trong spike: `readable_alt`)
+
+1. Mẫu số bỏ **mọi** token ASCII khác âm tiết, không chỉ token giống từ.
+2. Nếu mẫu số ≥ 30% token có chữ và hợp lệ / mẫu số < 80%: UNREADABLE_TEXT (`low_syllable_ratio`).
+   Đây là 5.2(c); các font mã cũ dừng ở bước này.
+3. Tài liệu bị coi là "không phải tiếng Việt viết bằng font đúng" nếu thỏa một trong hai điều kiện:
+   - mẫu số < 30% token có chữ, như 5.2(b);
+   - **âm tiết có dấu** chiếm < 10% token có chữ. Âm tiết có dấu là token hợp lệ chứa chữ ngoài ASCII: dấu thanh, â ă ê ô ơ ư, đ.
+
+   Tài liệu như vậy chỉ OK nếu ≥ 10% token chữ ASCII là hư từ tiếng Anh (`mostly_english`).
+   Danh sách hư từ gồm khoảng 50 từ: the, of, and, to, is…
+   Nếu không đạt, ra UNREADABLE_TEXT (`ascii_garbage`).
+4. Còn lại: OK.
+
+Kết quả trên mẫu thật là 25 OK, 6 SCANNED_PDF, 1 TOO_LARGE, 1 UNREADABLE_TEXT (S28, `low_syllable_ratio`).
+
+- Các mẫu phải OK trong bộ D-c (S20, S30, S31, S32, S33) đều OK. Fixture TCVN3 ra UNREADABLE_TEXT; fixture Word và LaTeX ra OK.
+- **Cần nói thẳng: trên 33 mẫu thật, bước 3 chưa bao giờ được kích hoạt.**
+  - Mẫu số thấp nhất là 46,7% (S20). Tỷ lệ âm tiết có dấu thấp nhất là 14,6% (S28); trong các mẫu đọc được, thấp nhất là 33,5% (S20).
+  - Vậy mọi verdict thật đều đến từ bước 2, tức tỷ lệ "không tính ASCII" của M0 với ngưỡng 80%.
+- Hư từ tiếng Anh, ngưỡng 10% và chặn "âm tiết có dấu" mới chỉ được kiểm trên chữ tổng hợp (mục 9.5 và unit test).
+- **Chưa có mẫu thật chủ yếu tiếng Anh.** Vì vậy yêu cầu "tài liệu chủ yếu tiếng Anh → OK" của D-c
+  chưa kiểm được trên dữ liệu thật, với cả 5.2 lẫn phương án thay thế.
+
+### 9.5 Chữ rác ASCII do font hỏng (mô phỏng)
+
+`eval/ascii_garbage.py` lấy 1.529 token của fixture `word_style` và biến đổi theo 4 kiểu font hỏng (có seed, tái lập được).
+Sau đó chạy cả hai luật trên kết quả:
+
+| Kiểu biến đổi | 5.2: ASCII giống từ → verdict | Phương án thay thế: mẫu số / âm tiết có dấu → verdict |
+|---|---|---|
+| Dịch Caesar +3, mất dấu | 23,5% → UNREADABLE | 0,0% / 0,0% → UNREADABLE |
+| Hoán vị chữ cái, mất dấu | 60,3% → UNREADABLE | 2,0% / 0,0% → UNREADABLE |
+| Mỗi glyph → một chữ ASCII ngẫu nhiên | 59,3% → UNREADABLE | **34,4%** / 0,1% → UNREADABLE |
+| Mỗi glyph → một ký tự ASCII in được ngẫu nhiên | 6,1% → UNREADABLE | 4,8% / 0,4% → UNREADABLE |
+
+- **Kiểu thứ ba là lý do có chặn "âm tiết có dấu".**
+  - Ở kiểu này, 34% token ngẫu nhiên tình cờ trùng một âm tiết không dấu hợp lệ, nên mẫu số vượt 30%.
+  - Không có chặn này thì phương án thay thế cho qua. Biến thể "giữ luật (a) nhưng chỉ xét khi mẫu số < 30%" cũng cho qua.
+- **Đây vẫn là danh sách token, chưa phải PDF.** M1 cần fixture PDF thật cho ca này:
+  chữ tiếng Việt đi qua ánh xạ glyph → chữ ASCII, in ra bằng ReportLab.
+
+### 9.6 Các phương án cho chủ dự án
+
+Cả ba đều là thay đổi thuật toán lõi (AGENTS 5.7), nên chờ chủ dự án quyết.
+Ngưỡng mới (10% hư từ, 10% âm tiết có dấu, danh sách hư từ) sẽ vào `config.py` với nhãn TẠM.
+
+| Phương án | Nội dung | 33 mẫu thật | Chữ rác mô phỏng | Rủi ro |
+|---|---|---|---|---|
+| **P1 (đề xuất)** | Như mục 9.4 | 25 OK, chỉ S28 UNREADABLE; đạt D-c | Loại cả 4 kiểu | Danh sách hư từ chỉ cho tiếng Anh; tài liệu ngôn ngữ khác (Pháp, Nhật…) bị loại |
+| **P2 (lệch ít nhất so với 5.2)** | Như P1, nhưng trong nhánh của bước 3 giữ luật (a) "≥ 80% ASCII giống từ" thay cho hư từ | Giống hệt P1 vì nhánh không kích hoạt | Loại cả 4 kiểu (giống từ 6–60%) | Chưa đo trên tài liệu tiếng Anh thật. Tài liệu nhiều code (ở S20, 33% token ASCII khác âm tiết là ký hiệu) có thể dưới 80% và bị loại oan |
+| P3 | Giữ 5.2 nguyên văn | 8 OK, 17 mẫu đọc được bị loại; **không đạt D-c** | Loại cả 4 kiểu | Không dùng được |
+
+- **Lý do đề xuất P1:** hư từ đo trực tiếp "đọc như tiếng Anh", và chữ rác chỉ đạt ≤ 0,4%.
+  Văn bản tiếng Anh thường có phần lớn token là hư từ, nhưng đây là ước lượng chung, chưa đo ở dự án này.
+- **Lý do không chọn tỷ lệ "giống từ" của P2:** ở tài liệu tiếng Việt, tỷ lệ này dao động 18,8–95,6%,
+  trong khi chữ rác đạt khoảng 60%. Khoảng an toàn hẹp hơn.
+
+## Phụ lục: bảng số do script sinh ra (lần chạy bổ sung, 33 mẫu)
+
+Dán nguyên văn từ `eval/out/extraction_tables.md`. Bảng của lần chạy M0 (30 mẫu) nằm trong file này ở commit `eefbefd`.
+
+First rules: near-empty page < 50 chars; SCANNED_PDF > 30% near-empty pages; UNREADABLE_TEXT < 80% valid; GLUED > 2%; pdfplumber x_tolerance=1.5 without text flow; pdftotext version 25.03.0.
+ARCHITECTURE 5.2: scan-like page = near-empty with images >= 80%; SCANNED_PDF if scan-like > 30% or near-empty > 70%; pdfplumber use_text_flow=True; pdftotext kept when raw valid < 80% or glued > 2% and it is better; UNREADABLE_TEXT if ASCII word-like < 80% or (denominator >= 30% and valid / denominator < 80%).
+Producers of the real samples: Skia/PDF m158 x30, MiKTeX-dvipdfmx (20260404); modified usi x1, xdvipdfmx (20250410) x1, www.ilovepdf.com x1
 
 ### Real samples: one row per document
 
 | ID | pages | MB | near-empty | image-only | scan-like | tokens (plumber) | valid | valid excl. ASCII | ASCII other | glued | invalid | tokens (poppler) | valid (poppler) | glued (poppler) | agreement | repeated lines | verdict plumber strict / lenient / poppler | s plumber / poppler |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| S01 | 32 | 8.9 | 32 | 32 | 32 | 2 | - | - | - | - | - | 2 | - | - | 100.0% | 0 | SCANNED_PDF / SCANNED_PDF / SCANNED_PDF | 0.1 / 0.1 |
+| S01 | 32 | 8.9 | 32 | 32 | 32 | 2 | - | - | - | - | - | 2 | - | - | 100.0% | 0 | SCANNED_PDF / SCANNED_PDF / SCANNED_PDF | 0.2 / 0.1 |
 | S02 | 37 | 3.5 | 6 | 5 | 1 | 4,024 | 91.2% | 99.8% | 8.6% | 0.0% | 0.2% | 3,989 | 92.0% | 0.0% | 98.7% | 0 | OK / OK / OK | 1.0 / 0.4 |
 | S03 | 41 | 0.9 | 16 | 7 | 0 | 1,477 | 86.0% | 99.3% | 13.4% | 0.0% | 0.6% | 1,446 | 87.7% | 0.0% | 95.4% | 0 | SCANNED_PDF / SCANNED_PDF / SCANNED_PDF | 0.5 / 0.3 |
 | S04 | 22 | 0.2 | 22 | 1 | 0 | 0 | - | - | - | - | - | 0 | - | - | - | 0 | SCANNED_PDF / SCANNED_PDF / SCANNED_PDF | 0.1 / 0.0 |
-| S05 | 40 | 2.9 | 0 | 0 | 0 | 9,503 | 82.6% | 99.8% | 17.2% | 0.0% | 0.2% | 9,457 | 82.9% | 0.0% | 99.2% | 0 | OK / OK / OK | 2.8 / 0.6 |
-| S06 | 94 | 9.6 | 3 | 3 | 0 | 15,508 | 84.7% | 97.3% | 12.9% | 1.0% | 1.4% | 15,705 | 86.6% | 0.0% | 90.7% | 2 | OK / OK / OK | 4.5 / 1.5 |
-| S07 | 99 | 12.4 | 19 | 19 | 19 | 10,013 | 94.2% | 99.9% | 5.7% | 0.1% | 0.1% | 9,970 | 94.2% | 0.1% | 99.7% | 0 | OK / OK / OK | 5.0 / 8.0 |
-| S08 | 28 | 3.9 | 2 | 2 | 0 | 2,375 | 97.0% | 99.4% | 2.4% | 0.0% | 0.6% | 2,393 | 97.2% | 0.0% | 97.9% | 0 | OK / OK / OK | 0.7 / 0.2 |
-| S09 | 59 | 3.7 | 4 | 2 | 0 | 7,129 | 85.7% | 99.9% | 14.2% | 0.0% | 0.1% | 6,813 | 88.6% | 0.0% | 93.2% | 0 | OK / OK / OK | 2.1 / 0.6 |
+| S05 | 40 | 2.9 | 0 | 0 | 0 | 9,503 | 82.6% | 99.8% | 17.2% | 0.0% | 0.2% | 9,457 | 82.9% | 0.0% | 99.2% | 0 | OK / OK / OK | 2.7 / 0.6 |
+| S06 | 94 | 9.6 | 3 | 3 | 0 | 15,508 | 84.7% | 97.3% | 12.9% | 1.0% | 1.4% | 15,705 | 86.6% | 0.0% | 90.7% | 2 | OK / OK / OK | 4.6 / 1.5 |
+| S07 | 99 | 12.4 | 19 | 19 | 19 | 10,013 | 94.2% | 99.9% | 5.7% | 0.1% | 0.1% | 9,970 | 94.2% | 0.1% | 99.7% | 0 | OK / OK / OK | 5.1 / 7.9 |
+| S08 | 28 | 3.9 | 2 | 2 | 0 | 2,375 | 97.0% | 99.4% | 2.4% | 0.0% | 0.6% | 2,393 | 97.2% | 0.0% | 97.9% | 0 | OK / OK / OK | 0.6 / 0.2 |
+| S09 | 59 | 3.7 | 4 | 2 | 0 | 7,129 | 85.7% | 99.9% | 14.2% | 0.0% | 0.1% | 6,813 | 88.6% | 0.0% | 93.2% | 0 | OK / OK / OK | 2.1 / 0.5 |
 | S10 | 33 | 3.5 | 3 | 2 | 0 | 4,212 | 83.7% | 99.4% | 15.8% | 0.0% | 0.5% | 4,002 | 88.3% | 0.0% | 92.0% | 1 | OK / OK / OK | 1.1 / 0.4 |
-| S11 | 49 | 4.6 | 3 | 3 | 1 | 8,226 | 86.7% | 95.6% | 9.4% | 1.2% | 2.7% | 7,983 | 89.0% | 1.2% | 95.6% | 0 | OK / OK / OK | 1.9 / 0.6 |
-| S12 | 37 | 3.6 | 0 | 0 | 0 | 4,510 | 93.8% | 99.3% | 5.5% | 0.1% | 0.6% | 4,524 | 93.9% | 0.1% | 98.1% | 0 | OK / OK / OK | 0.9 / 0.4 |
-| S13 | 77 | 10.2 | 3 | 2 | 0 | 8,691 | 95.2% | 99.9% | 4.7% | 0.0% | 0.1% | 8,680 | 95.4% | 0.0% | 99.6% | 1 | OK / OK / OK | 1.8 / 0.9 |
+| S11 | 49 | 4.6 | 3 | 3 | 1 | 8,226 | 86.7% | 95.6% | 9.4% | 1.2% | 2.7% | 7,983 | 89.0% | 1.2% | 95.6% | 0 | OK / OK / OK | 1.8 / 0.6 |
+| S12 | 37 | 3.6 | 0 | 0 | 0 | 4,510 | 93.8% | 99.3% | 5.5% | 0.1% | 0.6% | 4,524 | 93.9% | 0.1% | 98.1% | 0 | OK / OK / OK | 1.0 / 0.4 |
+| S13 | 77 | 10.2 | 3 | 2 | 0 | 8,691 | 95.2% | 99.9% | 4.7% | 0.0% | 0.1% | 8,680 | 95.4% | 0.0% | 99.6% | 1 | OK / OK / OK | 1.8 / 0.8 |
 | S14 | 17 | 0.2 | 9 | 0 | 0 | 1,305 | 98.7% | 100.0% | 1.3% | 0.0% | 0.0% | 1,306 | 98.7% | 0.0% | 99.9% | 1 | SCANNED_PDF / SCANNED_PDF / SCANNED_PDF | 0.3 / 0.1 |
-| S15 | 237 | 12.5 | 4 | 4 | 0 | 31,295 | 88.0% | 99.6% | 11.6% | 0.0% | 0.3% | 29,749 | 91.8% | 0.1% | 91.5% | 0 | OK / OK / OK | 6.2 / 3.3 |
-| S16 | 49 | 4.5 | 0 | 0 | 0 | 8,848 | 87.1% | 95.3% | 8.6% | 0.0% | 4.3% | 8,382 | 94.7% | 0.0% | 88.6% | 3 | OK / OK / OK | 2.0 / 0.5 |
-| S17 | 76 | 7.3 | 6 | 1 | 0 | 13,428 | 82.5% | 98.9% | 16.7% | 0.1% | 0.7% | 12,692 | 87.0% | 0.2% | 93.5% | 0 | OK / OK / OK | 3.2 / 1.0 |
+| S15 | 237 | 12.5 | 4 | 4 | 0 | 31,295 | 88.0% | 99.6% | 11.6% | 0.0% | 0.3% | 29,749 | 91.8% | 0.1% | 91.5% | 0 | OK / OK / OK | 6.3 / 3.2 |
+| S16 | 49 | 4.5 | 0 | 0 | 0 | 8,848 | 87.1% | 95.3% | 8.6% | 0.0% | 4.3% | 8,382 | 94.7% | 0.0% | 88.6% | 3 | OK / OK / OK | 1.9 / 0.5 |
+| S17 | 76 | 7.3 | 6 | 1 | 0 | 13,428 | 82.5% | 98.9% | 16.7% | 0.1% | 0.7% | 12,692 | 87.0% | 0.2% | 93.5% | 0 | OK / OK / OK | 3.1 / 0.8 |
 | S18 | 77 | 7.8 | 29 | 27 | 0 | 9,125 | 80.4% | 98.5% | 18.4% | 0.2% | 1.0% | 7,878 | 93.6% | 0.0% | 78.2% | 0 | SCANNED_PDF / SCANNED_PDF / SCANNED_PDF | 2.3 / 0.6 |
 | S19 | 30 | 0.1 | 30 | 1 | 1 | 0 | - | - | - | - | - | 0 | - | - | - | 0 | SCANNED_PDF / SCANNED_PDF / SCANNED_PDF | 0.1 / 0.0 |
-| S20 | 118 | 4.4 | 2 | 1 | 0 | 10,201 | 45.2% | 97.2% | 53.5% | 0.0% | 1.3% | 10,172 | 45.4% | 0.0% | 99.4% | 2 | UNREADABLE_TEXT / OK / UNREADABLE_TEXT | 3.1 / 1.1 |
-| S21 | 48 | 3.4 | 4 | 4 | 0 | 8,434 | 86.6% | 95.9% | 9.7% | 0.0% | 3.7% | 8,412 | 86.7% | 0.0% | 99.3% | 0 | OK / OK / OK | 2.1 / 0.6 |
+| S20 | 118 | 4.4 | 2 | 1 | 0 | 10,201 | 45.2% | 97.2% | 53.5% | 0.0% | 1.3% | 10,172 | 45.4% | 0.0% | 99.4% | 2 | UNREADABLE_TEXT / OK / UNREADABLE_TEXT | 3.0 / 1.2 |
+| S21 | 48 | 3.4 | 4 | 4 | 0 | 8,434 | 86.6% | 95.9% | 9.7% | 0.0% | 3.7% | 8,412 | 86.7% | 0.0% | 99.3% | 0 | OK / OK / OK | 2.0 / 0.6 |
 | S22 | 35 | 12.3 | 35 | 35 | 16 | 0 | - | - | - | - | - | 0 | - | - | - | 0 | SCANNED_PDF / SCANNED_PDF / SCANNED_PDF | 0.1 / 0.0 |
 | S23 | 83 | 0.1 | 83 | 1 | 0 | 0 | - | - | - | - | - | 0 | - | - | - | 0 | SCANNED_PDF / SCANNED_PDF / SCANNED_PDF | 0.1 / 0.1 |
-| S24 | 59 | 6.7 | 5 | 5 | 2 | 9,407 | 83.9% | 96.6% | 13.1% | 0.8% | 2.1% | 8,842 | 91.7% | 0.0% | 91.1% | 1 | OK / OK / OK | 2.1 / 1.1 |
-| S25 | 88 | 3.0 | 0 | 0 | 0 | 14,260 | 83.9% | 99.4% | 15.6% | 0.0% | 0.5% | 14,221 | 84.0% | 0.0% | 99.6% | 5 (url/email) | OK / OK / OK | 3.2 / 1.3 |
-| S26 | 89 | 92.4 | 89 | 89 | 89 | 0 | - | - | - | - | - | 0 | - | - | - | 0 | TOO_LARGE / TOO_LARGE / TOO_LARGE | 0.6 / 0.1 |
-| S27 | 53 | 3.9 | 5 | 3 | 0 | 8,758 | 93.9% | 100.0% | 6.1% | 0.0% | 0.0% | 8,727 | 93.9% | 0.0% | 99.4% | 0 | OK / OK / OK | 1.4 / 0.6 |
-| S28 | 150 | 13.8 | 0 | 0 | 0 | 21,618 | 15.6% | 21.3% | 26.7% | 5.6% | 52.1% | 21,542 | 15.6% | 5.6% | 99.5% | 3 | UNREADABLE_TEXT / UNREADABLE_TEXT / UNREADABLE_TEXT | 7.1 / 1.9 |
+| S24 | 59 | 6.7 | 5 | 5 | 2 | 9,407 | 83.9% | 96.6% | 13.1% | 0.8% | 2.1% | 8,842 | 91.7% | 0.0% | 91.1% | 1 | OK / OK / OK | 2.2 / 1.0 |
+| S25 | 88 | 3.0 | 0 | 0 | 0 | 14,260 | 83.9% | 99.4% | 15.6% | 0.0% | 0.5% | 14,221 | 84.0% | 0.0% | 99.6% | 5 (url/email) | OK / OK / OK | 3.2 / 1.2 |
+| S26 | 89 | 92.4 | 89 | 89 | 89 | 0 | - | - | - | - | - | 0 | - | - | - | 0 | TOO_LARGE / TOO_LARGE / TOO_LARGE | 0.5 / 0.1 |
+| S27 | 53 | 3.9 | 5 | 3 | 0 | 8,758 | 93.9% | 100.0% | 6.1% | 0.0% | 0.0% | 8,727 | 93.9% | 0.0% | 99.4% | 0 | OK / OK / OK | 1.4 / 0.7 |
+| S28 | 150 | 13.8 | 0 | 0 | 0 | 21,618 | 15.6% | 21.3% | 26.7% | 5.6% | 52.1% | 21,542 | 15.6% | 5.6% | 99.5% | 3 | UNREADABLE_TEXT / UNREADABLE_TEXT / UNREADABLE_TEXT | 7.1 / 1.8 |
 | S29 | 62 | 9.1 | 62 | 62 | 15 | 0 | - | - | - | - | - | 0 | - | - | - | 0 | SCANNED_PDF / SCANNED_PDF / SCANNED_PDF | 0.2 / 0.1 |
-| S30 | 81 | 10.4 | 0 | 0 | 0 | 22,619 | 61.8% | 92.9% | 33.4% | 1.0% | 3.7% | 16,375 | 83.8% | 0.1% | 62.9% | 2 | UNREADABLE_TEXT / OK / OK | 5.0 / 1.8 |
+| S30 | 81 | 10.4 | 0 | 0 | 0 | 22,619 | 61.8% | 92.9% | 33.4% | 1.0% | 3.7% | 16,375 | 83.8% | 0.1% | 62.9% | 2 | UNREADABLE_TEXT / OK / OK | 4.9 / 1.7 |
+| S31 | 90 | 3.8 | 3 | 1 | 0 | 29,767 | 90.1% | 99.9% | 9.9% | 0.0% | 0.1% | 29,568 | 90.2% | 0.0% | 99.5% | 0 | OK / OK / OK | 2.5 / 0.4 |
+| S32 | 48 | 11.6 | 3 | 0 | 0 | 8,389 | 75.5% | 99.3% | 23.9% | 0.0% | 0.5% | 9,106 | 72.6% | 0.0% | 89.4% | 0 | UNREADABLE_TEXT / OK / UNREADABLE_TEXT | 1.2 / 0.2 |
+| S33 | 51 | 3.3 | 0 | 0 | 0 | 11,817 | 91.9% | 100.0% | 8.0% | 0.0% | 0.0% | 11,810 | 91.9% | 0.0% | 99.9% | 0 | OK / OK / OK | 3.5 / 0.7 |
 
-### Real samples: verdicts under the current thresholds
+### Real samples: verdict counts
 
-| verdict | pdfplumber strict | pdfplumber lenient | pdftotext strict |
-| --- | --- | --- | --- |
-| OK | 17 | 19 | 18 |
-| SCANNED_PDF | 9 | 9 | 9 |
-| TOO_LARGE | 1 | 1 | 1 |
-| UNREADABLE_TEXT | 3 | 1 | 2 |
+| verdict | pdfplumber strict | pdfplumber lenient | pdftotext strict | ARCHITECTURE 5.2 | alternative |
+| --- | --- | --- | --- | --- | --- |
+| OK | 19 | 22 | 20 | 8 | 25 |
+| SCANNED_PDF | 9 | 9 | 9 | 6 | 6 |
+| TOO_LARGE | 1 | 1 | 1 | 1 | 1 |
+| UNREADABLE_TEXT | 4 | 1 | 3 | 18 | 1 |
 
-### Real samples with a text layer (23/30): aggregates
+### Quality gates of ARCHITECTURE 5.2 (approved after M0), simulated
+
+| ID | expected | scan-like / near-empty pages | verdict, first rules | verdict, ARCHITECTURE 5.2 | extractor kept | raw valid | ASCII word-like | denominator | valid / denominator | (cid:) tokens |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| S01 |  | 100.0% / 100.0% | SCANNED_PDF | SCANNED_PDF (image_pages) | - | - | - | - | - | 0 |
+| S02 |  | 2.7% / 16.2% | OK | OK | pdfplumber | 92.0% | 83.1% | 93.5% | 98.4% | 0 |
+| S03 |  | 0.0% / 39.0% | SCANNED_PDF | OK | pdfplumber | 88.0% | 82.4% | 90.6% | 97.1% | 0 |
+| S04 |  | 0.0% / 100.0% | SCANNED_PDF | SCANNED_PDF (no_text_layer) | - | - | - | - | - | 0 |
+| S05 |  | 0.0% / 0.0% | OK | OK | pdfplumber | 82.9% | 85.5% | 85.5% | 96.9% | 0 |
+| S06 |  | 0.0% / 3.2% | OK | UNREADABLE_TEXT (ascii_garbage) | pdfplumber | 82.9% | 53.2% | 92.6% | 89.5% | 0 |
+| S07 |  | 19.2% / 19.2% | OK | UNREADABLE_TEXT (ascii_garbage) | pdfplumber | 94.2% | 80.0% | 95.5% | 98.7% | 44 |
+| S08 |  | 0.0% / 7.1% | OK | UNREADABLE_TEXT (ascii_garbage) | pdfplumber | 97.3% | 68.1% | 98.6% | 98.7% | 0 |
+| S09 |  | 0.0% / 6.8% | OK | OK | pdfplumber | 88.6% | 86.9% | 90.1% | 98.3% | 0 |
+| S10 |  | 0.0% / 9.1% | OK | UNREADABLE_TEXT (ascii_garbage) | pdfplumber | 88.3% | 75.7% | 91.3% | 96.7% | 0 |
+| S11 |  | 2.0% / 6.1% | OK | UNREADABLE_TEXT (ascii_garbage) | pdfplumber | 88.9% | 48.5% | 96.5% | 92.1% | 0 |
+| S12 |  | 0.0% / 0.0% | OK | OK | pdfplumber | 93.8% | 90.0% | 95.0% | 98.7% | 0 |
+| S13 |  | 0.0% / 3.9% | OK | OK | pdfplumber | 95.3% | 95.6% | 95.6% | 99.7% | 0 |
+| S14 |  | 0.0% / 52.9% | SCANNED_PDF | UNREADABLE_TEXT (ascii_garbage) | pdfplumber | 98.7% | 18.8% | 99.8% | 98.9% | 0 |
+| S15 |  | 0.0% / 1.7% | OK | UNREADABLE_TEXT (ascii_garbage) | pdfplumber | 88.3% | 54.0% | 93.9% | 94.1% | 0 |
+| S16 |  | 0.0% / 0.0% | OK | UNREADABLE_TEXT (ascii_garbage) | pdfplumber | 94.8% | 45.8% | 98.4% | 96.4% | 0 |
+| S17 |  | 0.0% / 7.9% | OK | UNREADABLE_TEXT (ascii_garbage) | pdfplumber | 83.2% | 43.0% | 93.0% | 89.4% | 0 |
+| S18 |  | 0.0% / 37.7% | SCANNED_PDF | UNREADABLE_TEXT (ascii_garbage) | pdfplumber | 93.6% | 35.2% | 97.9% | 95.6% | 0 |
+| S19 |  | 3.3% / 100.0% | SCANNED_PDF | SCANNED_PDF (no_text_layer) | - | - | - | - | - | 0 |
+| S20 |  | 0.0% / 1.7% | UNREADABLE_TEXT | UNREADABLE_TEXT (ascii_garbage) | pdftotext | 45.4% | 45.1% | 76.0% | 59.8% | 0 |
+| S21 |  | 0.0% / 8.3% | OK | UNREADABLE_TEXT (ascii_garbage) | pdfplumber | 86.7% | 74.2% | 92.8% | 93.4% | 0 |
+| S22 |  | 45.7% / 100.0% | SCANNED_PDF | SCANNED_PDF (image_pages) | - | - | - | - | - | 0 |
+| S23 |  | 0.0% / 100.0% | SCANNED_PDF | SCANNED_PDF (no_text_layer) | - | - | - | - | - | 0 |
+| S24 |  | 3.4% / 8.5% | OK | UNREADABLE_TEXT (ascii_garbage) | pdfplumber | 82.6% | 50.8% | 93.1% | 88.7% | 0 |
+| S25 |  | 0.0% / 0.0% | OK | OK | pdfplumber | 84.0% | 84.7% | 86.9% | 96.7% | 0 |
+| S26 |  | 100.0% / 100.0% | TOO_LARGE | TOO_LARGE | - | - | - | - | - | 0 |
+| S27 |  | 0.0% / 9.4% | OK | UNREADABLE_TEXT (ascii_garbage) | pdfplumber | 93.9% | 75.0% | 95.4% | 98.4% | 0 |
+| S28 |  | 0.0% / 0.0% | UNREADABLE_TEXT | UNREADABLE_TEXT (ascii_garbage) | pdfplumber | 15.6% | 63.7% | 83.1% | 18.7% | 0 |
+| S29 |  | 24.2% / 100.0% | SCANNED_PDF | SCANNED_PDF (no_text_layer) | - | - | - | - | - | 0 |
+| S30 |  | 0.0% / 0.0% | UNREADABLE_TEXT | UNREADABLE_TEXT (ascii_garbage) | pdftotext | 83.8% | 50.0% | 92.1% | 91.0% | 0 |
+| S31 |  | 0.0% / 3.3% | OK | UNREADABLE_TEXT (ascii_garbage) | pdfplumber | 90.1% | 79.8% | 92.1% | 97.8% | 2 |
+| S32 |  | 0.0% / 6.2% | UNREADABLE_TEXT | UNREADABLE_TEXT (ascii_garbage) | pdfplumber | 75.5% | 61.6% | 85.3% | 88.6% | 0 |
+| S33 |  | 0.0% / 0.0% | OK | OK | pdfplumber | 91.9% | 89.8% | 92.8% | 99.1% | 0 |
+| blank_pages | SCANNED_PDF | 0.0% / 80.0% | SCANNED_PDF | SCANNED_PDF (no_text_layer) | - | - | - | - | - | 0 |
+| encrypted | ENCRYPTED_PDF | 0.0% / 0.0% | ENCRYPTED_PDF | ENCRYPTED_PDF | - | - | - | - | - | 0 |
+| encrypted+pw | OK | 0.0% / 0.0% | OK | OK | pdfplumber | 95.3% | 83.3% | 96.1% | 99.2% | 0 |
+| latex_style | OK | 0.0% / 0.0% | OK | OK | pdfplumber | 96.3% | 81.1% | 97.0% | 99.3% | 0 |
+| legacy_tcvn3 | UNREADABLE_TEXT | 0.0% / 0.0% | UNREADABLE_TEXT | UNREADABLE_TEXT (ascii_garbage) | pdfplumber | 29.3% | 22.5% | 98.3% | 29.8% | 0 |
+| scanned | SCANNED_PDF | 100.0% / 100.0% | SCANNED_PDF | SCANNED_PDF (image_pages) | - | - | - | - | - | 0 |
+| word_style | OK | 0.0% / 0.0% | OK | OK | pdfplumber | 96.3% | 81.1% | 97.0% | 99.3% | 0 |
+
+### ASCII non-syllable tokens on the kept extraction, and the alternative gate
+
+Alternative (not approved): every ASCII non-syllable token leaves the denominator; if the denominator is below 30% of letter tokens, or accented syllables are below 10% of letter tokens, UNREADABLE_TEXT unless >= 10% of ASCII letter tokens are English function words; otherwise valid / denominator as in 5.2(c).
+
+| ID | ASCII other / letter tokens | word-like | not word-like: no_vowel | not word-like: inner_punct | not word-like: symbol | not word-like: too_long | English function words / ASCII letter tokens | accented syllables / letter tokens | verdict, ARCHITECTURE 5.2 | verdict, alternative |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| S02 | 7.9% | 83.1% | 10.6% | 4.6% | 1.8% | 0.0% | 0.3% | 82.5% | OK | OK |
+| S03 | 11.4% | 82.4% | 16.9% | 0.7% | 0.0% | 0.0% | 1.7% | 80.1% | OK | OK |
+| S05 | 17.0% | 85.5% | 9.9% | 4.4% | 0.1% | 0.0% | 2.7% | 73.0% | OK | OK |
+| S06 | 13.9% | 53.2% | 43.7% | 1.7% | 0.5% | 0.9% | 3.7% | 73.1% | UNREADABLE_TEXT (ascii_garbage) | OK |
+| S07 | 5.6% | 80.0% | 15.4% | 4.4% | 0.2% | 0.0% | 1.7% | 84.6% | UNREADABLE_TEXT (ascii_garbage) | OK |
+| S08 | 2.1% | 68.1% | 29.8% | 2.1% | 0.0% | 0.0% | 3.3% | 85.5% | UNREADABLE_TEXT (ascii_garbage) | OK |
+| S09 | 11.4% | 86.9% | 3.2% | 9.6% | 0.3% | 0.0% | 14.4% | 80.0% | OK | OK |
+| S10 | 11.5% | 75.7% | 10.0% | 11.8% | 2.5% | 0.0% | 0.1% | 79.7% | UNREADABLE_TEXT (ascii_garbage) | OK |
+| S11 | 7.1% | 48.5% | 48.7% | 2.9% | 0.0% | 0.0% | 1.0% | 75.5% | UNREADABLE_TEXT (ascii_garbage) | OK |
+| S12 | 5.5% | 90.0% | 8.7% | 1.3% | 0.0% | 0.0% | 4.9% | 83.6% | OK | OK |
+| S13 | 4.6% | 95.6% | 2.2% | 2.2% | 0.0% | 0.0% | 12.8% | 87.2% | OK | OK |
+| S14 | 1.3% | 18.8% | 81.2% | 0.0% | 0.0% | 0.0% | 1.2% | 86.6% | UNREADABLE_TEXT (ascii_garbage) | OK |
+| S15 | 11.4% | 54.0% | 41.5% | 0.2% | 4.3% | 0.0% | 7.1% | 77.1% | UNREADABLE_TEXT (ascii_garbage) | OK |
+| S16 | 3.6% | 45.8% | 30.2% | 2.3% | 21.6% | 0.0% | 1.2% | 84.3% | UNREADABLE_TEXT (ascii_garbage) | OK |
+| S17 | 16.2% | 43.0% | 55.3% | 1.6% | 0.1% | 0.0% | 3.7% | 73.7% | UNREADABLE_TEXT (ascii_garbage) | OK |
+| S18 | 6.0% | 35.2% | 64.8% | 0.0% | 0.0% | 0.0% | 0.1% | 85.8% | UNREADABLE_TEXT (ascii_garbage) | OK |
+| S20 | 53.3% | 45.1% | 16.7% | 4.9% | 33.3% | 0.0% | 8.7% | 33.5% | UNREADABLE_TEXT (ascii_garbage) | OK |
+| S21 | 9.6% | 74.2% | 20.2% | 4.3% | 1.3% | 0.0% | 1.6% | 76.7% | UNREADABLE_TEXT (ascii_garbage) | OK |
+| S24 | 13.6% | 50.8% | 46.1% | 3.0% | 0.0% | 0.0% | 1.8% | 71.0% | UNREADABLE_TEXT (ascii_garbage) | OK |
+| S25 | 15.5% | 84.7% | 7.9% | 6.6% | 0.4% | 0.4% | 9.0% | 70.5% | OK | OK |
+| S27 | 6.1% | 75.0% | 21.9% | 3.2% | 0.0% | 0.0% | 3.5% | 82.6% | UNREADABLE_TEXT (ascii_garbage) | OK |
+| S28 | 26.5% | 63.7% | 15.0% | 10.4% | 10.9% | 0.0% | 0.0% | 14.6% | UNREADABLE_TEXT (ascii_garbage) | UNREADABLE_TEXT (low_syllable_ratio) |
+| S30 | 15.8% | 50.0% | 39.1% | 7.8% | 3.1% | 0.0% | 1.8% | 73.0% | UNREADABLE_TEXT (ascii_garbage) | OK |
+| S31 | 9.9% | 79.8% | 16.5% | 3.4% | 0.2% | 0.1% | 3.0% | 80.7% | UNREADABLE_TEXT (ascii_garbage) | OK |
+| S32 | 23.9% | 61.6% | 11.3% | 20.6% | 6.5% | 0.0% | 1.5% | 65.6% | UNREADABLE_TEXT (ascii_garbage) | OK |
+| S33 | 8.0% | 89.8% | 6.8% | 2.2% | 0.1% | 1.0% | 0.7% | 82.5% | OK | OK |
+| encrypted+pw | 4.7% | 83.3% | 8.3% | 8.3% | 0.0% | 0.0% | 2.9% | 86.8% | OK | OK |
+| latex_style | 3.7% | 81.1% | 13.5% | 5.4% | 0.0% | 0.0% | 3.9% | 87.1% | OK | OK |
+| legacy_tcvn3 | 7.4% | 22.5% | 75.0% | 2.5% | 0.0% | 0.0% | 1.9% | 17.1% | UNREADABLE_TEXT (ascii_garbage) | UNREADABLE_TEXT (low_syllable_ratio) |
+| word_style | 3.7% | 81.1% | 13.5% | 5.4% | 0.0% | 0.0% | 3.9% | 87.1% | OK | OK |
+
+### Real samples with a text layer (26/33): aggregates
 
 | metric | min | median | max |
 | --- | --- | --- | --- |
-| valid (plumber) | 15.6% | 86.0% | 98.7% |
+| valid (plumber) | 15.6% | 86.3% | 98.7% |
 | valid excl. ASCII (plumber) | 21.3% | 99.3% | 100.0% |
-| valid (poppler) | 15.6% | 89.0% | 98.7% |
-| ASCII other (plumber) | 1.3% | 12.9% | 53.5% |
+| valid (poppler) | 15.6% | 89.6% | 98.7% |
+| ASCII other (plumber) | 1.3% | 12.3% | 53.5% |
 | glued (plumber) | 0.0% | 0.0% | 5.6% |
 | glued (poppler) | 0.0% | 0.0% | 5.6% |
-| invalid (plumber) | 0.0% | 0.6% | 52.1% |
-| agreement plumber/poppler | 62.9% | 97.9% | 99.9% |
+| invalid (plumber) | 0.0% | 0.5% | 52.1% |
+| agreement plumber/poppler | 62.9% | 98.0% | 99.9% |
 | agreement, plumber text_flow | 62.6% | 99.6% | 100.0% |
-| agreement, plumber y_tol_6 | 78.2% | 95.4% | 99.9% |
+| agreement, plumber y_tol_6 | 78.2% | 96.7% | 99.9% |
 | agreement, plumber text_flow+y_tol_6 | 63.9% | 99.6% | 100.0% |
 
-Speed on 1,647 pages: pdfplumber 60 s (27.2 pages/s), pdftotext 28 s (59.2 pages/s).
+Speed on 1,836 pages: pdfplumber 67 s (27.3 pages/s), pdftotext 29 s (64.3 pages/s).
 
 ### Real samples with a text layer: pdfplumber word grouping vs pdftotext
 
@@ -282,6 +582,9 @@ Speed on 1,647 pages: pdfplumber 60 s (27.2 pages/s), pdftotext 28 s (59.2 pages
 | S27 | 18.9% / 18.9% | 99.4% | 99.4% | 99.9% | 99.8% | 93.9% | 94.0% | 94.0% |
 | S28 | 22.6% / 22.2% | 99.5% | 99.9% | 99.5% | 99.9% | 15.6% | 15.6% | 15.6% |
 | S30 | 61.0% / 28.8% | 62.9% | 62.6% | 83.0% | 63.9% | 61.5% | 75.3% | 62.7% |
+| S31 | 20.8% / 20.7% | 99.5% | 99.5% | 99.5% | 99.5% | 90.1% | 90.1% | 90.1% |
+| S32 | 17.6% / 17.2% | 89.4% | 89.4% | 89.4% | 89.4% | 75.5% | 75.7% | 75.7% |
+| S33 | 17.7% / 17.7% | 99.9% | 100.0% | 99.9% | 100.0% | 91.9% | 91.9% | 91.9% |
 
 ### Synthetic fixtures (tests/fixtures/make_pdfs.py, built in the Docker image)
 
@@ -294,3 +597,12 @@ Speed on 1,647 pages: pdfplumber 60 s (27.2 pages/s), pdftotext 28 s (59.2 pages
 | legacy_tcvn3 | UNREADABLE_TEXT | UNREADABLE_TEXT / UNREADABLE_TEXT | 99.8% | 100.0% | 543 / 543 | 6.6% / 6.6% | 0 / 0 | 0 / 1 |
 | scanned | SCANNED_PDF | SCANNED_PDF / SCANNED_PDF | - | - | 0 / 0 | - / - | 0 / 0 | 0 / 0 |
 | word_style | OK | OK / OK | 99.9% | 99.9% | 1529 / 1528 | 0.0% / 0.0% | 30 / 30 | 0 / 1 |
+
+### Broken-font ASCII garbage made from the word_style fixture text
+
+| transform | tokens | ASCII word-like | verdict, ARCHITECTURE 5.2 | denominator (alternative) | accented syllables | English function words | verdict, alternative |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| Caesar shift +3, marks lost | 1,529 | 23.5% | UNREADABLE_TEXT (ascii_garbage) | 0.0% | 0.0% | 0.0% | UNREADABLE_TEXT (ascii_garbage) |
+| letter permutation, marks lost | 1,529 | 60.3% | UNREADABLE_TEXT (ascii_garbage) | 2.0% | 0.0% | 0.1% | UNREADABLE_TEXT (ascii_garbage) |
+| each glyph -> random ASCII letter | 1,529 | 59.3% | UNREADABLE_TEXT (ascii_garbage) | 34.4% | 0.1% | 0.1% | UNREADABLE_TEXT (ascii_garbage) |
+| each glyph -> random printable ASCII | 1,529 | 6.1% | UNREADABLE_TEXT (ascii_garbage) | 4.8% | 0.4% | 0.4% | UNREADABLE_TEXT (ascii_garbage) |
