@@ -1,8 +1,9 @@
-"""Shared pytest configuration."""
+"""Shared pytest configuration and fixtures."""
 
 from __future__ import annotations
 
 import os
+from pathlib import Path
 
 import pytest
 
@@ -19,3 +20,11 @@ def pytest_collection_modifyitems(config: pytest.Config, items: list[pytest.Item
     for item in items:
         if "docker" in item.keywords:
             item.add_marker(skip)
+
+
+@pytest.fixture(scope="session")
+def synthetic_pdfs(tmp_path_factory: pytest.TempPathFactory) -> dict[str, Path]:
+    """Synthetic Vietnamese PDFs (+ truth JSON), generated once per test session."""
+    from tests.fixtures.make_pdfs import build_all
+
+    return build_all(tmp_path_factory.mktemp("synthetic_pdfs"))

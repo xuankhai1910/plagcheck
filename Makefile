@@ -7,7 +7,7 @@ COMPOSE ?= docker compose
 # Run a command in the dev image (poppler, Noto fonts, WeasyPrint libs) with the repo mounted.
 IN_DOCKER = $(COMPOSE) run --rm --build tools
 
-.PHONY: install lint fmt type test test-docker test-int check up down migrate
+.PHONY: install lint fmt type test test-docker test-int check up down migrate fixtures
 
 install:
 	$(UV) sync
@@ -37,6 +37,10 @@ test-int:
 	$(UV) run pytest -m integration
 
 check: lint type test
+
+# Synthetic Vietnamese PDFs + truth JSON into tests/fixtures/out (git-ignored).
+fixtures:
+	$(UV) run python tests/fixtures/make_pdfs.py tests/fixtures/out
 
 up:
 	$(COMPOSE) up -d --wait postgres redis

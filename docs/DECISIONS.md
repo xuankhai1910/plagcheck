@@ -26,3 +26,4 @@ Nhãn: `CHỐT` = đã xác nhận; `TẠM` = giá trị mặc định để là
 | 2026-12-03 | Cổng host mặc định: postgres `55432`, redis `56379`, chỉ bind `127.0.0.1` | TẠM | Máy dev đã có container khác chiếm 5432; đổi qua `POSTGRES_PORT`/`REDIS_PORT` trong `.env` |
 | 2026-12-03 | `api`/`worker`/`beat` nằm sau compose profile `app` đến M4; `make up` chỉ chạy postgres + redis | TẠM | Chưa có code service ở M0 |
 | 2026-12-03 | Makefile có target chạy trong container (`make test-docker`, `make spike`) cho phần cần poppler/WeasyPrint; test thuần Python chạy trên Windows bằng `make test` | CHỐT | Theo chủ dự án |
+| 2026-12-03 | Chấp nhận các dependency kéo theo của pdfplumber: `pdfminer.six` (MIT), `pypdfium2` (Apache-2.0/BSD-3), `pillow` (MIT-CMU), `charset-normalizer` (MIT), `cryptography` (Apache-2.0/BSD) | TẠM | Không có GPL trong process; không import trực tiếp ngoài pdfplumber. pdfplumber nằm trong mục 9 |
