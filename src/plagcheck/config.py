@@ -1,4 +1,189 @@
 """Settings: every threshold, path and secret, read from the environment.
 
-See ARCHITECTURE.md §4, §5, §8.
+All tunable numbers of the system live here (AGENTS.md §2.5); logic modules receive them as
+arguments and never hard-code them. Values marked TẠM in docs/DECISIONS.md are provisional.
+
+Environment variables use the ``PLAGCHECK_`` prefix and ``__`` for nesting, e.g.
+``PLAGCHECK_FINGERPRINT__K=6`` or ``PLAGCHECK_RETENTION__RESULT_TTL=P3D``.
+See ARCHITECTURE.md §4 (algorithm), §5 (extraction), §8 (retention, webhook).
 """
+
+from __future__ import annotations
+
+from datetime import timedelta
+from functools import lru_cache
+from pathlib import Path
+from typing import Self
+
+from pydantic import BaseModel, ConfigDict, Field, PositiveInt, SecretStr, model_validator
+from pydantic_settings import BaseSettings, SettingsConfigDict
+
+Ratio = float  # documented alias: a value in [0, 1]
+
+
+class _Group(BaseModel):
+    # extra="forbid": a typo such as PLAGCHECK_FINGERPRINT__KK=6 fails loudly.
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+
+class ExtractionSettings(_Group):
+    """PDF text extraction (ARCHITECTURE.md §3.5, §5)."""
+
+    x_tolerance: float = Field(1.5, gt=0, description="pdfplumber extract_words x_tolerance.")
+    pdftotext_bin: str = Field(
+        "pdftotext", description="poppler pdftotext binary; xpdf is refused (DECISIONS.md)."
+    )
+    pdftotext_timeout_s: float = Field(120.0, gt=0, description="Per-file timeout. TẠM.")
+
+
+class QualitySettings(_Group):
+    """Text-quality gates applied before any matching (ARCHITECTURE.md §5)."""
+
+    min_valid_syllable_ratio: Ratio = Field(
+        0.80, ge=0, le=1, description="Below this share of valid syllables -> UNREADABLE_TEXT."
+    )
+    scanned_page_ratio: Ratio = Field(
+        0.30, ge=0, le=1, description="More than this share of near-empty pages -> SCANNED_PDF."
+    )
+    near_empty_page_chars: PositiveInt = Field(
+        50, description="A page with fewer non-space characters counts as near-empty. TẠM."
+    )
+    max_glued_token_ratio: Ratio = Field(
+        0.02,
+        ge=0,
+        le=1,
+        description="Above this share of glued tokens, re-extract with poppler. TẠM.",
+    )
+
+
+class LimitSettings(_Group):
+    """Upload limits (ARCHITECTURE.md §3.1, §5)."""
+
+    max_file_bytes: PositiveInt = 50 * 1024 * 1024
+    max_pages: PositiveInt = 400
+
+
+class FingerprintSettings(_Group):
+    """Shingling + winnowing (ARCHITECTURE.md §4.1)."""
+
+    k: PositiveInt = Field(5, description="Shingle length in syllables.")
+    w: PositiveInt = Field(8, description="Winnowing window in hashes.")
+
+    @property
+    def guaranteed_match_tokens(self) -> int:
+        """Shared runs at least this long always share a fingerprint (w + k - 1)."""
+        return self.w + self.k - 1
+
+
+class RetrievalSettings(_Group):
+    """Candidate retrieval (ARCHITECTURE.md §4.2)."""
+
+    top_k: PositiveInt = 50
+    min_shared_hashes: PositiveInt = Field(3, description="Keep candidates with >= this.")
+    hash_df_keep_max_abs: PositiveInt = Field(
+        5, description="A hash is kept while df <= max(abs, ratio * corpus_size)."
+    )
+    hash_df_keep_max_ratio: Ratio = Field(0.01, ge=0, le=1)
+
+    def hash_df_limit(self, corpus_size: int) -> float:
+        """Largest document frequency a hash may have and still be used for retrieval."""
+        return max(float(self.hash_df_keep_max_abs), self.hash_df_keep_max_ratio * corpus_size)
+
+
+class AlignSettings(_Group):
+    """Sentence alignment and passage merging (ARCHITECTURE.md §4.3)."""
+
+    sim_near_verbatim: Ratio = Field(0.70, gt=0, le=1, description="sim >= this -> near-verbatim.")
+    sim_verbatim: Ratio = Field(0.90, gt=0, le=1, description="sim >= this -> verbatim.")
+    anchor_neighbors: int = Field(2, ge=0, description="Also try +-N sentences around anchors.")
+    merge_max_gap_sentences: int = Field(1, ge=0, description="Merge when source gap <= this.")
+    min_sentence_tokens: PositiveInt = Field(8, description="Shorter check sentences are skipped.")
+
+    @model_validator(mode="after")
+    def _ordered(self) -> Self:
+        if not self.sim_near_verbatim < self.sim_verbatim:
+            raise ValueError("sim_near_verbatim must be < sim_verbatim")
+        return self
+
+
+class FilterSettings(_Group):
+    """Noise filters (ARCHITECTURE.md §3.6, §4.4)."""
+
+    sentence_df_common_min: PositiveInt = Field(
+        5, description="A sentence is 'common' when its df >= this; excluded from scores."
+    )
+    include_captions: bool = Field(False, description="Also match the caption zone. TẠM.")
+
+
+class ScoringSettings(_Group):
+    """Alert levels on word_coverage (ARCHITECTURE.md §4.5)."""
+
+    level_low_below: Ratio = Field(0.02, ge=0, le=1, description="coverage < this -> low.")
+    level_high_above: Ratio = Field(0.15, ge=0, le=1, description="coverage > this -> high.")
+
+    @model_validator(mode="after")
+    def _ordered(self) -> Self:
+        if not self.level_low_below < self.level_high_above:
+            raise ValueError("level_low_below must be < level_high_above")
+        return self
+
+
+class RetentionSettings(_Group):
+    """Lifetime of temporary results (ARCHITECTURE.md §8)."""
+
+    result_ttl: timedelta = Field(
+        timedelta(days=7), description="report.pdf, highlight.pdf, matches. TẠM."
+    )
+
+    @model_validator(mode="after")
+    def _positive(self) -> Self:
+        if self.result_ttl <= timedelta(0):
+            raise ValueError("result_ttl must be positive")
+        return self
+
+
+class WebhookSettings(_Group):
+    """Webhook delivery (ARCHITECTURE.md §3.12)."""
+
+    retry_backoff_s: tuple[PositiveInt, ...] = Field(
+        (60, 300, 1800, 7200), min_length=1, description="Delay before each retry: 1m 5m 30m 2h."
+    )
+
+
+class InfraSettings(_Group):
+    """Connections and paths. Defaults match docker-compose.yml for local development."""
+
+    database_url: SecretStr = SecretStr(
+        "postgresql+psycopg://plagcheck:change-me@localhost:5432/plagcheck"
+    )
+    redis_url: str = "redis://localhost:6379/0"
+    storage_dir: Path = Path("storage")
+
+
+class Settings(BaseSettings):
+    model_config = SettingsConfigDict(
+        env_prefix="PLAGCHECK_",
+        env_nested_delimiter="__",
+        env_file=".env",
+        env_file_encoding="utf-8",
+        extra="ignore",  # .env also holds docker-compose variables (POSTGRES_*)
+        frozen=True,
+    )
+
+    extraction: ExtractionSettings = Field(default_factory=ExtractionSettings)
+    quality: QualitySettings = Field(default_factory=QualitySettings)
+    limits: LimitSettings = Field(default_factory=LimitSettings)
+    fingerprint: FingerprintSettings = Field(default_factory=FingerprintSettings)
+    retrieval: RetrievalSettings = Field(default_factory=RetrievalSettings)
+    align: AlignSettings = Field(default_factory=AlignSettings)
+    filters: FilterSettings = Field(default_factory=FilterSettings)
+    scoring: ScoringSettings = Field(default_factory=ScoringSettings)
+    retention: RetentionSettings = Field(default_factory=RetentionSettings)
+    webhook: WebhookSettings = Field(default_factory=WebhookSettings)
+    infra: InfraSettings = Field(default_factory=InfraSettings)
+
+
+@lru_cache(maxsize=1)
+def get_settings() -> Settings:
+    """Process-wide settings, read once from the environment and ``.env``."""
+    return Settings()

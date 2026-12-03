@@ -3,7 +3,10 @@ name = "plagcheck"
 version = "0.1.0"
 description = "Plagiarism check service for Vietnamese PDF documents (fingerprinting + sentence LCS)."
 requires-python = ">=3.12,<3.13"
-dependencies = []
+dependencies = [
+    "pydantic>=2.9",
+    "pydantic-settings>=2.6",
+]
 
 [dependency-groups]
 dev = [
@@ -44,6 +47,12 @@ strict = true
 mypy_path = "src"
 explicit_package_bases = true
 files = ["src", "tests"]
+plugins = ["pydantic.mypy"]
+
+[tool.pydantic-mypy]
+init_forbid_extra = true
+init_typed = true
+warn_required_dynamic_aliases = true
 
 # ---------------------------------------------------------------- pytest
 [tool.pytest.ini_options]
