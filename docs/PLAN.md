@@ -56,7 +56,7 @@ Nguyên tắc: engine + eval trước, service sau. Mỗi milestone kết thúc 
   - Bỏ ký tự PUA và token `(cid:N)`, có đếm vào stats.
   - Gộp từ ngắt dòng bằng gạch nối.
   - Mỗi `Token` giữ danh sách `Word` gốc, nên giữ được (trang, bbox); token gộp từ 2 dòng giữ 2 bbox.
-- [ ] **8. `segment.py`.**
+- [x] **8. `segment.py`.**
   - Cắt câu ở `. ? ! ;`, có danh sách viết tắt (`TS.`, `ThS.`, `PGS.`, `v.v.`, `Tp.`, `TP.`).
   - Ngắt câu ở đầu mục, bullet, đổi vùng.
   - Không lọc câu ngắn: `min_sentence_tokens` dùng ở M2.
