@@ -12,11 +12,9 @@ Nguyên tắc: engine + eval trước, service sau. Mỗi milestone kết thúc 
 
 ## M1 — Trích xuất, phân vùng, chuẩn hóa (tuần 2–3)
 
-**Trạng thái: kế hoạch, chờ duyệt. Chưa code.**
+**Trạng thái: kế hoạch đã duyệt có điều kiện (2026-12-03), đang làm.** Q1–Q6 đã có trả lời (cuối mục này).
 
 - Nguồn: ARCHITECTURE 3.5–3.7 và 5.2; `docs/findings/extraction.md` mục 8–9.
-- **Bị chặn bởi câu hỏi Q1** (luật "đọc được", bước 5 của cổng): chưa có quyết định thì task 5 làm được bước 1–4,
-  còn bước 5 chưa đạt được bộ kiểm D-c. Các task khác không phụ thuộc Q1.
 - Mỗi task là một commit, chạy `make lint type test` trước khi commit; task cần poppler thì chạy thêm `make test-docker`.
 
 ### Task
@@ -44,10 +42,13 @@ Nguyên tắc: engine + eval trước, service sau. Mỗi milestone kết thúc 
 - [ ] **5. `extract/quality.py`: cổng theo ARCHITECTURE 5.2.**
   - Bước 1: giới hạn.
   - Bước 2: SCANNED_PDF, với lý do nội bộ `image_pages` / `no_text_layer` ghi vào stats và log.
-  - Bước 3–4: chọn extractor.
-  - Bước 5: theo quyết định Q1.
-  - Ghi `pages_without_text` và `extractor`.
-  - Mọi ngưỡng lấy từ `config.py`; ngưỡng mới của Q1 (nếu có) thêm vào nhóm `quality`, nhãn TẠM.
+  - Bước 3–4: chọn extractor theo luật Q6 (bản qua bước 5; cùng qua/cùng trượt thì pdftotext cần hơn ≥ 2 điểm tỷ lệ thô).
+  - Bước 5: luật P1 (Q1): nhánh `vi` / `other`, mẫu số từng tỷ lệ như bảng của ARCHITECTURE 5.2, danh sách hư từ cố định có test.
+  - Ghi `pages_without_text`, `extractor`, nhánh, mọi tỷ lệ, lý do trượt, số trang có tỷ lệ hợp lệ < 80% (chỉ stats).
+  - Kết quả cổng và exception mang lý do có cấu trúc (bước, nhánh, điều kiện trượt, tỷ lệ), để M4 chỉ cần serialize ra `error_detail`.
+  - Mọi ngưỡng lấy từ `config.py`, nhóm `quality` (đã thêm `min_accented_syllable_ratio`, `min_function_word_ratio`,
+    `extractor_switch_min_gain`, nhãn TẠM).
+  - Spike `eval/extract_spike.py` gọi lại hàm cổng của engine, không giữ bản cài đặt thứ hai.
 - [ ] **6. Fixture mới trong `tests/fixtures/make_pdfs.py`** (xem bảng fixture bên dưới).
 - [ ] **7. `normalize.py`.**
   - NFC, thống nhất kiểu bỏ dấu (`hoà` = `hòa`, `thuỷ` = `thủy`), lowercase, bỏ dấu câu, số → `<num>`.
@@ -65,9 +66,13 @@ Nguyên tắc: engine + eval trước, service sau. Mỗi milestone kết thúc 
   - Tài liệu đi đường pdftotext không có tên font, nên luật `code` tắt và stats ghi `code_rule_disabled`.
   - Test chạy cả hai đường.
 - [ ] **10. Đo trên mẫu thật.**
-  - Target `make gate-check` (trong Docker) chạy cổng của engine trên `data/samples/` và so với `eval/expected_gates.tsv`.
-    File này chỉ có mã ẩn danh và verdict mong đợi nên được commit.
-  - Script chỉ in mã, verdict, extractor, `pages_without_text`; sai thì exit ≠ 0.
+  - Target `make gate-check` (trong Docker) chạy cổng của engine trên `data/samples/` và fixture tổng hợp,
+    so với `eval/expected_gates.tsv` (mẫu thật) và truth JSON (fixture).
+    File TSV chỉ có mã ẩn danh, verdict, extractor mong đợi và cột "bắt buộc" nên được commit.
+  - Mã mẫu lấy từ `eval/out/sample_ids.tsv` có sẵn; file mới chưa có mã thì script dừng, không tự đánh số
+    (S31–S33 được đánh số theo thứ tự giao, không theo tên file).
+  - Script in từng mẫu: mã, verdict, lý do, nhánh, các tỷ lệ của ARCHITECTURE 5.2, extractor, `pages_without_text`,
+    số trang có tỷ lệ hợp lệ < 80%. Không in chữ. Sai ở mẫu bắt buộc thì exit ≠ 0; sai ở mẫu không bắt buộc thì chỉ in.
   - Script phân vùng in **khoảng trang** của từng vùng theo mã mẫu, không in chữ.
   - Kết quả ghi vào `docs/findings/zones.md` và `docs/findings/extraction.md` (mục mới, số đo của engine).
 
@@ -83,12 +88,16 @@ Nguyên tắc: engine + eval trước, service sau. Mỗi milestone kết thúc 
 | `vector_text` | Trang chỉ có nét vẽ vector mô phỏng dòng chữ, không có lớp chữ, không ảnh | SCANNED_PDF (`no_text_layer`) | mới |
 | `legacy_tcvn3` | Font mã cũ TCVN3 | UNREADABLE_TEXT | có |
 | `ascii_garbage` | Chữ tiếng Việt qua ánh xạ "glyph → chữ ASCII ngẫu nhiên" (ca khó nhất của findings 9.5), in thành PDF | UNREADABLE_TEXT | mới |
+| `garbage_english` | Thân bài là rác ASCII (≥ 80% token), kèm abstract và tài liệu tham khảo tiếng Anh thật (Q1) | UNREADABLE_TEXT | mới |
 | `english` | ~85% đoạn tiếng Anh viết mới + tóm tắt tiếng Việt | OK | mới |
+| `code_heavy` | Tiếng Việt có ~30% token là code (Q1) | OK | mới |
 | `encrypted` | Cần user password | ENCRYPTED_PDF; có mật khẩu thì OK | có |
 | `owner_password` | Chỉ có owner password (mở được, cấm copy), rất hay gặp ở đồ án | OK | mới |
 | (unit test) | Vượt dung lượng / số trang (giới hạn hạ thấp trong test) | TOO_LARGE | mới |
 
 Token `(cid:N)` chưa có fixture: ReportLab không sinh được font thiếu ToUnicode. Thay vào đó, test `normalize.py` bằng danh sách từ.
+Test của fixture `garbage_english` và `code_heavy` kiểm cả thành phần của chúng (tỷ lệ token rác ≥ 80%, tỷ lệ token code ≈ 30%),
+và findings ghi tỷ lệ hư từ đo được trên `garbage_english`: lề so với ngưỡng 10% hẹp, không chỉnh fixture để nới lề.
 
 ### Mẫu thật dùng trong M1
 
@@ -105,12 +114,15 @@ Token `(cid:N)` chưa có fixture: ReportLab không sinh được font thiếu T
 1. `make lint type test` và `make test-docker` xanh; mypy strict cho `engine/`.
    `engine/` không import `service/`, sqlalchemy, celery, fastapi (test kiến trúc đã có).
 2. Mọi fixture ở bảng trên ra đúng kết quả, trên cả hai extractor nếu fixture có chữ.
-3. `make gate-check` trên 33 mẫu thật, bộ D-c phải đúng:
-   - S20, S30, S31, S32, S33 → OK; S30 phải dùng extractor `pdftotext`; S32 phải giữ `pdfplumber` (vùng `code`).
+3. `make gate-check` qua toàn bộ bộ D-c và 2 fixture mới của Q1 (`garbage_english`, `code_heavy`).
+   Mẫu thật **bắt buộc** (sai thì exit ≠ 0; cột "bắt buộc" của `eval/expected_gates.tsv`):
+   - S20, S30, S31, S32, S33 → OK; S30 phải dùng extractor `pdftotext`; S20 và S32 phải giữ `pdfplumber` (vùng `code`, Q6).
    - S28 → UNREADABLE_TEXT.
    - S01, S22 → SCANNED_PDF (`image_pages`); S04, S19, S23, S29 → SCANNED_PDF (`no_text_layer`).
    - S26 → TOO_LARGE.
-   - Mẫu viewer còn lại theo quyết định Q1: với P1/P2 là OK hết, như findings 9.1.
+   - Chủ dự án nói "với 30 mẫu viewer, chỉ S20/S28/S30 bắt buộc". 7 mẫu scan/quá lớn ở trên cũng là mẫu viewer
+     nhưng nằm trong D-c, nên vẫn để bắt buộc (DECISIONS, TẠM). Chủ dự án gạch đi nếu không muốn chặn.
+   - Mẫu viewer còn lại (S02, S03, S05–S18, S21, S24, S25, S27): in số, không chặn. Mô phỏng P1 cho OK hết (findings 9.8).
 4. Phân vùng:
    - Trên fixture: ≥ 95% số dòng đúng nhãn truth, và 100% dòng mục lục/danh mục hình **không** bị gán `body`.
    - Trên S31/S32/S33: chủ dự án xem bảng khoảng trang của từng vùng và xác nhận bằng mắt.
@@ -120,37 +132,30 @@ Token `(cid:N)` chưa có fixture: ReportLab không sinh được font thiếu T
 7. Đo tốc độ (trang/giây) của trích xuất + cổng + phân vùng + chuẩn hóa trên mẫu thật, ghi vào findings.
    Không đặt mục tiêu tốc độ ở M1.
 
-### Chờ PDF Word xuất thẳng (không chặn M1, chặn việc chốt ngưỡng)
+### Ngưỡng chờ mẫu (không chặn M1, chặn việc chốt ngưỡng)
 
-- `use_text_flow=True` trên trang có bảng, text box, 2 cột (E1, `TẠM`).
-- Mọi ngưỡng `TẠM` của cổng: trang gần trống 50 ký tự, 70% trang gần trống, 80% hợp lệ, 2% dính, `x_tolerance=1.5`,
-  và ngưỡng mới của Q1.
-- Luật header/footer với Word (header khác nhau theo section, trang đầu chương không có header).
-- Khi có mẫu: chạy lại `make spike` và `make gate-check`, rồi ghi kết quả vào findings và DECISIONS.
+M1 không chờ mẫu (Q4, Q5). Khi có mẫu: chạy lại `make spike` và `make gate-check`, ghi kết quả vào findings và DECISIONS.
 
-### Câu hỏi cho chủ dự án
+| Ngưỡng / luật `TẠM` | Chờ mẫu |
+|---|---|
+| Nhánh `other`: hư từ / `L` ≥ 10%, danh sách 50 hư từ | Q4: PDF thật chủ yếu tiếng Anh |
+| Chọn nhánh: âm tiết có dấu / `L` ≥ 10%, `D` / `L` ≥ 30% | Q4 |
+| `use_text_flow=True` trên trang có bảng, text box, 2 cột (E1) | Q5: PDF đồ án Word xuất thẳng |
+| Trang gần trống < 50 ký tự; SCANNED_PDF khi > 70% trang gần trống | Q5 |
+| Hợp lệ thô < 80% hoặc dính > 2% thì chạy pdftotext; nhánh `vi` cần hợp lệ / `D` ≥ 80%, dính ≤ 2% | Q5 |
+| `x_tolerance=1.5` | Q5 |
+| pdftotext cần hơn ≥ 2 điểm tỷ lệ thô khi cả hai bản cùng qua/cùng trượt (Q6) | Q5 |
+| Luật header/footer với Word (header khác nhau theo section, trang đầu chương không có header) | Q5 |
 
-- **Q1 (chặn bước 5 của task 5): luật "đọc được".**
-  - Luật (a) của 5.2 loại 17 mẫu đọc được, gồm S20, S30, S31, S32.
-  - Các phương án:
-    - P1 (đề xuất): chặn "âm tiết có dấu" + hư từ tiếng Anh;
-    - P2: như P1 nhưng giữ luật (a) trong nhánh tài liệu chủ yếu ASCII;
-    - P3: giữ nguyên 5.2.
-  - Chi tiết và số đo: findings mục 9.3–9.6.
-  - Lưu ý: chỉ bỏ hoặc hạ ngưỡng (a) thì chưa đủ. Với mẫu số của 5.2(b), S20 chỉ đạt 59,8% ở bước (c) và vẫn bị loại.
-    Mẫu số phải bỏ **mọi** token ASCII khác âm tiết, ở cả P1 lẫn P2.
-- **Q2: lý do của SCANNED_PDF.**
-  - Contract mục 8 không có trường `message`/`detail`, nên chưa trả `reason` ra ngoài; engine vẫn tính và ghi stats/log.
-  - Có muốn thêm trường tùy chọn (additive, ví dụ `error_detail`) vào contract ở M4 không?
-- **Q3: S32 lệch tỷ lệ raw 11 điểm** (75,5% so với 64,5%). Chủ dự án đo bằng công cụ/cách tách token nào?
-  Không chặn: verdict không đổi.
-- **Q4:** xin 1–2 PDF thật chủ yếu tiếng Anh, để kiểm mục "tài liệu chủ yếu tiếng Anh → OK" của D-c trên dữ liệu thật.
-- **Q5:** xin 3–5 PDF đồ án Word xuất thẳng (không qua công cụ chuyển đổi).
-- **Q6: chọn extractor sát nút** (findings 9.7).
-  - S20 chuyển sang pdftotext chỉ vì hơn 0,09 điểm tỷ lệ thô, và mất luật vùng `code`.
-  - Đề xuất: chỉ giữ pdftotext khi tỷ lệ thô cao hơn ≥ 2 điểm (TẠM, trong `config.py`).
-    Kết quả: S20 và S32 giữ pdfplumber, S30 vẫn dùng pdftotext.
-  - Việc này sửa luật D-e đã duyệt, nên cần xác nhận.
+### Câu hỏi cho chủ dự án (đã trả lời 2026-12-03, chi tiết ở DECISIONS)
+
+- **Q1: luật "đọc được"** → P1 (TẠM). Bỏ luật (a); mẫu số bỏ mọi token ASCII khác âm tiết; nhánh `vi` / `other`;
+  tỷ lệ hư từ tính trên mọi token chữ, gồm cả rác. Thêm 2 fixture `garbage_english`, `code_heavy` vào bộ D-c.
+- **Q2: lý do của SCANNED_PDF** → có: M4 thêm `error_detail` (tùy chọn, nullable, chỉ thêm).
+- **Q3: S32 lệch tỷ lệ thô** → số của spike là chuẩn; chủ dự án đo nhanh bằng script khác. Đóng.
+- **Q4, Q5: mẫu PDF tiếng Anh, PDF Word xuất thẳng** → chủ dự án gửi sau; M1 không chờ (bảng "Ngưỡng chờ mẫu" ở trên).
+- **Q6: chọn extractor sát nút** → duyệt (TẠM), sửa D-e: bản duy nhất qua bước 5 được giữ;
+  cùng qua/cùng trượt thì pdftotext cần hơn ≥ 2 điểm tỷ lệ thô. Mô phỏng lại 33 mẫu: findings 9.8.
 
 ### Quyết định TẠM sẽ ghi vào DECISIONS khi làm (rẻ để đổi lại)
 
@@ -177,6 +182,9 @@ Token `(cid:N)` chưa có fixture: ReportLab không sinh được font thiếu T
 ## M4 — API + worker (tuần 8–9)
 - [ ] FastAPI theo contract `ARCHITECTURE.md` mục 8; auth `X-API-Key`; upload stream xuống đĩa; magic bytes, dung lượng, số trang, mật khẩu
 - [ ] `summary` của check (GET + webhook) có `pages_without_text`, `extractor`
+- [ ] Trường tùy chọn `error_detail` (nullable, chỉ thêm, không đổi trường cũ) cho check/document lỗi (Q2 của M1):
+  lý do của `SCANNED_PDF` (`image_pages` / `no_text_layer`) và `UNREADABLE_TEXT` (nhánh, điều kiện trượt, tỷ lệ).
+  Dạng JSON chốt trong kế hoạch M4
 - [ ] `request_id` idempotent; trạng thái documents/checks đúng sơ đồ
 - [ ] Celery 4 queue, `prefetch=1`, `acks_late`, time limit, `max_tasks_per_child`; lỗi → `failed` + `error_code`
 - [ ] `Storage` Protocol + `LocalStorage`; xóa file bài check ngay sau khi sinh kết quả

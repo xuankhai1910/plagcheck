@@ -214,18 +214,44 @@ Chạy theo thứ tự, trước mọi bước so khớp. `CHỐT` = đã duyệ
    - Trang hình (ảnh phủ < 80% trang) và trang trắng không tính là scan: tài liệu nhiều trang hình hoặc khoảng 40% trang trắng vẫn được kiểm tra.
    - Tài liệu qua cổng vẫn ghi `pages_without_text` (số trang gần trống) vào kết quả và report, để trang scan lẻ không bị bỏ qua lặng lẽ.
 3. **Trích xuất:** pdfplumber `extract_words(x_tolerance=1.5, use_text_flow=True)`. `use_text_flow` là `TẠM`: nó đọc theo thứ tự trong PDF, có thể đảo thứ tự ở trang có bảng, text box, 2 cột → đo lại trên PDF Word xuất thẳng.
-4. **Chọn extractor** (cơ chế `CHỐT`, ngưỡng `TẠM`):
-   - Tỷ lệ hợp lệ thô = số âm tiết hợp lệ / số token có chữ cái.
-   - Token dính = không phải âm tiết hợp lệ, có chữ tiếng Việt, tách được thành ≥ 2 âm tiết hợp lệ.
-   - Tỷ lệ hợp lệ thô < 80% hoặc token dính > 2% → chạy lại bằng `pdftotext -bbox-layout` (giữ tọa độ từ cho highlight; timeout 120 s).
-   - Giữ bản tốt hơn: tỷ lệ hợp lệ thô cao hơn; hòa thì ít token dính hơn; vẫn hòa thì giữ pdfplumber.
+4. **Chọn extractor** (cơ chế `CHỐT`, ngưỡng `TẠM`; luật chọn sửa theo Q6 ngày 2026-12-03):
+   - Tỷ lệ hợp lệ thô < 80% hoặc tỷ lệ dính > 2% (xem bảng tỷ lệ bên dưới) → chạy lại bằng `pdftotext -bbox-layout` (giữ tọa độ từ cho highlight; timeout 120 s).
+   - Xét bước 5 trên cả hai bản. Chỉ một bản qua → giữ bản đó.
+   - Cả hai cùng qua hoặc cùng trượt → giữ `pdftotext` chỉ khi tỷ lệ hợp lệ **thô** của nó cao hơn ít nhất 2 điểm (`quality.extractor_switch_min_gain`, `TẠM`); không thì giữ pdfplumber (có tên font cho vùng `code`).
+   - `pdftotext` lỗi hoặc quá giờ → giữ pdfplumber.
    - Ghi extractor đã dùng (`pdfplumber` / `pdftotext`) vào kết quả. Bản `pdftotext` không có tên font → luật vùng `code` tắt (mục 3.6), ghi vào stats.
-5. **Text đọc được**, xét trên bản đã chọn; không đạt → `UNREADABLE_TEXT` (cơ chế `CHỐT`, ngưỡng `TẠM`):
-   - (a) Token ASCII không phải âm tiết (tiếng Anh, code) chỉ được bỏ khỏi mẫu số nếu **trông như chữ**: chỉ gồm chữ cái, có ít nhất 1 nguyên âm, dài ≤ 20. Trong các token ASCII không phải âm tiết, tỷ lệ trông như chữ < 80% → `UNREADABLE_TEXT` (chặn font hỏng sinh rác ASCII).
-   - (b) Mẫu số = token có chữ cái − token ASCII trông như chữ. Mẫu số < 30% số token có chữ cái (tài liệu chủ yếu tiếng Anh) → chỉ xét (a).
-   - (c) Còn lại: âm tiết hợp lệ / mẫu số < 80% → `UNREADABLE_TEXT` (font mã cũ VNI/TCVN3, chữ vỡ).
-   - **Đang xem lại (a)/(b):** mô phỏng trên 33 mẫu cho thấy (a) loại oan 17 mẫu đọc được, gồm S20, S30, S31, S32 (`docs/findings/extraction.md` mục 9). Chờ chủ dự án quyết (`docs/PLAN.md`, M1, Q1) trước khi code bước này.
-   - **Âm tiết hợp lệ** (`CHỐT`): phụ âm đầu + vần đúng chính tả, tối đa 1 dấu thanh, không kiểm luật k/gh/ngh; so sau khi NFC và bỏ dấu câu hai đầu token. Từ tiếng Anh trùng dạng âm tiết ("do", "the") vẫn tính hợp lệ.
+5. **Text đọc được** (Q1, phương án P1, ngày 2026-12-03; cơ chế và ngưỡng đều `TẠM`), xét trên từng bản ở bước 4; bản được giữ không đạt → `UNREADABLE_TEXT`:
+   - **Nhánh tiếng Việt (`vi`)** khi tỷ lệ âm tiết có dấu ≥ 10% **và** tỷ lệ mẫu số ≥ 30%. Đạt khi tỷ lệ hợp lệ ≥ 80% **và** tỷ lệ dính ≤ 2%. Trượt vì tỷ lệ hợp lệ (font mã cũ VNI/TCVN3, chữ vỡ): lý do `low_syllable_ratio`; vì tỷ lệ dính: `glued_tokens`.
+   - **Nhánh khác (`other`)**: mọi tài liệu còn lại (chủ yếu tiếng Anh, hoặc rác ASCII do font hỏng). Đạt khi tỷ lệ hư từ tiếng Anh ≥ 10%; trượt: `not_vietnamese_or_english`.
+   - Tỷ lệ hư từ tính trên **mọi** token chữ `L`, gồm cả rác, không tính trên tập đã lọc. Mục đích: thân bài là rác ASCII nhưng có abstract và tài liệu tham khảo tiếng Anh thật thì vẫn trượt.
+   - Danh sách hư từ cố định trong code (50 từ: `the`, `of`, `and`, `to`, `a`, `in`, `is`…), có test, không dùng thư viện ngoài.
+   - Ngưỡng 10% hư từ, 10% âm tiết có dấu và 30% mẫu số là `TẠM`: đo lại khi có PDF tiếng Anh thật (`docs/PLAN.md`, M1, Q4).
+   - Luật (a) cũ ("token ASCII trông như chữ ≥ 80%") đã bỏ: loại oan 17 mẫu đọc được (`docs/DECISIONS.md`, `docs/findings/extraction.md` mục 9.3).
+   - **Hạn chế đã biết:** ở nhánh `vi`, token ASCII khác âm tiết ra khỏi mẫu số `D`. Rác ASCII trộn với chữ tiếng Việt đọc được (ví dụ thân bài font hỏng, phần đầu font đúng) vì vậy không làm giảm tỷ lệ hợp lệ (số đo: findings mục 9.8).
+   - **Stats** (ghi vào kết quả nội bộ và log, không chứa chữ): nhánh, mọi tỷ lệ ở bảng dưới (của cả hai bản nếu `pdftotext` đã chạy), extractor, lý do trượt, và số trang có tỷ lệ hợp lệ < 80%. Số trang này chỉ xét trang không gần trống và có `D` > 0, chỉ để thống kê, không đổi verdict; nó cũng không thấy trang rác ASCII, cùng lý do như trên.
+   - Lý do của `SCANNED_PDF` và `UNREADABLE_TEXT` trả ra ngoài qua trường `error_detail` từ M4 (mục 8).
+
+**Bảng tỷ lệ của bước 4–5.** Token được chuẩn hóa NFC và bỏ dấu câu hai đầu trước khi phân loại.
+
+- `L` (token chữ) = token có ít nhất một chữ cái và không có chữ số. Token có chữ số (`IPv4`, `v1.2`) và token không có chữ cái không tính vào tỷ lệ nào.
+- Mỗi token chữ thuộc đúng một loại:
+  - **âm tiết hợp lệ** (định nghĩa cuối mục); token có `-` hoặc `/` hợp lệ khi từng phần hợp lệ (`và/hoặc`);
+  - **ASCII khác âm tiết**: chỉ có ký tự ASCII, không phải âm tiết hợp lệ (tiếng Anh, code, viết tắt, rác ASCII);
+  - **dính**: không phải âm tiết, có chữ tiếng Việt, tách được thành ≥ 2 âm tiết hợp lệ;
+  - **không hợp lệ**: còn lại.
+- `D` (mẫu số) = `L` − số token ASCII khác âm tiết.
+- **Âm tiết có dấu** = âm tiết hợp lệ có ít nhất một chữ ngoài ASCII: dấu thanh, `â ă ê ô ơ ư`, `đ`.
+
+| Tỷ lệ | Tử số | Mẫu số | Dùng ở |
+| --- | --- | --- | --- |
+| hợp lệ thô | âm tiết hợp lệ | `L` | bước 4: điều kiện chạy `pdftotext`, so 2 điểm |
+| dính | token dính | `L` | bước 4: điều kiện chạy `pdftotext`; bước 5 nhánh `vi` |
+| mẫu số | `D` | `L` | bước 5: chọn nhánh |
+| âm tiết có dấu | âm tiết có dấu | `L` | bước 5: chọn nhánh |
+| hợp lệ | âm tiết hợp lệ | `D` | bước 5 nhánh `vi`; số trang < 80% |
+| hư từ | token thuộc danh sách hư từ tiếng Anh | `L`, gồm cả rác | bước 5 nhánh `other` |
+
+**Âm tiết hợp lệ** (`CHỐT`): phụ âm đầu + vần đúng chính tả, tối đa 1 dấu thanh, không kiểm luật k/gh/ngh; so sau khi NFC và bỏ dấu câu hai đầu token. Từ tiếng Anh trùng dạng âm tiết ("do", "the") vẫn tính hợp lệ.
 
 Bộ kiểm tra bắt buộc của cổng (fixture tổng hợp + mẫu thật): xem `docs/PLAN.md`, M1.
 
@@ -315,7 +341,8 @@ Webhook gửi tới URL đã đăng ký của client:
 }
 ```
 
-- Event khác: `check.failed` (kèm `error_code`: `SCANNED_PDF`, `UNREADABLE_TEXT`, `ENCRYPTED_PDF`, `TOO_LARGE`, `INTERNAL`), `document.indexed`, `document.failed`. `SCANNED_PDF` dùng cho mọi PDF không có lớp text, kể cả không có ảnh (mục 5.2). Contract chưa có trường `message`/`detail` nên chưa trả lý do (`image_pages` / `no_text_layer`).
+- Event khác: `check.failed` (kèm `error_code`: `SCANNED_PDF`, `UNREADABLE_TEXT`, `ENCRYPTED_PDF`, `TOO_LARGE`, `INTERNAL`), `document.indexed`, `document.failed`. `SCANNED_PDF` dùng cho mọi PDF không có lớp text, kể cả không có ảnh (mục 5.2).
+- Từ M4, event lỗi và `GET` có thêm trường tùy chọn `error_detail` (nullable; chỉ thêm, không đổi trường cũ): lý do của `SCANNED_PDF` (`image_pages` / `no_text_layer`) và của `UNREADABLE_TEXT` (nhánh, điều kiện trượt, các tỷ lệ của mục 5.2). Dạng cụ thể chốt ở kế hoạch M4.
 - `pages_without_text`, `extractor` trong `summary` là trường thêm sau M0 (chỉ thêm, không đổi trường cũ).
 - Header: `X-Signature: sha256=<HMAC(secret, timestamp + "." + body)>`, `X-Timestamp`. Phía .NET: kiểm chữ ký, từ chối nếu lệch giờ > 5 phút, xử lý idempotent theo `event_id`, trả 2xx thật nhanh rồi tải file sau.
 
