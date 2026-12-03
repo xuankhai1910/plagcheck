@@ -7,7 +7,7 @@ COMPOSE ?= docker compose
 # Run a command in the dev image (poppler, Noto fonts, WeasyPrint libs) with the repo mounted.
 IN_DOCKER = $(COMPOSE) run --rm --build tools
 
-.PHONY: install lint fmt type test test-docker test-int check up down migrate fixtures spike
+.PHONY: install lint fmt type test test-docker test-int check up down migrate fixtures spike gate-check
 
 install:
 	$(UV) sync
@@ -47,6 +47,12 @@ fixtures:
 spike:
 	$(IN_DOCKER) python tests/fixtures/make_pdfs.py tests/fixtures/out
 	$(IN_DOCKER) python -m eval.extract_spike --samples data/samples --fixtures tests/fixtures/out --out eval/out
+
+# The engine's quality gate on data/samples (ids of eval/out/sample_ids.tsv, never assigned here)
+# and on fresh fixtures, against eval/expected_gates.tsv and the truth JSON. Exit 1 if a required
+# row fails. Counts only; table in eval/out/gate_check.md. Docker image only (poppler).
+gate-check:
+	$(IN_DOCKER) python -m eval.gate_check
 
 up:
 	$(COMPOSE) up -d --wait postgres redis

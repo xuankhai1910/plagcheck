@@ -8,7 +8,7 @@ Chỗ nào ghi *thử tay* là số đo bằng script tạm, **không** nằm tr
 
 Mục 1–7 là kết quả M0 trên 30 mẫu S01–S30 (bản in từ trình xem web). Mục 8–9 bổ sung sau khi duyệt M0:
 3 PDF gốc S31–S33 và mô phỏng cổng chất lượng ARCHITECTURE 5.2. Mục 9.8 là mô phỏng lại sau khi chủ dự án trả lời Q1/Q6
-(2026-12-03); mục 9.9 đo cổng của engine trên fixture của M1. Phụ lục là bảng của lần chạy mới nhất (luật Q1/Q6); bảng có cột luật (a) cũ nằm trong file này ở commit `f7084cd`.
+(2026-12-03); mục 9.9 đo cổng của engine trên fixture của M1; mục 9.10 là lỗi mảnh từ của pdftotext `-bbox-layout`. Mục 10 là cổng của engine trên 33 mẫu (`make gate-check`): từ M1, đó là số chuẩn. Phụ lục là bảng của lần chạy mới nhất (luật Q1/Q6); bảng có cột luật (a) cũ nằm trong file này ở commit `f7084cd`.
 Trong đó dòng từng mẫu S01–S30 giống hệt lần M0 trừ cột thời gian; số tổng hợp (trung vị, tốc độ) tính trên 26 mẫu có chữ
 nên khác mục 4. Bảng của lần M0 nằm trong file này ở commit `eefbefd`.
 
@@ -597,6 +597,81 @@ Bbox của từ gộp là hợp của các bbox, nên highlight vẫn phủ đ�
   so với 82,9% và 82,6% của pdfplumber. Nếu tỷ lệ dính vượt 2%, pdftotext sẽ chạy và được giữ.
   Verdict không đổi, chỉ đổi extractor (bản pdftotext không có font: luật vùng `code` tắt).
 - Fixture tổng hợp (ReportLab) không có mảnh từ: các test Docker của cổng không đổi kết quả.
+
+## 10. Cổng của engine trên 33 mẫu (`make gate-check`, M1 task 10)
+
+Ngày chạy: 2026-12-03, Docker image (poppler 25.03), sau khi gộp mảnh từ của pdftotext (9.10).
+Script: `eval/gate_check.py`; mong đợi: `eval/expected_gates.tsv` (commit, chỉ có mã mẫu); bảng dưới lấy từ `eval/out/gate_check.md`.
+
+**Từ M1, số của mục này là số của engine và là số chuẩn.** Mục 9.8 là mô phỏng bằng spike. Spike đọc pdftotext ở chế độ chữ thường,
+không phải `-bbox-layout` như engine. Hai nguồn khác nhau ở mẫu giữ pdftotext: S30 có thô 83,8% trong spike, 87,9% trong engine.
+
+**Kết quả: exit 0.** 13 mẫu bắt buộc khớp hết (verdict, lý do, extractor ở S20/S30/S32). 20 mẫu không bắt buộc ra OK như mô phỏng 9.8.
+15 lần chạy fixture (14 fixture, thêm `encrypted` mở bằng mật khẩu) khớp truth.
+
+- Verdict 33 mẫu giống mô phỏng 9.8: 25 OK, 6 SCANNED_PDF, 1 TOO_LARGE (`file_too_large`), 1 UNREADABLE_TEXT.
+- Chỉ S30 giữ pdftotext. S20 (cả hai bản 45,3%), S28 (cả hai 15,6%) và S32 (75,5% so với 72,8%) giữ pdfplumber.
+- S06 và S24 vẫn sát ngưỡng dính (1,9% và 1,8%; xem 9.10 nếu vượt).
+- S11 có 4 trang tỷ lệ hợp lệ < 80% và S20 có 12. Cả hai vẫn qua cổng; số này chỉ là stats.
+- Thời gian ở cột `s` là trích xuất + cổng (gồm pdftotext khi chạy), đo trong Docker trên ổ mount từ Windows.
+
+#### Mẫu thật
+
+| ID | Bắt buộc | Mong đợi | Verdict | Lý do | Nhánh | Extractor (bản kia: thô) | Thô | D/L | Có dấu/L | Hợp lệ/D | Dính/L | Hư từ/L | Trang | Trang không chữ | Trang hợp lệ < 80% | s | Kết quả |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| S01 | có | SCANNED_PDF (image_pages) | SCANNED_PDF | image_pages | - | - | - | - | - | - | - | - | 32 | 32 | - | 0,2 | ok |
+| S02 |  | OK | OK | - | vi | pdfplumber | 92,0% | 92,1% | 82,5% | 99,8% | 0,0% | 0,1% | 37 | 6 | 0 | 1,1 | ok |
+| S03 |  | OK | OK | - | vi | pdfplumber | 88,0% | 88,6% | 80,1% | 99,3% | 0,0% | 0,3% | 41 | 16 | 0 | 0,6 | ok |
+| S04 | có | SCANNED_PDF (no_text_layer) | SCANNED_PDF | no_text_layer | - | - | - | - | - | - | - | - | 22 | 22 | - | 0,1 | ok |
+| S05 |  | OK | OK | - | vi | pdfplumber | 82,9% | 83,0% | 73,0% | 99,8% | 0,0% | 0,7% | 40 | 0 | 0 | 2,7 | ok |
+| S06 |  | OK | OK | - | vi | pdfplumber | 82,9% | 86,1% | 73,1% | 96,2% | 1,9% | 0,9% | 94 | 3 | 0 | 5,0 | ok |
+| S07 |  | OK | OK | - | vi | pdfplumber | 94,2% | 94,4% | 84,6% | 99,9% | 0,1% | 0,3% | 99 | 19 | 0 | 5,6 | ok |
+| S08 |  | OK | OK | - | vi | pdfplumber | 97,3% | 97,9% | 85,5% | 99,4% | 0,0% | 0,5% | 28 | 2 | 0 | 0,7 | ok |
+| S09 |  | OK | OK | - | vi | pdfplumber | 88,6% | 88,6% | 80,0% | 100,0% | 0,0% | 2,9% | 59 | 4 | 0 | 2,2 | ok |
+| S10 |  | OK | OK | - | vi | pdfplumber | 88,3% | 88,5% | 79,7% | 99,8% | 0,0% | 0,0% | 33 | 3 | 0 | 1,3 | ok |
+| S11 |  | OK | OK | - | vi | pdfplumber | 88,9% | 92,9% | 75,5% | 95,8% | 1,2% | 0,2% | 49 | 3 | 4 | 2,0 | ok |
+| S12 |  | OK | OK | - | vi | pdfplumber | 93,8% | 94,5% | 83,6% | 99,3% | 0,1% | 0,8% | 37 | 0 | 0 | 1,0 | ok |
+| S13 |  | OK | OK | - | vi | pdfplumber | 95,3% | 95,4% | 87,2% | 99,9% | 0,0% | 1,6% | 77 | 3 | 0 | 2,1 | ok |
+| S14 |  | OK | OK | - | vi | pdfplumber | 98,7% | 98,7% | 86,6% | 100,0% | 0,0% | 0,2% | 17 | 9 | 0 | 0,3 | ok |
+| S15 |  | OK | OK | - | vi | pdfplumber | 88,3% | 88,6% | 77,1% | 99,6% | 0,0% | 1,6% | 237 | 4 | 0 | 6,6 | ok |
+| S16 |  | OK | OK | - | vi | pdfplumber | 94,8% | 96,4% | 84,3% | 98,3% | 0,0% | 0,2% | 49 | 0 | 0 | 2,1 | ok |
+| S17 |  | OK | OK | - | vi | pdfplumber | 83,2% | 83,8% | 73,7% | 99,3% | 0,1% | 0,9% | 76 | 6 | 0 | 3,2 | ok |
+| S18 |  | OK | OK | - | vi | pdfplumber | 93,6% | 94,0% | 85,8% | 99,6% | 0,0% | 0,0% | 77 | 29 | 0 | 2,7 | ok |
+| S19 | có | SCANNED_PDF (no_text_layer) | SCANNED_PDF | no_text_layer | - | - | - | - | - | - | - | - | 30 | 30 | - | 0,1 | ok |
+| S20 | có | OK pdfplumber | OK | - | vi | pdfplumber (45,3%) | 45,3% | 46,6% | 33,4% | 97,2% | 0,0% | 5,6% | 118 | 2 | 12 | 5,2 | ok |
+| S21 |  | OK | OK | - | vi | pdfplumber | 86,7% | 90,4% | 76,7% | 96,0% | 0,0% | 0,3% | 48 | 4 | 0 | 2,4 | ok |
+| S22 | có | SCANNED_PDF (image_pages) | SCANNED_PDF | image_pages | - | - | - | - | - | - | - | - | 35 | 35 | - | 0,1 | ok |
+| S23 | có | SCANNED_PDF (no_text_layer) | SCANNED_PDF | no_text_layer | - | - | - | - | - | - | - | - | 83 | 83 | - | 0,2 | ok |
+| S24 |  | OK | OK | - | vi | pdfplumber | 82,6% | 86,4% | 71,0% | 95,5% | 1,8% | 0,5% | 59 | 5 | 0 | 2,5 | ok |
+| S25 |  | OK | OK | - | vi | pdfplumber | 84,0% | 84,5% | 70,5% | 99,4% | 0,0% | 2,6% | 88 | 0 | 0 | 3,5 | ok |
+| S26 | có | TOO_LARGE | TOO_LARGE | file_too_large | - | - | - | - | - | - | - | - | - | - | - | 0,0 | ok |
+| S27 |  | OK | OK | - | vi | pdfplumber | 93,9% | 93,9% | 82,6% | 100,0% | 0,0% | 0,6% | 53 | 5 | 0 | 1,6 | ok |
+| S28 | có | UNREADABLE_TEXT (low_syllable_ratio) | UNREADABLE_TEXT | low_syllable_ratio | vi | pdfplumber (15,6%) | 15,6% | 73,5% | 14,6% | 21,2% | 5,6% | 0,0% | 150 | 0 | 150 | 10,0 | ok |
+| S29 | có | SCANNED_PDF (no_text_layer) | SCANNED_PDF | no_text_layer | - | - | - | - | - | - | - | - | 62 | 62 | - | 0,2 | ok |
+| S30 | có | OK pdftotext | OK | - | vi | pdftotext (61,5%) | 87,9% | 88,2% | 77,8% | 99,7% | 0,0% | 0,5% | 81 | 0 | 0 | 7,4 | ok |
+| S31 | có | OK | OK | - | vi | pdfplumber | 90,1% | 90,1% | 80,7% | 100,0% | 0,0% | 0,6% | 90 | 3 | 0 | 3,2 | ok |
+| S32 | có | OK pdfplumber | OK | - | vi | pdfplumber (72,8%) | 75,5% | 76,1% | 65,6% | 99,3% | 0,0% | 0,5% | 48 | 3 | 0 | 1,7 | ok |
+| S33 | có | OK | OK | - | vi | pdfplumber | 91,9% | 92,0% | 82,5% | 100,0% | 0,0% | 0,1% | 51 | 0 | 0 | 3,9 | ok |
+
+#### Fixture tổng hợp
+
+| ID | Bắt buộc | Mong đợi | Verdict | Lý do | Nhánh | Extractor (bản kia: thô) | Thô | D/L | Có dấu/L | Hợp lệ/D | Dính/L | Hư từ/L | Trang | Trang không chữ | Trang hợp lệ < 80% | s | Kết quả |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| ascii_garbage | có | UNREADABLE_TEXT (not_vietnamese_or_english) | UNREADABLE_TEXT | not_vietnamese_or_english | other | pdfplumber (3,9%) | 3,9% | 3,9% | 0,0% | 100,0% | 0,0% | 0,5% | 2 | 0 | 0 | 0,1 | ok |
+| blank_40 | có | OK | OK | - | vi | pdfplumber | 98,3% | 98,3% | 88,8% | 100,0% | 0,0% | 0,2% | 10 | 4 | 0 | 0,1 | ok |
+| blank_pages | có | SCANNED_PDF (no_text_layer) | SCANNED_PDF | no_text_layer | - | - | - | - | - | - | - | - | 10 | 8 | - | 0,1 | ok |
+| code_heavy | có | OK | OK | - | vi | pdfplumber (77,2%) | 77,2% | 77,2% | 69,1% | 100,0% | 0,0% | 2,7% | 2 | 0 | 0 | 0,1 | ok |
+| encrypted | có | ENCRYPTED_PDF (password_required) | ENCRYPTED_PDF | password_required | - | - | - | - | - | - | - | - | - | - | - | 0,0 | ok |
+| encrypted+pw | có | OK | OK | - | vi | pdfplumber | 95,3% | 95,3% | 86,8% | 100,0% | 0,0% | 0,4% | 1 | 0 | 0 | 0,0 | ok |
+| english | có | OK | OK | - | vi | pdfplumber (37,7%) | 37,7% | 37,7% | 11,9% | 100,0% | 0,0% | 40,3% | 2 | 0 | 0 | 0,1 | ok |
+| figure_heavy | có | OK | OK | - | vi | pdfplumber | 98,1% | 98,1% | 88,4% | 100,0% | 0,0% | 0,4% | 10 | 4 | 0 | 0,1 | ok |
+| garbage_english | có | UNREADABLE_TEXT (not_vietnamese_or_english) | UNREADABLE_TEXT | not_vietnamese_or_english | other | pdfplumber (6,4%) | 6,4% | 6,4% | 0,0% | 100,0% | 0,0% | 6,1% | 4 | 0 | 0 | 0,1 | ok |
+| latex_style | có | OK | OK | - | vi | pdfplumber | 96,3% | 96,3% | 87,1% | 100,0% | 0,0% | 0,5% | 9 | 0 | 0 | 0,2 | ok |
+| legacy_tcvn3 | có | UNREADABLE_TEXT (low_syllable_ratio) | UNREADABLE_TEXT | low_syllable_ratio | vi | pdfplumber (29,3%) | 29,3% | 92,6% | 17,1% | 31,6% | 6,6% | 0,4% | 2 | 0 | 2 | 0,1 | ok |
+| owner_password | có | OK | OK | - | vi | pdfplumber | 95,3% | 95,3% | 86,8% | 100,0% | 0,0% | 0,4% | 1 | 0 | 0 | 0,0 | ok |
+| scanned | có | SCANNED_PDF (image_pages) | SCANNED_PDF | image_pages | - | - | - | - | - | - | - | - | 3 | 3 | - | 0,0 | ok |
+| vector_text | có | SCANNED_PDF (no_text_layer) | SCANNED_PDF | no_text_layer | - | - | - | - | - | - | - | - | 3 | 3 | - | 0,7 | ok |
+| word_style | có | OK | OK | - | vi | pdfplumber | 96,3% | 96,3% | 87,1% | 100,0% | 0,0% | 0,5% | 9 | 0 | 0 | 0,1 | ok |
 
 ## Phụ lục: bảng số do script sinh ra (lần chạy sau Q1/Q6, 33 mẫu)
 
