@@ -60,11 +60,11 @@ Nguyên tắc: engine + eval trước, service sau. Mỗi milestone kết thúc 
   - Cắt câu ở `. ? ! ;`, có danh sách viết tắt (`TS.`, `ThS.`, `PGS.`, `v.v.`, `Tp.`, `TP.`).
   - Ngắt câu ở đầu mục, bullet, đổi vùng.
   - Không lọc câu ngắn: `min_sentence_tokens` dùng ở M2.
-- [ ] **9. `zones.py`: luật ARCHITECTURE 3.6.** Các vùng: bìa, mục lục, danh mục hình/bảng (dòng dấu chấm dẫn + số trang),
+- [x] **9. `zones.py`: luật ARCHITECTURE 3.6.** Các vùng: bìa, mục lục, danh mục hình/bảng (dòng dấu chấm dẫn + số trang),
   header/footer (chuỗi lặp cùng vị trí y, gồm cả dòng watermark có URL/email như S25), caption,
   tài liệu tham khảo, phụ lục, code (font monospace).
   - Tài liệu đi đường pdftotext không có tên font, nên luật `code` tắt và stats ghi `code_rule_disabled`.
-  - Test chạy cả hai đường.
+  - Test chạy cả hai đường. Số đo: `docs/findings/zones.md`.
 - [ ] **10. Đo trên mẫu thật.**
   - Target `make gate-check` (trong Docker) chạy cổng của engine trên `data/samples/` và fixture tổng hợp,
     so với `eval/expected_gates.tsv` (mẫu thật) và truth JSON (fixture).

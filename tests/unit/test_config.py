@@ -64,6 +64,13 @@ def test_defaults_match_architecture() -> None:
     assert s.quality.min_accented_syllable_ratio == 0.10
     assert s.quality.min_function_word_ratio == 0.10
     assert s.quality.extractor_switch_min_gain == 0.02
+    # §3.6 zones (all TẠM)
+    assert s.zones.edge_band == 0.10
+    assert s.zones.min_repeat_pages == 3
+    assert s.zones.watermark_y_tolerance == 0.01
+    assert s.zones.watermark_min_page_share == 0.5
+    assert s.zones.max_cover_pages == 5
+    assert s.zones.code_font_share == 0.5
     assert s.limits.max_file_bytes == 50 * 1024 * 1024
     assert s.limits.max_pages == 400
     # §8 retention, §3.12 webhook

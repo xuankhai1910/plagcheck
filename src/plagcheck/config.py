@@ -118,6 +118,78 @@ class QualitySettings(_Group):
     )
 
 
+class ZoneSettings(_Group):
+    """Line labels of the structure analyzer (ARCHITECTURE.md §3.6). Every value is TẠM."""
+
+    edge_band: Ratio = Field(
+        0.10,
+        gt=0,
+        lt=0.5,
+        description="A header/footer line lies wholly within this share of the page height from "
+        "the top or the bottom edge (page numbers of 4 real samples sit 8-10% from it). TẠM.",
+    )
+    min_repeat_pages: PositiveInt = Field(
+        3,
+        description="A header/footer line (digits ignored) or a URL/e-mail watermark line repeats "
+        "on at least this many pages. TẠM.",
+    )
+    watermark_y_tolerance: Ratio = Field(
+        0.01,
+        ge=0,
+        lt=0.5,
+        description="A URL/e-mail watermark outside the edge bands repeats at the same height: "
+        "tops within this share of the page height (ARCHITECTURE 3.6, same y). TẠM.",
+    )
+    watermark_min_page_share: Ratio = Field(
+        0.5,
+        gt=0,
+        le=1,
+        description="... and on at least this share of the pages (a site watermark is on every "
+        "page; a code listing repeating a link is not). TẠM.",
+    )
+    max_cover_pages: PositiveInt = Field(
+        5, description="The cover ends before the first front-matter heading, at most this. TẠM."
+    )
+    toc_entry_page_share: Ratio = Field(
+        0.5,
+        ge=0,
+        le=1,
+        description="A table of contents goes on to the next page when at least this share of "
+        "that page's lines end with a page number. TẠM.",
+    )
+    appendix_min_page_share: Ratio = Field(
+        0.5,
+        ge=0,
+        le=1,
+        description="Without a references heading before it, an appendix heading counts only "
+        "from this share of the pages on. TẠM.",
+    )
+    code_font_share: Ratio = Field(
+        0.5,
+        gt=0,
+        le=1,
+        description="A line is code when at least this share of its characters are in a "
+        "monospace font (pdfplumber only). TẠM.",
+    )
+    caption_center_tolerance: Ratio = Field(
+        0.05,
+        ge=0,
+        le=1,
+        description="A centred line: its centre is within this share of the page width from the "
+        "page centre. A caption without a separator must be centred. TẠM.",
+    )
+    caption_max_width_share: Ratio = Field(
+        0.85,
+        gt=0,
+        le=1,
+        description="A centred caption line is at most this share of the usual full line width. "
+        "TẠM.",
+    )
+    heading_max_words: PositiveInt = Field(
+        12, description="Longest line read as a section heading. TẠM."
+    )
+
+
 class LimitSettings(_Group):
     """Upload limits (ARCHITECTURE.md §3.1, §5)."""
 
@@ -235,6 +307,7 @@ class Settings(BaseSettings):
     extraction: ExtractionSettings = Field(default_factory=ExtractionSettings)
     quality: QualitySettings = Field(default_factory=QualitySettings)
     limits: LimitSettings = Field(default_factory=LimitSettings)
+    zones: ZoneSettings = Field(default_factory=ZoneSettings)
     fingerprint: FingerprintSettings = Field(default_factory=FingerprintSettings)
     retrieval: RetrievalSettings = Field(default_factory=RetrievalSettings)
     align: AlignSettings = Field(default_factory=AlignSettings)
