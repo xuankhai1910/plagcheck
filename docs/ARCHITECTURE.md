@@ -224,6 +224,7 @@ Chạy theo thứ tự, trước mọi bước so khớp. `CHỐT` = đã duyệ
    - (a) Token ASCII không phải âm tiết (tiếng Anh, code) chỉ được bỏ khỏi mẫu số nếu **trông như chữ**: chỉ gồm chữ cái, có ít nhất 1 nguyên âm, dài ≤ 20. Trong các token ASCII không phải âm tiết, tỷ lệ trông như chữ < 80% → `UNREADABLE_TEXT` (chặn font hỏng sinh rác ASCII).
    - (b) Mẫu số = token có chữ cái − token ASCII trông như chữ. Mẫu số < 30% số token có chữ cái (tài liệu chủ yếu tiếng Anh) → chỉ xét (a).
    - (c) Còn lại: âm tiết hợp lệ / mẫu số < 80% → `UNREADABLE_TEXT` (font mã cũ VNI/TCVN3, chữ vỡ).
+   - **Đang xem lại (a)/(b):** mô phỏng trên 33 mẫu cho thấy (a) loại oan 17 mẫu đọc được, gồm S20, S30, S31, S32 (`docs/findings/extraction.md` mục 9). Chờ chủ dự án quyết (`docs/PLAN.md`, M1, Q1) trước khi code bước này.
    - **Âm tiết hợp lệ** (`CHỐT`): phụ âm đầu + vần đúng chính tả, tối đa 1 dấu thanh, không kiểm luật k/gh/ngh; so sau khi NFC và bỏ dấu câu hai đầu token. Từ tiếng Anh trùng dạng âm tiết ("do", "the") vẫn tính hợp lệ.
 
 Bộ kiểm tra bắt buộc của cổng (fixture tổng hợp + mẫu thật): xem `docs/PLAN.md`, M1.
