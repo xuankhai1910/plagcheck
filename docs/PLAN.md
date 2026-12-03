@@ -50,7 +50,7 @@ Nguyên tắc: engine + eval trước, service sau. Mỗi milestone kết thúc 
     `extractor_switch_min_gain`, nhãn TẠM).
   - Spike `eval/extract_spike.py` gọi lại hàm cổng của engine, không giữ bản cài đặt thứ hai.
 - [x] **6. Fixture mới trong `tests/fixtures/make_pdfs.py`** (xem bảng fixture bên dưới). Số đo: findings mục 9.9.
-- [ ] **7. `normalize.py`.**
+- [x] **7. `normalize.py`.**
   - NFC, thống nhất kiểu bỏ dấu (`hoà` = `hòa`, `thuỷ` = `thủy`), lowercase, bỏ dấu câu, số → `<num>`.
   - Ligature U+FB00–FB06 (pdftotext giữ nguyên `ﬁ`).
   - Bỏ ký tự PUA và token `(cid:N)`, có đếm vào stats.
