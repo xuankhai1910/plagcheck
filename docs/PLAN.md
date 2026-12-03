@@ -34,11 +34,11 @@ Nguyên tắc: engine + eval trước, service sau. Mỗi milestone kết thúc 
   - Đếm trang gần trống và độ phủ ảnh mỗi trang.
   - Phát hiện mật khẩu (`ENCRYPTED_PDF`), quá số trang, quá dung lượng (`TOO_LARGE`).
   - Hạ log `pdfminer` (findings 4.5).
-- [ ] **4. `extract/poppler.py`.**
+- [x] **4. `extract/poppler.py`.**
   - Chạy `pdftotext -bbox-layout -enc UTF-8`, timeout 120 s.
   - Parse XHTML (`page`/`line`/`word`, tọa độ `xMin…yMax`) bằng `xml.etree` của thư viện chuẩn, không thêm dependency.
   - Từ chối pdftotext không phải poppler.
-  - Test trong Docker: tọa độ từ pdftotext khớp pdfplumber trên fixture (sai lệch ≤ 1 pt).
+  - Test trong Docker: tọa độ từ pdftotext khớp pdfplumber trên fixture (sai lệch ≤ 1 pt ở `x0`, `x1`, `bottom`; cạnh trên xem DECISIONS).
 - [ ] **5. `extract/quality.py`: cổng theo ARCHITECTURE 5.2.**
   - Bước 1: giới hạn.
   - Bước 2: SCANNED_PDF, với lý do nội bộ `image_pages` / `no_text_layer` ghi vào stats và log.
