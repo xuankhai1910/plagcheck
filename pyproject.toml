@@ -1,0 +1,59 @@
+[project]
+name = "plagcheck"
+version = "0.1.0"
+description = "Plagiarism check service for Vietnamese PDF documents (fingerprinting + sentence LCS)."
+requires-python = ">=3.12,<3.13"
+dependencies = []
+
+[dependency-groups]
+dev = [
+    "mypy>=1.13",
+    "pytest>=8.3",
+    "pytest-cov>=6.0",
+    "ruff>=0.8",
+]
+
+[build-system]
+requires = ["uv_build>=0.13,<0.14"]
+build-backend = "uv_build"
+
+# ---------------------------------------------------------------- ruff
+[tool.ruff]
+line-length = 100
+target-version = "py312"
+src = ["src", "tests", "eval"]
+extend-exclude = ["docs"]  # design docs hold illustrative pseudo-code, not project code
+
+[tool.ruff.lint]
+select = [
+    "E", "W", "F",   # pycodestyle, pyflakes
+    "I",             # isort
+    "B",             # bugbear
+    "UP",            # pyupgrade
+    "SIM",           # simplify
+    "N",             # naming
+    "RUF",           # ruff-specific
+    "T20",           # no print(): use structlog (AGENTS.md §6)
+    "PTH",           # pathlib
+]
+
+# ---------------------------------------------------------------- mypy
+[tool.mypy]
+python_version = "3.12"
+strict = true
+mypy_path = "src"
+explicit_package_bases = true
+files = ["src", "tests"]
+
+# ---------------------------------------------------------------- pytest
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = ["-ra", "--strict-markers", "--import-mode=importlib"]
+markers = [
+    "integration: needs running Docker services (postgres, redis): make test-int",
+    "docker: needs tools that only exist in the project Docker image (poppler, WeasyPrint): make test-docker",
+]
+
+[tool.coverage.run]
+source = ["plagcheck"]
+branch = true

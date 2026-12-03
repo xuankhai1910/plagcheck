@@ -19,6 +19,8 @@ build/
 data/samples/*
 !data/samples/.gitkeep
 eval/datasets/
+eval/out/
+tests/fixtures/out/
 storage/
 *.pdf
 !tests/fixtures/**/*.pdf

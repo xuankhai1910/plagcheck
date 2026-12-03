@@ -3,7 +3,7 @@
 Nguyên tắc: engine + eval trước, service sau. Mỗi milestone kết thúc bằng báo cáo theo mẫu ở `AGENTS.md` mục 7.
 
 ## M0 — Khung dự án + thử trích xuất (tuần 1)
-- [ ] `pyproject.toml` (uv), ruff, mypy, pytest, `Makefile`, `.env.example`
+- [x] `pyproject.toml` (uv), ruff, mypy, pytest, `Makefile`, `.env.example`
 - [ ] Cây thư mục `src/plagcheck/...` đúng `AGENTS.md` mục 3 (file rỗng + docstring)
 - [ ] `config.py` với toàn bộ tham số trong `ARCHITECTURE.md` (k, w, top_k, ngưỡng sim, DF, giới hạn file, RESULT_TTL…)
 - [ ] `docker-compose.yml` + `Dockerfile` (poppler-utils, font Noto); `make up` chạy được postgres + redis
