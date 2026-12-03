@@ -396,3 +396,24 @@ def test_legacy_font_fixture_is_judged_on_both_extractions(
     assert report is not None and report.kept is not None and report.other is not None
     assert {report.kept.extractor, report.other.extractor} == {PLUMBER, PDFTOTEXT}
     assert not report.kept.passed and not report.other.passed
+
+
+@pytest.mark.docker
+def test_every_text_fixture_gets_its_verdict_from_either_extractor(
+    synthetic_pdfs: dict[str, Path],
+) -> None:
+    """PLAN M1 criterion 2: step 5 gives the truth's verdict on pdfplumber and on pdftotext."""
+    checked = []
+    for name, pdf in synthetic_pdfs.items():
+        truth = _truth(pdf)
+        if truth["expected_error"] == ErrorCode.SCANNED_PDF.value:
+            continue  # no text layer: decided at step 2, before any extractor is chosen
+        password = truth.get("password")  # the encrypted fixture, opened with it, passes
+        failure = truth["expected_reason"] if truth["expected_error"] == "UNREADABLE_TEXT" else None
+        plumber_pages = plumber.extract(pdf, SETTINGS, password=password)
+        poppler_pages = poppler.extract(pdf, SETTINGS, password=password)
+        assert poppler_pages is not None, name
+        for pages, extractor in ((plumber_pages, PLUMBER), (poppler_pages, PDFTOTEXT)):
+            assert measure(pages, extractor, QUALITY).failure == failure, (name, extractor)
+        checked.append(name)
+    assert len(checked) == 11  # 14 fixtures minus 3 without a text layer
