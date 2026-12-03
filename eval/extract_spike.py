@@ -31,21 +31,36 @@ import structlog
 from pdfplumber.page import Page
 from pdfplumber.utils.exceptions import PdfminerException
 
-from eval.vn_syllable import TokenKind, classify, clean
-from plagcheck.config import Settings
+from eval.vn_syllable import (
+    TokenKind,
+    ascii_nonword_kind,
+    classify,
+    clean,
+    is_ascii_wordlike,
+)
+from plagcheck.config import QualitySettings, Settings
 
 log = structlog.get_logger()
 
 REPEATED_LINE_MIN_PAGE_SHARE = 0.5  # spike-only heuristic: a line on >= half the pages
 REPEATED_LINE_MIN_PAGES = 3
 SHORT_TOKEN_MAX_LEN = 2  # over-split words show up as a surplus of 1-2 letter fragments
-SCAN_LIKE_IMAGE_COVERAGE = 0.8  # a near-empty page this covered by images looks scanned
 # Spike-only exploration of pdfplumber word grouping (x_tolerance always from Settings).
 PLUMBER_VARIANTS: dict[str, dict[str, Any]] = {
     "text_flow": {"use_text_flow": True},
     "y_tol_6": {"y_tolerance": 6},
     "text_flow+y_tol_6": {"use_text_flow": True, "y_tolerance": 6},
 }
+BASELINE_OPTIONS: dict[str, Any] = {"use_text_flow": False}  # what M0 measured first
+# Alternative gate proposed after the simulation (not approved; spike-only values).
+_ENGLISH_FUNCTION_WORDS_TEXT = (
+    "the of and to a in is it that for on with as are was be by this an at from or not have has "
+    "which can we you they their its these will but all if more also used use when there been "
+    "other one each such than into"
+)
+ENGLISH_FUNCTION_WORDS = frozenset(_ENGLISH_FUNCTION_WORDS_TEXT.split())
+ENGLISH_MIN_FUNCTION_WORD_SHARE = 0.10
+MIN_ACCENTED_SYLLABLE_SHARE = 0.10  # below: not Vietnamese in a working font
 _DIGITS = re.compile(r"\d+")
 _SPACES = re.compile(r"\s+")
 _URL_OR_EMAIL = re.compile(r"(https?://|www\.|\.com\b|\.vn\b|@[\w-]+\.|download)", re.IGNORECASE)
@@ -65,6 +80,12 @@ class TextStats:
     tokens: int = 0
     letter_tokens: int = 0
     short_letter_tokens: int = 0
+    ascii_wordlike: int = 0  # ASCII_OTHER tokens that look like words (ARCHITECTURE 5.2(a))
+    ascii_nonword: dict[str, int] = field(default_factory=dict)  # the others, by reason
+    ascii_letter_tokens: int = 0  # VALID or ASCII_OTHER tokens written in ASCII only
+    english_words: int = 0  # ASCII letter tokens in ENGLISH_FUNCTION_WORDS
+    accented_valid: int = 0  # VALID tokens with a non-ASCII letter (diacritic, đ)
+    cid_tokens: int = 0  # "(cid:N)": glyphs pdfminer could not map to Unicode
     kinds: dict[str, int] = field(default_factory=dict)
     non_nfc_tokens: int = 0
     ligature_chars: int = 0
@@ -72,19 +93,37 @@ class TextStats:
     replacement_chars: int = 0
 
     @classmethod
-    def of(cls, tokens: Sequence[str]) -> TextStats:
+    def of(cls, tokens: Sequence[str], *, ascii_word_max_len: int) -> TextStats:
         kinds: Counter[TokenKind] = Counter()
-        short = 0
+        short = wordlike = ascii_letters = english = accented = 0
+        nonword: Counter[str] = Counter()
         for token in tokens:
             kind = classify(token)
             kinds[kind] += 1
-            if kind != TokenKind.SKIP and len(clean(token)) <= SHORT_TOKEN_MAX_LEN:
+            word = clean(token)
+            if kind != TokenKind.SKIP and len(word) <= SHORT_TOKEN_MAX_LEN:
                 short += 1
+            if kind == TokenKind.ASCII_OTHER:
+                if is_ascii_wordlike(token, ascii_word_max_len):
+                    wordlike += 1
+                else:
+                    nonword[ascii_nonword_kind(token, ascii_word_max_len)] += 1
+            if kind == TokenKind.VALID and not word.isascii():
+                accented += 1
+            if kind in (TokenKind.VALID, TokenKind.ASCII_OTHER) and word.isascii():
+                ascii_letters += 1
+                english += word.lower() in ENGLISH_FUNCTION_WORDS
         text = "".join(tokens)
         return cls(
             tokens=len(tokens),
             letter_tokens=sum(n for k, n in kinds.items() if k != TokenKind.SKIP),
             short_letter_tokens=short,
+            ascii_wordlike=wordlike,
+            ascii_nonword=dict(nonword),
+            ascii_letter_tokens=ascii_letters,
+            english_words=english,
+            accented_valid=accented,
+            cid_tokens=sum(1 for t in tokens if "(cid:" in t),
             kinds={k.value: kinds.get(k, 0) for k in TokenKind},
             non_nfc_tokens=sum(1 for t in tokens if unicodedata.normalize("NFC", t) != t),
             ligature_chars=sum(1 for ch in text if "\ufb00" <= ch <= "\ufb06"),
@@ -111,6 +150,7 @@ class VariantResult:
     valid: float | None
     short: float | None
     agreement: float | None
+    stats: TextStats = field(default_factory=TextStats)
 
 
 @dataclass(slots=True)
@@ -138,6 +178,19 @@ class ExtractorResult:
 
 
 @dataclass(slots=True)
+class GateResult:
+    """Outcome of the quality gates of ARCHITECTURE 5.2 (simulated on spike measurements)."""
+
+    verdict: str
+    reason: str | None = None
+    extractor: str | None = None  # the extraction kept: pdfplumber | pdftotext
+    raw_valid: float | None = None  # valid syllables / letter tokens
+    ascii_wordlike_share: float | None = None  # word-like / ASCII non-syllable tokens
+    denominator_share: float | None = None  # (letter - word-like ASCII) / letter tokens
+    valid_share: float | None = None  # valid syllables / that denominator
+
+
+@dataclass(slots=True)
 class DocResult:
     doc_id: str
     kind: str  # "sample" | "synthetic"
@@ -151,6 +204,8 @@ class DocResult:
     verdict_lenient: str = ""  # pdfplumber, valid ratio with ASCII non-syllables left out
     verdict_poppler: str = ""  # pdftotext, strict
     variants: dict[str, VariantResult] = field(default_factory=dict)
+    gates: GateResult | None = None  # ARCHITECTURE 5.2 as approved after M0
+    gates_alt: GateResult | None = None  # the alternative in readable_alt()
 
 
 def _non_space_chars(text: str) -> int:
@@ -221,7 +276,7 @@ def run_pdfplumber(
                     result.near_empty_pages += 1
                     if page.images:
                         result.image_only_pages += 1
-                    if image_coverage(page) >= SCAN_LIKE_IMAGE_COVERAGE:
+                    if image_coverage(page) >= settings.quality.scan_like_image_coverage:
                         result.scan_like_pages += 1
                 result.pages += 1
                 page.close()
@@ -230,7 +285,7 @@ def run_pdfplumber(
     except Exception as exc:  # a broken sample must not stop the whole spike
         result.error = type(exc).__name__
     result.seconds = time.perf_counter() - start
-    result.stats = TextStats.of(tokens)
+    result.stats = TextStats.of(tokens, ascii_word_max_len=settings.quality.ascii_word_max_len)
     return result, tokens
 
 
@@ -275,7 +330,7 @@ def run_poppler(
         1 for p in pages if _non_space_chars(p) < settings.quality.near_empty_page_chars
     )
     tokens = [t for p in pages for t in p.split()]
-    result.stats = TextStats.of(tokens)
+    result.stats = TextStats.of(tokens, ascii_word_max_len=settings.quality.ascii_word_max_len)
     result.repeated_lines, result.repeated_line_max_share, result.repeated_line_has_url_or_email = (
         _repeated_lines(pages)
     )
@@ -286,7 +341,7 @@ def run_poppler(
 
 
 def verdict(doc: DocResult, r: ExtractorResult, settings: Settings, *, lenient: bool) -> str:
-    """What the M1 quality gates (current thresholds) would decide for this extraction."""
+    """The gates as first written (ARCHITECTURE 5 before M0): > 30% near-empty pages, 80%."""
     if doc.size_bytes > settings.limits.max_file_bytes or r.pages > settings.limits.max_pages:
         return "TOO_LARGE"
     if r.error:
@@ -300,6 +355,111 @@ def verdict(doc: DocResult, r: ExtractorResult, settings: Settings, *, lenient: 
     if glued > settings.quality.max_glued_token_ratio:
         return "GLUED"
     return "OK"
+
+
+def _raw_valid(stats: TextStats) -> float:
+    return stats.ratio(TokenKind.VALID) or 0.0
+
+
+def _glued(stats: TextStats) -> float:
+    return stats.ratio(TokenKind.GLUED) or 0.0
+
+
+def choose_extraction(
+    plumber: TextStats, poppler: TextStats | None, quality: QualitySettings
+) -> tuple[str, TextStats]:
+    """ARCHITECTURE 5.2 step 4: re-extract when the raw ratio is low or words are glued."""
+    weak = (
+        _raw_valid(plumber) < quality.min_valid_syllable_ratio
+        or _glued(plumber) > quality.max_glued_token_ratio
+    )
+    if not weak or poppler is None:
+        return "pdfplumber", plumber
+    if (_raw_valid(poppler), -_glued(poppler)) > (_raw_valid(plumber), -_glued(plumber)):
+        return "pdftotext", poppler
+    return "pdfplumber", plumber  # ties keep pdfplumber (fonts for the code zone)
+
+
+def readable(stats: TextStats, quality: QualitySettings, extractor: str) -> GateResult:
+    """ARCHITECTURE 5.2 step 5 on the extraction that was kept."""
+    ascii_other = stats.kinds.get(TokenKind.ASCII_OTHER.value, 0)
+    valid = stats.kinds.get(TokenKind.VALID.value, 0)
+    denominator = stats.letter_tokens - stats.ascii_wordlike
+    result = GateResult(
+        verdict="OK",
+        extractor=extractor,
+        raw_valid=stats.ratio(TokenKind.VALID),
+        ascii_wordlike_share=stats.ascii_wordlike / ascii_other if ascii_other else None,
+        denominator_share=denominator / stats.letter_tokens if stats.letter_tokens else None,
+        valid_share=valid / denominator if denominator else None,
+    )
+    if not stats.letter_tokens:  # e.g. only "(cid:N)" tokens: not covered by (a)-(c)
+        result.verdict, result.reason = "UNREADABLE_TEXT", "no_letters"
+    elif (
+        result.ascii_wordlike_share is not None
+        and result.ascii_wordlike_share < quality.ascii_word_min_ratio
+    ):
+        result.verdict, result.reason = "UNREADABLE_TEXT", "ascii_garbage"
+    elif (result.denominator_share or 0.0) < quality.min_syllable_denominator_ratio:
+        result.reason = "mostly_ascii_words"  # (b): the syllable ratio is not used
+    elif (result.valid_share or 0.0) < quality.min_valid_syllable_ratio:
+        result.verdict, result.reason = "UNREADABLE_TEXT", "low_syllable_ratio"
+    return result
+
+
+def readable_alt(stats: TextStats, quality: QualitySettings, extractor: str) -> GateResult:
+    """Alternative step 5: every ASCII non-syllable leaves the denominator. A document with
+    a small denominator or few accented syllables is not Vietnamese in a working font: it must
+    read like English (function words), which catches ASCII garbage."""
+    ascii_other = stats.kinds.get(TokenKind.ASCII_OTHER.value, 0)
+    valid = stats.kinds.get(TokenKind.VALID.value, 0)
+    denominator = stats.letter_tokens - ascii_other
+    english = stats.english_words / stats.ascii_letter_tokens if stats.ascii_letter_tokens else 0.0
+    result = GateResult(
+        verdict="OK",
+        extractor=extractor,
+        raw_valid=stats.ratio(TokenKind.VALID),
+        ascii_wordlike_share=english,  # here: English function-word share
+        denominator_share=denominator / stats.letter_tokens if stats.letter_tokens else None,
+        valid_share=valid / denominator if denominator else None,
+    )
+    small_denominator = (result.denominator_share or 0.0) < quality.min_syllable_denominator_ratio
+    if not stats.letter_tokens:
+        result.verdict, result.reason = "UNREADABLE_TEXT", "no_letters"
+    elif not small_denominator and (result.valid_share or 0.0) < quality.min_valid_syllable_ratio:
+        result.verdict, result.reason = "UNREADABLE_TEXT", "low_syllable_ratio"
+    elif (
+        small_denominator
+        or stats.accented_valid / stats.letter_tokens < MIN_ACCENTED_SYLLABLE_SHARE
+    ):
+        if english < ENGLISH_MIN_FUNCTION_WORD_SHARE:
+            result.verdict, result.reason = "UNREADABLE_TEXT", "ascii_garbage"
+        else:
+            result.reason = "mostly_english"
+    return result
+
+
+def gate(
+    doc: DocResult,
+    settings: Settings,
+    step5: Callable[[TextStats, QualitySettings, str], GateResult] = readable,
+) -> GateResult:
+    """ARCHITECTURE 5.2 as approved after M0, from the spike's measurements of ``doc``."""
+    q, r = settings.quality, doc.plumber
+    if doc.size_bytes > settings.limits.max_file_bytes or r.pages > settings.limits.max_pages:
+        return GateResult("TOO_LARGE")
+    if r.error:
+        return GateResult("ENCRYPTED_PDF" if "Password" in r.error else f"ERROR({r.error})")
+    if r.pages and (r.scan_like_pages or 0) / r.pages > q.scanned_page_ratio:
+        return GateResult("SCANNED_PDF", "image_pages")
+    if r.near_empty_share > q.no_text_page_ratio:
+        return GateResult("SCANNED_PDF", "no_text_layer")
+    primary = r.stats
+    if settings.extraction.use_text_flow and "text_flow" in doc.variants:
+        primary = doc.variants["text_flow"].stats
+    poppler = doc.poppler.stats if doc.poppler.error is None else None
+    extractor, stats = choose_extraction(primary, poppler, q)
+    return step5(stats, q, extractor)
 
 
 def _producer(pdf: Path, password: str) -> str:
@@ -319,7 +479,7 @@ def analyse(
     password: str = "",
     truth: dict[str, Any] | None = None,
 ) -> DocResult:
-    plumber, plumber_tokens = run_pdfplumber(pdf, settings, password)
+    plumber, plumber_tokens = run_pdfplumber(pdf, settings, password, **BASELINE_OPTIONS)
     poppler, poppler_tokens = run_poppler(pdf, settings, password)
     if truth is not None:
         expected = [t for line in truth["lines"] for t in line["text"].split()]
@@ -346,7 +506,10 @@ def analyse(
                 valid=alt.stats.ratio(TokenKind.VALID),
                 short=alt.stats.short_ratio,
                 agreement=dice(alt_tokens, poppler_tokens),
+                stats=alt.stats,
             )
+    doc.gates = gate(doc, settings)
+    doc.gates_alt = gate(doc, settings, readable_alt)
     log.info(
         "spike_document",
         doc_id=doc_id,
@@ -354,6 +517,7 @@ def analyse(
         plumber_s=round(plumber.seconds, 2),
         poppler_s=round(poppler.seconds, 2),
         verdict=doc.verdict_strict,
+        verdict_gates=doc.gates.verdict,
     )
     return doc
 
@@ -440,6 +604,8 @@ def _verdict_counts(samples: Sequence[DocResult]) -> list[str]:
         "pdfplumber strict": lambda d: d.verdict_strict,
         "pdfplumber lenient": lambda d: d.verdict_lenient,
         "pdftotext strict": lambda d: d.verdict_poppler,
+        "ARCHITECTURE 5.2": lambda d: d.gates.verdict if d.gates else "-",
+        "alternative": lambda d: d.gates_alt.verdict if d.gates_alt else "-",
     }
     counts = {name: Counter(fn(d) for d in samples) for name, fn in columns.items()}
     verdicts = sorted({v for c in counts.values() for v in c})
@@ -508,6 +674,88 @@ def _word_grouping(text_docs: Sequence[DocResult]) -> list[str]:
     return _table(header, rows)
 
 
+def _gate_rows(docs: Sequence[DocResult]) -> list[str]:
+    header = [
+        "ID",
+        "expected",
+        "scan-like / near-empty pages",
+        "verdict, first rules",
+        "verdict, ARCHITECTURE 5.2",
+        "extractor kept",
+        "raw valid",
+        "ASCII word-like",
+        "denominator",
+        "valid / denominator",
+        "(cid:) tokens",
+    ]
+    rows = []
+    for d in docs:
+        g, p = d.gates, d.plumber
+        if g is None:
+            continue
+        reason = f" ({g.reason})" if g.reason else ""
+        pages = p.pages or 1
+        rows.append(
+            [
+                d.doc_id,
+                (d.expected_error or "OK") if d.kind == "synthetic" else "",
+                f"{_pct((p.scan_like_pages or 0) / pages)} / {_pct(p.near_empty_pages / pages)}",
+                d.verdict_strict,
+                f"{g.verdict}{reason}",
+                g.extractor or "-",
+                _pct(g.raw_valid),
+                _pct(g.ascii_wordlike_share),
+                _pct(g.denominator_share),
+                _pct(g.valid_share),
+                (p.stats.cid_tokens if g.extractor != "pdftotext" else d.poppler.stats.cid_tokens),
+            ]
+        )
+    return _table(header, rows)
+
+
+def _ascii_rows(docs: Sequence[DocResult]) -> list[str]:
+    kinds = ["no_vowel", "inner_punct", "symbol", "too_long"]
+    header = [
+        "ID",
+        "ASCII other / letter tokens",
+        "word-like",
+        *(f"not word-like: {k}" for k in kinds),
+        "English function words / ASCII letter tokens",
+        "accented syllables / letter tokens",
+        "verdict, ARCHITECTURE 5.2",
+        "verdict, alternative",
+    ]
+    rows = []
+    for d in docs:
+        if d.gates is None or d.gates_alt is None or d.gates.extractor is None:
+            continue
+        s = d.poppler.stats if d.gates.extractor == "pdftotext" else _kept_plumber(d)
+        other = s.kinds.get(TokenKind.ASCII_OTHER.value, 0)
+
+        def share(n: int, total: int) -> str:
+            return _pct(n / total if total else None)
+
+        alt = d.gates_alt
+        rows.append(
+            [
+                d.doc_id,
+                share(other, s.letter_tokens),
+                share(s.ascii_wordlike, other),
+                *(share(s.ascii_nonword.get(k, 0), other) for k in kinds),
+                share(s.english_words, s.ascii_letter_tokens),
+                share(s.accented_valid, s.letter_tokens),
+                f"{d.gates.verdict}" + (f" ({d.gates.reason})" if d.gates.reason else ""),
+                f"{alt.verdict}" + (f" ({alt.reason})" if alt.reason else ""),
+            ]
+        )
+    return _table(header, rows)
+
+
+def _kept_plumber(d: DocResult) -> TextStats:
+    variant = d.variants.get("text_flow")
+    return variant.stats if variant else d.plumber.stats
+
+
 def _synthetic_rows(synthetic: Sequence[DocResult]) -> list[str]:
     return _table(
         [
@@ -544,21 +792,46 @@ def render_tables(docs: Sequence[DocResult], settings: Settings, poppler_version
     synthetic = [d for d in docs if d.kind == "synthetic"]
     text_docs = [d for d in samples if d.plumber.has_text_layer]
     producers = Counter(d.producer for d in samples)
+    q = settings.quality
     out: list[str] = [
-        f"Thresholds: near-empty page < {settings.quality.near_empty_page_chars} chars; "
-        f"SCANNED_PDF > {settings.quality.scanned_page_ratio:.0%} near-empty pages; "
-        f"UNREADABLE_TEXT < {settings.quality.min_valid_syllable_ratio:.0%} valid; "
-        f"GLUED > {settings.quality.max_glued_token_ratio:.0%}; "
-        f"pdfplumber x_tolerance={settings.extraction.x_tolerance}; {poppler_version}.",
+        f"First rules: near-empty page < {q.near_empty_page_chars} chars; "
+        f"SCANNED_PDF > {q.scanned_page_ratio:.0%} near-empty pages; "
+        f"UNREADABLE_TEXT < {q.min_valid_syllable_ratio:.0%} valid; "
+        f"GLUED > {q.max_glued_token_ratio:.0%}; "
+        f"pdfplumber x_tolerance={settings.extraction.x_tolerance} without text flow; "
+        f"{poppler_version}.",
+        f"ARCHITECTURE 5.2: scan-like page = near-empty with images >= "
+        f"{q.scan_like_image_coverage:.0%}; SCANNED_PDF if scan-like > {q.scanned_page_ratio:.0%} "
+        f"or near-empty > {q.no_text_page_ratio:.0%}; pdfplumber "
+        f"use_text_flow={settings.extraction.use_text_flow}; pdftotext kept when raw valid < "
+        f"{q.min_valid_syllable_ratio:.0%} or glued > {q.max_glued_token_ratio:.0%} and it is "
+        f"better; UNREADABLE_TEXT if ASCII word-like < {q.ascii_word_min_ratio:.0%} "
+        f"or (denominator >= {q.min_syllable_denominator_ratio:.0%} and valid / denominator < "
+        f"{q.min_valid_syllable_ratio:.0%}).",
         f"Producers of the real samples: {', '.join(f'{k} x{n}' for k, n in producers.items())}",
         "",
         "### Real samples: one row per document",
         "",
         *_sample_rows(samples),
         "",
-        "### Real samples: verdicts under the current thresholds",
+        "### Real samples: verdict counts",
         "",
         *_verdict_counts(samples),
+        "",
+        "### Quality gates of ARCHITECTURE 5.2 (approved after M0), simulated",
+        "",
+        *_gate_rows([*samples, *synthetic]),
+        "",
+        "### ASCII non-syllable tokens on the kept extraction, and the alternative gate",
+        "",
+        "Alternative (not approved): every ASCII non-syllable token leaves the denominator; "
+        "if the denominator is below "
+        f"{q.min_syllable_denominator_ratio:.0%} of letter tokens, or accented syllables "
+        f"are below {MIN_ACCENTED_SYLLABLE_SHARE:.0%} of letter tokens, UNREADABLE_TEXT unless "
+        f">= {ENGLISH_MIN_FUNCTION_WORD_SHARE:.0%} of ASCII letter tokens are English function "
+        "words; otherwise valid / denominator as in 5.2(c).",
+        "",
+        *_ascii_rows([*samples, *synthetic]),
         "",
         f"### Real samples with a text layer ({len(text_docs)}/{len(samples)}): aggregates",
         "",
@@ -583,12 +856,43 @@ def sample_pdfs(folder: Path) -> list[Path]:
     return sorted(p for p in folder.iterdir() if p.is_file() and p.suffix.lower() == ".pdf")
 
 
+def load_sample_ids(path: Path) -> dict[str, str]:
+    """File name -> anonymous id, from a previous run (ids never change once given)."""
+    if not path.exists():
+        return {}
+    ids: dict[str, str] = {}
+    for line in path.read_text(encoding="utf-8").splitlines():
+        if line.strip():
+            doc_id, name = line.split("\t", 1)
+            ids[name] = doc_id
+    return ids
+
+
+def _id_number(doc_id: str) -> int:
+    return int(doc_id[1:])
+
+
+def assign_sample_ids(files: Sequence[Path], known: dict[str, str]) -> dict[str, str]:
+    """Keep known ids; new files get the next numbers in name order."""
+    ids = dict(known)
+    next_no = max((_id_number(v) for v in ids.values()), default=0) + 1
+    for pdf in sorted(files):
+        if pdf.name not in ids:
+            ids[pdf.name] = f"S{next_no:02d}"
+            next_no += 1
+    return ids
+
+
 def fixture_runs(pdf: Path, truth: dict[str, Any]) -> list[tuple[str, str, dict[str, Any]]]:
     """(doc id, password, truth) per run: a protected fixture is also opened with its password."""
     runs = [(pdf.stem, "", truth)]
     if password := truth.get("password"):
         runs.append((f"{pdf.stem}+pw", password, {**truth, "expected_error": None}))
     return runs
+
+
+def _by_id(item: tuple[str, str]) -> int:
+    return _id_number(item[1])
 
 
 def main(argv: Sequence[str] | None = None) -> None:
@@ -603,13 +907,14 @@ def main(argv: Sequence[str] | None = None) -> None:
     args.out.mkdir(parents=True, exist_ok=True)
 
     docs: list[DocResult] = []
-    samples = sample_pdfs(args.samples)
-    ids = {pdf: f"S{i:02d}" for i, pdf in enumerate(samples, start=1)}
-    (args.out / "sample_ids.tsv").write_text(
-        "".join(f"{ids[p]}\t{p.name}\n" for p in samples), encoding="utf-8"
+    id_file = args.out / "sample_ids.tsv"
+    ids = assign_sample_ids(sample_pdfs(args.samples), load_sample_ids(id_file))
+    id_file.write_text(
+        "".join(f"{doc_id}\t{name}\n" for name, doc_id in sorted(ids.items(), key=_by_id)),
+        encoding="utf-8",
     )
-    for pdf in samples:
-        docs.append(analyse(pdf, ids[pdf], "sample", settings))
+    for pdf in sorted(sample_pdfs(args.samples), key=lambda p: _id_number(ids[p.name])):
+        docs.append(analyse(pdf, ids[pdf.name], "sample", settings))
 
     for pdf in sample_pdfs(args.fixtures):
         truth = json.loads(pdf.with_suffix(".truth.json").read_text(encoding="utf-8"))

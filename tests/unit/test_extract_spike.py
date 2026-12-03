@@ -13,13 +13,21 @@ import pytest
 from eval import extract_spike
 from eval.extract_spike import (
     PLUMBER_VARIANTS,
+    DocResult,
     ExtractorResult,
     PopplerMissingError,
     TextStats,
+    VariantResult,
     _repeated_lines,
     analyse,
+    assign_sample_ids,
+    choose_extraction,
     dice,
     fixture_runs,
+    gate,
+    load_sample_ids,
+    readable,
+    readable_alt,
     recall,
     render_tables,
     require_poppler,
@@ -27,8 +35,23 @@ from eval.extract_spike import (
     run_poppler,
     sample_pdfs,
 )
-from eval.vn_syllable import TokenKind, classify, is_syllable, split_glued
+from eval.vn_syllable import (
+    TokenKind,
+    ascii_nonword_kind,
+    classify,
+    is_ascii_wordlike,
+    is_syllable,
+    split_glued,
+)
 from plagcheck.config import Settings
+
+SETTINGS = Settings(_env_file=None)
+QUALITY = SETTINGS.quality
+MAX_LEN = QUALITY.ascii_word_max_len
+
+
+def stats_of(tokens: list[str]) -> TextStats:
+    return TextStats.of(tokens, ascii_word_max_len=MAX_LEN)
 
 
 @pytest.mark.parametrize(
@@ -88,19 +111,58 @@ def test_classify(token: str, kind: TokenKind) -> None:
 
 
 def test_text_stats_ratios() -> None:
-    stats = TextStats.of(["hệ", "thống", "database", "thểnhầm", "2026", "\ufb01le"])
-    assert stats.tokens == 6
+    stats = stats_of(["hệ", "thống", "database", "thểnhầm", "2026", "\ufb01le", "(cid:12)"])
+    assert stats.tokens == 7
     assert stats.letter_tokens == 5
     assert stats.ratio(TokenKind.VALID) == pytest.approx(2 / 5)
     assert stats.ratio(TokenKind.VALID, exclude_ascii=True) == pytest.approx(2 / 4)
     assert stats.ratio(TokenKind.GLUED) == pytest.approx(1 / 5)
     assert stats.ligature_chars == 1
     assert stats.short_ratio == pytest.approx(1 / 5)  # "hệ"; "2026" is not a letter token
+    assert stats.ascii_wordlike == 1  # "database"
+    assert stats.cid_tokens == 1
 
 
 def test_text_stats_of_nothing() -> None:
-    assert TextStats.of([]).ratio(TokenKind.VALID) is None
-    assert TextStats.of([]).short_ratio is None
+    assert stats_of([]).ratio(TokenKind.VALID) is None
+    assert stats_of([]).short_ratio is None
+
+
+@pytest.mark.parametrize(
+    ("token", "wordlike"),
+    [
+        ("database", True),
+        ("Hello,", True),  # edge punctuation is stripped
+        ("(printf)", True),
+        ("rhythm", True),  # "y" counts as a vowel
+        ("bcd", False),  # no vowel
+        ("a[i", False),  # inner punctuation
+        ("x2", False),  # digit
+        ("std::cout", False),
+        ("a" * 20, True),
+        ("a" * 21, False),  # longer than ascii_word_max_len
+        ("thống", False),  # not ASCII
+    ],
+)
+def test_is_ascii_wordlike(token: str, wordlike: bool) -> None:
+    assert is_ascii_wordlike(token, MAX_LEN) is wordlike
+
+
+@pytest.mark.parametrize(
+    ("token", "kind"),
+    [
+        ("CSDL", "no_vowel"),  # Vietnamese acronyms have no vowel
+        ("b)", "no_vowel"),  # list marker after edge stripping
+        ("a" * 21, "too_long"),
+        ("ASP.NET", "inner_punct"),
+        ("user_id", "inner_punct"),
+        ("a[i]", "symbol"),
+        ("x=y+1", "symbol"),
+    ],
+)
+def test_ascii_nonword_kind(token: str, kind: str) -> None:
+    assert not is_ascii_wordlike(token, MAX_LEN)
+    assert ascii_nonword_kind(token, MAX_LEN) == kind
 
 
 def test_dice_and_recall_ignore_case_and_normalisation() -> None:
@@ -245,8 +307,137 @@ def test_analyse_and_render_without_poppler(
     assert (locked.expected_error, locked.verdict_strict) == ("ENCRYPTED_PDF", "ENCRYPTED_PDF")
     assert (unlocked.expected_error, unlocked.verdict_strict) == (None, "OK")
     assert not locked.variants  # no text layer to compare
+    assert sample.gates is not None and locked.gates is not None
+    assert (sample.gates.verdict, sample.gates.extractor) == ("OK", "pdfplumber")
+    assert locked.gates.verdict == "ENCRYPTED_PDF"
 
     tables = render_tables(docs, settings, "pdftotext version test")
     assert "| S01 | 9 |" in tables
     assert "Real samples with a text layer (1/1)" in tables
     assert "| encrypted+pw | OK | OK / OK |" in tables
+    assert "### Quality gates of ARCHITECTURE 5.2" in tables
+
+
+# ----------------------------------------------------------------- stable sample ids
+
+
+def test_sample_ids_are_stable_and_new_files_get_next_numbers(tmp_path: Path) -> None:
+    id_file = tmp_path / "ids.tsv"
+    id_file.write_text("S01\tb.pdf\nS02\ta.pdf\n", encoding="utf-8")
+    known = load_sample_ids(id_file)
+    files = [tmp_path / n for n in ["c.pdf", "a.pdf", "0.pdf", "b.pdf"]]
+    assert assign_sample_ids(files, known) == {
+        "b.pdf": "S01",
+        "a.pdf": "S02",
+        "0.pdf": "S03",
+        "c.pdf": "S04",
+    }
+    assert load_sample_ids(tmp_path / "missing.tsv") == {}
+
+
+# ----------------------------------------------------------------- ARCHITECTURE 5.2 gates
+
+VIETNAMESE = ["hệ", "thống", "quản", "lý", "thư", "viện", "cho", "trường"] * 50
+
+
+def test_readable_vietnamese_with_english_words_is_ok() -> None:
+    result = readable(stats_of(VIETNAMESE + ["database", "server"] * 100), QUALITY, "pdfplumber")
+    assert (result.verdict, result.reason) == ("OK", None)
+    assert result.raw_valid == pytest.approx(400 / 600)  # the first rule would reject it
+    assert result.valid_share == pytest.approx(1.0)
+
+
+def test_mostly_english_document_is_judged_by_the_ascii_check_only() -> None:
+    english = ["the", "system", "stores", "documents", "and", "fingerprints"] * 100
+    result = readable(stats_of(english + VIETNAMESE[:40]), QUALITY, "pdfplumber")
+    assert (result.verdict, result.reason) == ("OK", "mostly_ascii_words")
+
+
+def test_ascii_garbage_is_unreadable() -> None:
+    garbage = ["#$%&", "Wk3!", "q[pz", "zx&c", "lmn"] * 100  # what a broken font may emit
+    result = readable(stats_of(VIETNAMESE[:40] + garbage), QUALITY, "pdfplumber")
+    assert (result.verdict, result.reason) == ("UNREADABLE_TEXT", "ascii_garbage")
+
+
+def test_legacy_font_text_is_unreadable() -> None:
+    tcvn3 = ["qu\xb6n", "H\xb5", "Néi", "th\xf8", "vi\xd6n"] * 100
+    result = readable(stats_of(tcvn3 + VIETNAMESE[:40]), QUALITY, "pdfplumber")
+    assert (result.verdict, result.reason) == ("UNREADABLE_TEXT", "low_syllable_ratio")
+
+
+def test_only_cid_tokens_is_unreadable() -> None:
+    result = readable(stats_of(["(cid:12)", "(cid:7)"] * 100), QUALITY, "pdfplumber")
+    assert (result.verdict, result.reason) == ("UNREADABLE_TEXT", "no_letters")
+
+
+def test_choose_extraction_falls_back_only_when_weak_and_better() -> None:
+    good, fragmented = stats_of(VIETNAMESE), stats_of(["hệ", "th", "ống", "qu", "ản"] * 80)
+    assert choose_extraction(good, fragmented, QUALITY)[0] == "pdfplumber"  # not weak
+    assert choose_extraction(fragmented, good, QUALITY)[0] == "pdftotext"  # weak, poppler better
+    assert choose_extraction(fragmented, fragmented, QUALITY)[0] == "pdfplumber"  # tie
+    assert choose_extraction(fragmented, None, QUALITY)[0] == "pdfplumber"  # poppler failed
+
+
+def _doc(pages: int, near_empty: int, scan_like: int, tokens: list[str]) -> DocResult:
+    stats = stats_of(tokens)
+    plumber = ExtractorResult(
+        "pdfplumber", pages=pages, near_empty_pages=near_empty, scan_like_pages=scan_like,
+        stats=stats,
+    )  # fmt: skip
+    poppler = ExtractorResult("pdftotext", pages=pages, stats=stats)
+    doc = DocResult("S99", "sample", 1000, "test", None, plumber, poppler)
+    doc.variants["text_flow"] = VariantResult(stats.tokens, None, None, None, stats)
+    return doc
+
+
+@pytest.mark.parametrize(
+    ("pages", "near_empty", "scan_like", "verdict"),
+    [
+        (100, 40, 0, "OK"),  # many figure or blank pages: still checked
+        (100, 69, 30, "OK"),  # exactly at both limits
+        (100, 40, 31, "SCANNED_PDF (image_pages)"),
+        (100, 71, 0, "SCANNED_PDF (no_text_layer)"),  # e.g. text drawn as vector paths
+    ],
+)
+def test_scanned_rule(pages: int, near_empty: int, scan_like: int, verdict: str) -> None:
+    result = gate(_doc(pages, near_empty, scan_like, VIETNAMESE), SETTINGS)
+    shown = f"{result.verdict} ({result.reason})" if result.reason else result.verdict
+    assert shown == verdict
+
+
+# ----------------------------------------------------------------- alternative step 5 (spike only)
+
+ENGLISH = ["the", "system", "stores", "documents", "and", "fingerprints", "of", "a", "school"] * 60
+GARBAGE = ["#$%&", "Wk3!", "q[pz", "zx&c", "lmn", "Wkh", "vbvwhp"] * 100
+
+
+@pytest.mark.parametrize(
+    ("tokens", "shown"),
+    [
+        (VIETNAMESE + ["CSDL", "ASP.NET", "a[i]", "printf"] * 100, "OK"),  # code, acronyms
+        (ENGLISH + VIETNAMESE[:40], "OK (mostly_english)"),
+        (VIETNAMESE[:40] + GARBAGE, "UNREADABLE_TEXT (ascii_garbage)"),
+        (["qu¶n", "Hµ", "Néi", "thø", "viÖn"] * 100 + VIETNAMESE[:40],
+         "UNREADABLE_TEXT (low_syllable_ratio)"),
+        (["(cid:12)"] * 100, "UNREADABLE_TEXT (no_letters)"),
+    ],
+)  # fmt: skip
+def test_readable_alt(tokens: list[str], shown: str) -> None:
+    result = readable_alt(stats_of(tokens), QUALITY, "pdfplumber")
+    assert (f"{result.verdict} ({result.reason})" if result.reason else result.verdict) == shown
+
+
+def test_readable_alt_rejects_unaccented_syllables_that_are_not_english() -> None:
+    """Glyphs remapped to ASCII letters: many tokens are valid unaccented syllables by chance."""
+    remapped = ["ca", "ba", "la", "ta", "mi", "ma", "Qz", "kx"] * 100
+    result = readable_alt(stats_of(remapped), QUALITY, "pdfplumber")
+    assert (result.verdict, result.reason) == ("UNREADABLE_TEXT", "ascii_garbage")
+    assert (result.denominator_share or 0.0) > QUALITY.min_syllable_denominator_ratio
+
+
+def test_readable_alt_keeps_code_heavy_vietnamese_text() -> None:
+    """Half code tokens: 5.2(a) rejects it, the alternative judges only the Vietnamese part."""
+    code = ["a[i]", "x=y+1", "CSDL", "std::cout"] * 100
+    tokens = VIETNAMESE + code
+    assert readable(stats_of(tokens), QUALITY, "pdfplumber").verdict == "UNREADABLE_TEXT"
+    assert readable_alt(stats_of(tokens), QUALITY, "pdfplumber").verdict == "OK"

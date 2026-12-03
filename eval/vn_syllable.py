@@ -40,6 +40,7 @@ _EDGE_PUNCT = re.compile(r"^[^\w]+|[^\w]+$")
 _INNER_PUNCT = re.compile(r"[-/]")
 _HAS_DIGIT = re.compile(r"\d")
 _MAX_SYLLABLE_LEN = 7  # "nghiêng" is the longest Vietnamese syllable
+_ASCII_VOWELS = frozenset("aeiouyAEIOUY")
 
 
 class TokenKind(StrEnum):
@@ -89,6 +90,30 @@ def split_glued(token: str) -> list[str] | None:
 
 def clean(token: str) -> str:
     return _EDGE_PUNCT.sub("", unicodedata.normalize("NFC", token))
+
+
+def is_ascii_wordlike(token: str, max_len: int) -> bool:
+    """ARCHITECTURE 5.2(a): ASCII letters only, at least one vowel, at most ``max_len`` long."""
+    word = clean(token)
+    return (
+        word.isascii()
+        and word.isalpha()
+        and len(word) <= max_len
+        and any(ch in _ASCII_VOWELS for ch in word)
+    )
+
+
+_INNER_WORD_PUNCT = frozenset(".-_/:'")
+
+
+def ascii_nonword_kind(token: str, max_len: int) -> str:
+    """Why an ASCII token is not word-like: no_vowel, too_long, inner_punct or symbol."""
+    word = clean(token)
+    if word.isalpha():
+        return "too_long" if len(word) > max_len else "no_vowel"
+    if all(ch.isalpha() or ch in _INNER_WORD_PUNCT for ch in word):
+        return "inner_punct"  # ASP.NET, e-commerce, user_id, client/server
+    return "symbol"  # brackets, operators, quotes: code or garbage
 
 
 def classify(token: str) -> TokenKind:
