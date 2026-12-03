@@ -42,15 +42,14 @@ services:
       retries: 20
     restart: unless-stopped
 
-  # Valkey: BSD-licensed, protocol-compatible Redis fork (ARCHITECTURE.md §9 allows either).
   redis:
-    image: valkey/valkey:8-alpine
+    image: redis:8-alpine
     ports:
       - "127.0.0.1:${REDIS_PORT:-56379}:6379"
     volumes:
       - redisdata:/data
     healthcheck:
-      test: ["CMD", "valkey-cli", "ping"]
+      test: ["CMD", "redis-cli", "ping"]
       interval: 5s
       timeout: 3s
       retries: 20
