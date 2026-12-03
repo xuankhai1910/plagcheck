@@ -70,7 +70,7 @@ Script chỉ ghi số đếm và tỷ lệ, không ghi nội dung văn bản.
 ## 3. Cách đo
 
 - **Token**: pdfplumber dùng `extract_words`; pdftotext dùng `split()` trên toàn văn. Mỗi token được bỏ dấu câu ở hai đầu,
-  chuẩn hóa NFC rồi phân loại bằng `eval/vn_syllable.py`:
+  chuẩn hóa NFC rồi phân loại bằng `eval/vn_syllable.py` (từ M1: `engine/extract/quality.py`, cùng code):
   - `valid`: âm tiết tiếng Việt hợp lệ, gồm phụ âm đầu + vần theo chính tả và tối đa 1 dấu thanh.
     Token có `-` hoặc `/` (ví dụ `và/hoặc`) hợp lệ khi từng phần hợp lệ.
   - `ascii_other`: chữ ASCII nhưng không phải âm tiết (tiếng Anh, tên biến, `ASP.NET`).

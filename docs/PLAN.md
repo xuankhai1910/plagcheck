@@ -27,7 +27,7 @@ Nguyên tắc: engine + eval trước, service sau. Mỗi milestone kết thúc 
   - `ExtractionResult` gồm các trang, extractor, `pages_without_text` và thống kê cổng.
   - Exception nghiệp vụ có `error_code`.
   - Test: bất biến, bbox nằm trong trang.
-- [ ] **2. Bộ phân loại âm tiết vào engine.** Chuyển `eval/vn_syllable.py` vào `engine/extract/quality.py`,
+- [x] **2. Bộ phân loại âm tiết vào engine.** Chuyển `eval/vn_syllable.py` vào `engine/extract/quality.py`,
   để `eval/` import lại từ engine (một bản code duy nhất). Test hiện có chuyển theo.
 - [ ] **3. `extract/plumber.py`.**
   - `extract_words(x_tolerance=1.5, use_text_flow=True)` lấy thêm tên font và cỡ chữ.

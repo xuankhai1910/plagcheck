@@ -32,15 +32,8 @@ from pdfplumber.page import Page
 from pdfplumber.utils.exceptions import PdfminerException
 
 from eval.ascii_garbage import garbage_transforms
-from eval.vn_syllable import (
-    TokenKind,
-    ascii_nonword_kind,
-    classify,
-    clean,
-    is_ascii_wordlike,
-    is_function_word,
-)
 from plagcheck.config import QualitySettings, Settings
+from plagcheck.engine.extract.quality import TokenKind, classify, clean, is_function_word
 
 log = structlog.get_logger()
 
@@ -65,6 +58,33 @@ _URL_OR_EMAIL = re.compile(r"(https?://|www\.|\.com\b|\.vn\b|@[\w-]+\.|download)
 
 class PopplerMissingError(RuntimeError):
     pass
+
+
+# ----------------------------------------------------------------------------- retired rule 5.2(a)
+
+_ASCII_VOWELS = frozenset("aeiouyAEIOUY")
+_INNER_WORD_PUNCT = frozenset(".-_/:'")
+
+
+def is_ascii_wordlike(token: str, max_len: int) -> bool:
+    """Retired rule 5.2(a), kept to describe samples: ASCII letters only, a vowel, short."""
+    word = clean(token)
+    return (
+        word.isascii()
+        and word.isalpha()
+        and len(word) <= max_len
+        and any(ch in _ASCII_VOWELS for ch in word)
+    )
+
+
+def ascii_nonword_kind(token: str, max_len: int) -> str:
+    """Why an ASCII token is not word-like: no_vowel, too_long, inner_punct or symbol."""
+    word = clean(token)
+    if word.isalpha():
+        return "too_long" if len(word) > max_len else "no_vowel"
+    if all(ch.isalpha() or ch in _INNER_WORD_PUNCT for ch in word):
+        return "inner_punct"  # ASP.NET, e-commerce, user_id, client/server
+    return "symbol"  # brackets, operators, quotes: code or garbage
 
 
 # ----------------------------------------------------------------------------- metrics
