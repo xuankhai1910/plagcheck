@@ -1,2 +1,311 @@
-"""Frozen dataclasses shared by the engine: Word, Line, Page, Token, Sentence, Fingerprint, Match,
-Passage, CheckStats."""
+"""Frozen dataclasses shared by the engine, and the business exception.
+
+Coordinates are PDF points with the origin at the top-left of the page (pdfplumber ``top`` /
+``bottom``, pdftotext ``yMin`` / ``yMax``, PyMuPDF rects all use this convention). Pages are
+numbered from 1. Every token keeps the indices of the words it came from, so a match can be
+traced back to (page, bbox) for the highlight file (AGENTS.md §2.4).
+
+M2 adds Fingerprint, Match, Passage and CheckStats here.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Iterator
+from dataclasses import dataclass, field
+from enum import StrEnum
+
+# Rounding noise between extractors: a word may stick out of the page by this much.
+BBOX_PAGE_TOLERANCE = 1.0
+
+
+class ErrorCode(StrEnum):
+    """``error_code`` of a failed check or ingest (ARCHITECTURE.md §8)."""
+
+    SCANNED_PDF = "SCANNED_PDF"
+    UNREADABLE_TEXT = "UNREADABLE_TEXT"
+    ENCRYPTED_PDF = "ENCRYPTED_PDF"
+    TOO_LARGE = "TOO_LARGE"
+    INTERNAL = "INTERNAL"
+
+
+class Extractor(StrEnum):
+    PDFPLUMBER = "pdfplumber"
+    PDFTOTEXT = "pdftotext"
+
+
+class Branch(StrEnum):
+    """Step 5 of the quality gate (ARCHITECTURE.md §5.2)."""
+
+    VIETNAMESE = "vi"
+    OTHER = "other"
+
+
+class Zone(StrEnum):
+    """Line labels of the structure analyzer (ARCHITECTURE.md §3.6)."""
+
+    COVER = "cover"
+    TOC = "toc"
+    LIST_OF_FIGURES = "list_of_figures"
+    HEADER_FOOTER = "header_footer"
+    CAPTION = "caption"
+    BODY = "body"
+    REFERENCES = "references"
+    APPENDIX = "appendix"
+    CODE = "code"
+
+
+# ----------------------------------------------------------------------------- layout
+
+
+@dataclass(frozen=True, slots=True)
+class BBox:
+    x0: float
+    top: float
+    x1: float
+    bottom: float
+
+    def __post_init__(self) -> None:
+        if self.x1 < self.x0 or self.bottom < self.top:
+            raise ValueError(f"inverted bbox {self}")
+
+    def within(self, width: float, height: float, tolerance: float = BBOX_PAGE_TOLERANCE) -> bool:
+        """True if the box lies on a ``width`` x ``height`` page, up to ``tolerance`` points."""
+        return (
+            self.x0 >= -tolerance
+            and self.top >= -tolerance
+            and self.x1 <= width + tolerance
+            and self.bottom <= height + tolerance
+        )
+
+    def union(self, other: BBox) -> BBox:
+        return BBox(
+            min(self.x0, other.x0),
+            min(self.top, other.top),
+            max(self.x1, other.x1),
+            max(self.bottom, other.bottom),
+        )
+
+    @property
+    def height(self) -> float:
+        return self.bottom - self.top
+
+
+@dataclass(frozen=True, slots=True)
+class Word:
+    """One extracted word. ``font`` and ``size`` are None for pdftotext (no font information)."""
+
+    text: str
+    page: int
+    bbox: BBox
+    font: str | None = None
+    size: float | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class Line:
+    """Words on one text line, in reading order."""
+
+    words: tuple[Word, ...]
+
+    def __post_init__(self) -> None:
+        if not self.words:
+            raise ValueError("a line has at least one word")
+        if len({w.page for w in self.words}) != 1:
+            raise ValueError("a line lies on one page")
+
+    @property
+    def page(self) -> int:
+        return self.words[0].page
+
+    @property
+    def text(self) -> str:
+        return " ".join(w.text for w in self.words)
+
+    @property
+    def bbox(self) -> BBox:
+        box = self.words[0].bbox
+        for w in self.words[1:]:
+            box = box.union(w.bbox)
+        return box
+
+
+@dataclass(frozen=True, slots=True)
+class Page:
+    """One page. ``image_coverage`` is None when the extractor does not measure it (pdftotext)."""
+
+    number: int
+    width: float
+    height: float
+    lines: tuple[Line, ...]
+    chars: int  # non-whitespace characters on the page
+    near_empty: bool  # fewer than quality.near_empty_page_chars characters
+    image_coverage: float | None = None
+
+    def __post_init__(self) -> None:
+        if self.number < 1 or self.width <= 0 or self.height <= 0:
+            raise ValueError(f"bad page geometry: {self.number} {self.width}x{self.height}")
+        if any(line.page != self.number for line in self.lines):
+            raise ValueError("every line of a page carries its page number")
+
+    @property
+    def words(self) -> Iterator[Word]:
+        for line in self.lines:
+            yield from line.words
+
+
+# ----------------------------------------------------------------------------- quality gate
+
+
+@dataclass(frozen=True, slots=True)
+class TextQuality:
+    """Token counts of one extraction and its step-5 outcome (ARCHITECTURE.md §5.2). No text.
+
+    L = ``letter_tokens`` (a letter, no digit); D = L - ``ascii_other``.
+    """
+
+    extractor: Extractor
+    letter_tokens: int
+    valid: int
+    ascii_other: int
+    glued: int
+    accented: int  # valid syllables with a non-ASCII letter
+    function_words: int  # English function words
+    low_valid_pages: int  # text pages whose valid / D is below the threshold (stats only)
+    branch: Branch
+    failure: str | None  # None: passes step 5
+
+    @property
+    def passed(self) -> bool:
+        return self.failure is None
+
+    @property
+    def denominator(self) -> int:
+        return self.letter_tokens - self.ascii_other
+
+    def _over_letters(self, count: int) -> float | None:
+        return count / self.letter_tokens if self.letter_tokens else None
+
+    @property
+    def raw_valid(self) -> float | None:
+        return self._over_letters(self.valid)
+
+    @property
+    def glued_share(self) -> float | None:
+        return self._over_letters(self.glued)
+
+    @property
+    def denominator_share(self) -> float | None:
+        return self._over_letters(self.denominator)
+
+    @property
+    def accented_share(self) -> float | None:
+        return self._over_letters(self.accented)
+
+    @property
+    def function_word_share(self) -> float | None:
+        return self._over_letters(self.function_words)
+
+    @property
+    def valid_share(self) -> float | None:
+        return self.valid / self.denominator if self.denominator else None
+
+    def ratios(self) -> dict[str, float | None]:
+        """Every ratio of ARCHITECTURE.md §5.2, for stats and logs."""
+        return {
+            "raw_valid": self.raw_valid,
+            "glued": self.glued_share,
+            "denominator": self.denominator_share,
+            "accented": self.accented_share,
+            "valid": self.valid_share,
+            "function_words": self.function_word_share,
+        }
+
+
+@dataclass(frozen=True, slots=True)
+class QualityReport:
+    """What the gate measured, kept with the result and with a rejection (stats, error_detail).
+
+    ``kept`` is the extraction the verdict is about; ``other`` the one not kept, when pdftotext
+    ran. Both are None when the gate stopped before step 5.
+    """
+
+    pages: int
+    pages_without_text: int  # near-empty pages (pdfplumber)
+    scan_like_pages: int
+    kept: TextQuality | None = None
+    other: TextQuality | None = None
+
+    @property
+    def extractor(self) -> Extractor | None:
+        return self.kept.extractor if self.kept else None
+
+
+class PlagcheckError(Exception):
+    """Business error with an ``error_code`` of the API contract and a machine-readable reason."""
+
+    def __init__(
+        self, error_code: ErrorCode, reason: str, report: QualityReport | None = None
+    ) -> None:
+        super().__init__(f"{error_code.value}: {reason}")
+        self.error_code = error_code
+        self.reason = reason
+        self.report = report
+
+
+# ----------------------------------------------------------------------------- results
+
+
+@dataclass(frozen=True, slots=True)
+class ExtractionResult:
+    """Pages of the extraction kept by the quality gate, with what the gate measured.
+
+    ``words`` and ``lines`` are the document-wide reading order; ``Token.words`` index ``words``.
+    """
+
+    pages: tuple[Page, ...]
+    report: QualityReport
+    extractor: Extractor
+    words: tuple[Word, ...] = field(init=False, repr=False)
+    lines: tuple[Line, ...] = field(init=False, repr=False)
+
+    def __post_init__(self) -> None:
+        lines = tuple(line for page in self.pages for line in page.lines)
+        object.__setattr__(self, "lines", lines)
+        object.__setattr__(self, "words", tuple(w for line in lines for w in line.words))
+
+    @property
+    def pages_without_text(self) -> int:
+        return self.report.pages_without_text
+
+    @property
+    def code_rule_disabled(self) -> bool:
+        """pdftotext gives no font names, so the monospace rule of the code zone is off."""
+        return self.extractor is Extractor.PDFTOTEXT
+
+
+@dataclass(frozen=True, slots=True)
+class Token:
+    """A normalized syllable (or ``<num>``) and the indices of the words it came from.
+
+    A word broken by a line-end hyphen gives one token with two source words (two bboxes).
+    """
+
+    text: str
+    words: tuple[int, ...]
+
+    def __post_init__(self) -> None:
+        if not self.text or not self.words:
+            raise ValueError("a token has text and at least one source word")
+
+
+@dataclass(frozen=True, slots=True)
+class Sentence:
+    """Consecutive tokens of one zone; ``start`` is the index of the first token in the document."""
+
+    start: int
+    tokens: tuple[Token, ...]
+    zone: Zone
+
+    def __post_init__(self) -> None:
+        if not self.tokens:
+            raise ValueError("a sentence has at least one token")

@@ -19,7 +19,7 @@ Nguyên tắc: engine + eval trước, service sau. Mỗi milestone kết thúc 
 
 ### Task
 
-- [ ] **1. `engine/models.py`.** Dataclass `frozen=True, slots=True`:
+- [x] **1. `engine/models.py`.** Dataclass `frozen=True, slots=True`:
   - `Word` gồm text, số trang, bbox, tên font và cỡ chữ (hai trường cuối là `None` với pdftotext).
   - `Line`, `Page` gồm kích thước, số ký tự, độ phủ ảnh, cờ gần trống.
   - `Token` gồm dạng chuẩn hóa và chỉ số các `Word` gốc.
