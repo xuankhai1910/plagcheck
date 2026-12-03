@@ -29,7 +29,7 @@ Nguyên tắc: engine + eval trước, service sau. Mỗi milestone kết thúc 
   - Test: bất biến, bbox nằm trong trang.
 - [x] **2. Bộ phân loại âm tiết vào engine.** Chuyển `eval/vn_syllable.py` vào `engine/extract/quality.py`,
   để `eval/` import lại từ engine (một bản code duy nhất). Test hiện có chuyển theo.
-- [ ] **3. `extract/plumber.py`.**
+- [x] **3. `extract/plumber.py`.**
   - `extract_words(x_tolerance=1.5, use_text_flow=True)` lấy thêm tên font và cỡ chữ.
   - Đếm trang gần trống và độ phủ ảnh mỗi trang.
   - Phát hiện mật khẩu (`ENCRYPTED_PDF`), quá số trang, quá dung lượng (`TOO_LARGE`).
