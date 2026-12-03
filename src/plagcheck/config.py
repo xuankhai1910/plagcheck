@@ -42,14 +42,18 @@ class ExtractionSettings(_Group):
 
 
 class QualitySettings(_Group):
-    """Text-quality gates applied before any matching (ARCHITECTURE.md §5)."""
+    """Text-quality gates applied before any matching (ARCHITECTURE.md §5.2).
+
+    Ratios are over letter tokens L (tokens with a letter and no digit) unless stated otherwise.
+    The denominator D = L minus ASCII tokens that are not Vietnamese syllables.
+    """
 
     min_valid_syllable_ratio: Ratio = Field(
         0.80,
         ge=0,
         le=1,
-        description="Over all letter tokens: below this, re-extract with pdftotext. With word-like "
-        "ASCII tokens left out of the denominator: below this -> UNREADABLE_TEXT. TẠM.",
+        description="Raw ratio valid / L below this: re-extract with pdftotext. Vietnamese branch: "
+        "valid / D below this -> UNREADABLE_TEXT. TẠM.",
     )
     scanned_page_ratio: Ratio = Field(
         0.30, ge=0, le=1, description="More than this share of scan-like pages -> SCANNED_PDF."
@@ -69,28 +73,40 @@ class QualitySettings(_Group):
     near_empty_page_chars: PositiveInt = Field(
         50, description="A page with fewer non-space characters counts as near-empty. TẠM."
     )
-    ascii_word_min_ratio: Ratio = Field(
-        0.80,
-        ge=0,
-        le=1,
-        description="Share of ASCII non-syllable tokens that must look like words "
-        "(letters only, a vowel, short); below it -> UNREADABLE_TEXT. TẠM.",
-    )
-    ascii_word_max_len: PositiveInt = Field(
-        20, description="Longest ASCII token that can still look like a word. TẠM."
-    )
     min_syllable_denominator_ratio: Ratio = Field(
         0.30,
         ge=0,
         le=1,
-        description="If the syllable-ratio denominator is below this share of letter tokens "
-        "(mostly English), only the ASCII word check decides. TẠM.",
+        description="Vietnamese branch needs D / L at least this; otherwise the other branch "
+        "(English function words) decides. TẠM.",
+    )
+    min_accented_syllable_ratio: Ratio = Field(
+        0.10,
+        ge=0,
+        le=1,
+        description="Vietnamese branch needs valid syllables with a non-ASCII letter (tone mark, "
+        "â ă ê ô ơ ư, đ) at least this share of L. TẠM: re-measure on real English PDFs.",
+    )
+    min_function_word_ratio: Ratio = Field(
+        0.10,
+        ge=0,
+        le=1,
+        description="Other branch: English function words / L below this -> UNREADABLE_TEXT. "
+        "TẠM: re-measure on real English PDFs.",
     )
     max_glued_token_ratio: Ratio = Field(
         0.02,
         ge=0,
         le=1,
-        description="Above this share of glued tokens, re-extract with poppler. TẠM.",
+        description="Glued tokens / L above this: re-extract with pdftotext; in the Vietnamese "
+        "branch also -> UNREADABLE_TEXT. TẠM.",
+    )
+    extractor_switch_min_gain: Ratio = Field(
+        0.02,
+        ge=0,
+        le=1,
+        description="When pdfplumber and pdftotext both pass or both fail the gate, pdftotext is "
+        "kept only if its raw ratio valid / L is at least this much higher. TẠM.",
     )
 
 

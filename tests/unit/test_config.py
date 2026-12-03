@@ -59,9 +59,10 @@ def test_defaults_match_architecture() -> None:
     assert s.quality.no_text_page_ratio == 0.70
     assert s.quality.near_empty_page_chars == 50
     assert s.quality.max_glued_token_ratio == 0.02
-    assert s.quality.ascii_word_min_ratio == 0.80
-    assert s.quality.ascii_word_max_len == 20
     assert s.quality.min_syllable_denominator_ratio == 0.30
+    assert s.quality.min_accented_syllable_ratio == 0.10
+    assert s.quality.min_function_word_ratio == 0.10
+    assert s.quality.extractor_switch_min_gain == 0.02
     assert s.limits.max_file_bytes == 50 * 1024 * 1024
     assert s.limits.max_pages == 400
     # §8 retention, §3.12 webhook

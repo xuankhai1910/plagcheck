@@ -38,6 +38,7 @@ from eval.vn_syllable import (
     classify,
     clean,
     is_ascii_wordlike,
+    is_function_word,
 )
 from plagcheck.config import QualitySettings, Settings
 
@@ -53,15 +54,10 @@ PLUMBER_VARIANTS: dict[str, dict[str, Any]] = {
     "text_flow+y_tol_6": {"use_text_flow": True, "y_tolerance": 6},
 }
 BASELINE_OPTIONS: dict[str, Any] = {"use_text_flow": False}  # what M0 measured first
-# Alternative gate proposed after the simulation (not approved; spike-only values).
-_ENGLISH_FUNCTION_WORDS_TEXT = (
-    "the of and to a in is it that for on with as are was be by this an at from or not have has "
-    "which can we you they their its these will but all if more also used use when there been "
-    "other one each such than into"
-)
-ENGLISH_FUNCTION_WORDS = frozenset(_ENGLISH_FUNCTION_WORDS_TEXT.split())
-ENGLISH_MIN_FUNCTION_WORD_SHARE = 0.10
-MIN_ACCENTED_SYLLABLE_SHARE = 0.10  # below: not Vietnamese in a working font
+# Retired rule 5.2(a) "ASCII word-like" (Q1): still used to describe the ASCII tokens of samples.
+ASCII_WORD_MAX_LEN = 20
+# Broken-font garbage mixed with intact Vietnamese text: share of tokens left intact.
+GARBAGE_INTACT_SHARES = (0.0, 0.2, 0.3, 0.5)
 _DIGITS = re.compile(r"\d+")
 _SPACES = re.compile(r"\s+")
 _URL_OR_EMAIL = re.compile(r"(https?://|www\.|\.com\b|\.vn\b|@[\w-]+\.|download)", re.IGNORECASE)
@@ -79,12 +75,11 @@ class TextStats:
     """Token-level quality counts for one extractor on one document."""
 
     tokens: int = 0
-    letter_tokens: int = 0
+    letter_tokens: int = 0  # L: tokens with a letter and no digit (not TokenKind.SKIP)
     short_letter_tokens: int = 0
-    ascii_wordlike: int = 0  # ASCII_OTHER tokens that look like words (ARCHITECTURE 5.2(a))
+    ascii_wordlike: int = 0  # ASCII_OTHER tokens that look like words (retired rule 5.2(a))
     ascii_nonword: dict[str, int] = field(default_factory=dict)  # the others, by reason
-    ascii_letter_tokens: int = 0  # VALID or ASCII_OTHER tokens written in ASCII only
-    english_words: int = 0  # ASCII letter tokens in ENGLISH_FUNCTION_WORDS
+    function_words: int = 0  # letter tokens that are English function words
     accented_valid: int = 0  # VALID tokens with a non-ASCII letter (diacritic, đ)
     cid_tokens: int = 0  # "(cid:N)": glyphs pdfminer could not map to Unicode
     kinds: dict[str, int] = field(default_factory=dict)
@@ -94,9 +89,9 @@ class TextStats:
     replacement_chars: int = 0
 
     @classmethod
-    def of(cls, tokens: Sequence[str], *, ascii_word_max_len: int) -> TextStats:
+    def of(cls, tokens: Sequence[str]) -> TextStats:
         kinds: Counter[TokenKind] = Counter()
-        short = wordlike = ascii_letters = english = accented = 0
+        short = wordlike = function_words = accented = 0
         nonword: Counter[str] = Counter()
         for token in tokens:
             kind = classify(token)
@@ -105,15 +100,14 @@ class TextStats:
             if kind != TokenKind.SKIP and len(word) <= SHORT_TOKEN_MAX_LEN:
                 short += 1
             if kind == TokenKind.ASCII_OTHER:
-                if is_ascii_wordlike(token, ascii_word_max_len):
+                if is_ascii_wordlike(token, ASCII_WORD_MAX_LEN):
                     wordlike += 1
                 else:
-                    nonword[ascii_nonword_kind(token, ascii_word_max_len)] += 1
+                    nonword[ascii_nonword_kind(token, ASCII_WORD_MAX_LEN)] += 1
             if kind == TokenKind.VALID and not word.isascii():
                 accented += 1
-            if kind in (TokenKind.VALID, TokenKind.ASCII_OTHER) and word.isascii():
-                ascii_letters += 1
-                english += word.lower() in ENGLISH_FUNCTION_WORDS
+            if kind != TokenKind.SKIP and is_function_word(token):
+                function_words += 1
         text = "".join(tokens)
         return cls(
             tokens=len(tokens),
@@ -121,8 +115,7 @@ class TextStats:
             short_letter_tokens=short,
             ascii_wordlike=wordlike,
             ascii_nonword=dict(nonword),
-            ascii_letter_tokens=ascii_letters,
-            english_words=english,
+            function_words=function_words,
             accented_valid=accented,
             cid_tokens=sum(1 for t in tokens if "(cid:" in t),
             kinds={k.value: kinds.get(k, 0) for k in TokenKind},
@@ -137,6 +130,10 @@ class TextStats:
         if exclude_ascii:
             denominator -= self.kinds.get(TokenKind.ASCII_OTHER.value, 0)
         return self.kinds.get(kind.value, 0) / denominator if denominator else None
+
+    def share(self, count: int) -> float | None:
+        """``count`` as a share of the letter tokens L."""
+        return count / self.letter_tokens if self.letter_tokens else None
 
     @property
     def short_ratio(self) -> float | None:
@@ -180,15 +177,26 @@ class ExtractorResult:
 
 @dataclass(slots=True)
 class GateResult:
-    """Outcome of the quality gates of ARCHITECTURE 5.2 (simulated on spike measurements)."""
+    """Outcome of the quality gates of ARCHITECTURE 5.2 (simulated on spike measurements).
+
+    Shares are over the letter tokens L, except ``valid_share`` (valid / D, D = L - ASCII_OTHER).
+    """
 
     verdict: str
     reason: str | None = None
     extractor: str | None = None  # the extraction kept: pdfplumber | pdftotext
-    raw_valid: float | None = None  # valid syllables / letter tokens
-    ascii_wordlike_share: float | None = None  # word-like / ASCII non-syllable tokens
-    denominator_share: float | None = None  # (letter - word-like ASCII) / letter tokens
-    valid_share: float | None = None  # valid syllables / that denominator
+    branch: str | None = None  # "vi" | "other" (step 5)
+    raw_valid: float | None = None  # valid / L
+    glued_share: float | None = None  # glued / L
+    denominator_share: float | None = None  # D / L
+    accented_share: float | None = None  # accented valid syllables / L
+    valid_share: float | None = None  # valid / D
+    function_word_share: float | None = None  # English function words / L
+    other_raw_valid: float | None = None  # raw ratio of the extraction not kept, if it ran
+
+    @property
+    def passed(self) -> bool:
+        return self.verdict == "OK"
 
 
 @dataclass(slots=True)
@@ -205,8 +213,7 @@ class DocResult:
     verdict_lenient: str = ""  # pdfplumber, valid ratio with ASCII non-syllables left out
     verdict_poppler: str = ""  # pdftotext, strict
     variants: dict[str, VariantResult] = field(default_factory=dict)
-    gates: GateResult | None = None  # ARCHITECTURE 5.2 as approved after M0
-    gates_alt: GateResult | None = None  # the alternative in readable_alt()
+    gates: GateResult | None = None  # ARCHITECTURE 5.2 as approved after M1 Q1/Q6
 
 
 def _non_space_chars(text: str) -> int:
@@ -286,7 +293,7 @@ def run_pdfplumber(
     except Exception as exc:  # a broken sample must not stop the whole spike
         result.error = type(exc).__name__
     result.seconds = time.perf_counter() - start
-    result.stats = TextStats.of(tokens, ascii_word_max_len=settings.quality.ascii_word_max_len)
+    result.stats = TextStats.of(tokens)
     return result, tokens
 
 
@@ -331,7 +338,7 @@ def run_poppler(
         1 for p in pages if _non_space_chars(p) < settings.quality.near_empty_page_chars
     )
     tokens = [t for p in pages for t in p.split()]
-    result.stats = TextStats.of(tokens, ascii_word_max_len=settings.quality.ascii_word_max_len)
+    result.stats = TextStats.of(tokens)
     result.repeated_lines, result.repeated_line_max_share, result.repeated_line_has_url_or_email = (
         _repeated_lines(pages)
     )
@@ -366,86 +373,66 @@ def _glued(stats: TextStats) -> float:
     return stats.ratio(TokenKind.GLUED) or 0.0
 
 
+def readable(stats: TextStats, quality: QualitySettings, extractor: str) -> GateResult:
+    """ARCHITECTURE 5.2 step 5 (Q1, P1) on one extraction.
+
+    Vietnamese branch when accented syllables / L and D / L are high enough: valid / D and the
+    glued share decide. Otherwise the text must read like English (function words / L), which
+    rejects broken-font ASCII garbage.
+    """
+    ascii_other = stats.kinds.get(TokenKind.ASCII_OTHER.value, 0)
+    valid = stats.kinds.get(TokenKind.VALID.value, 0)
+    denominator = stats.letter_tokens - ascii_other
+    result = GateResult(
+        verdict="OK",
+        extractor=extractor,
+        raw_valid=stats.ratio(TokenKind.VALID),
+        glued_share=stats.ratio(TokenKind.GLUED),
+        denominator_share=stats.share(denominator),
+        accented_share=stats.share(stats.accented_valid),
+        valid_share=valid / denominator if denominator else None,
+        function_word_share=stats.share(stats.function_words),
+    )
+    vietnamese = (result.accented_share or 0.0) >= quality.min_accented_syllable_ratio and (
+        result.denominator_share or 0.0
+    ) >= quality.min_syllable_denominator_ratio
+    result.branch = "vi" if vietnamese else "other"
+    if vietnamese:
+        if (result.valid_share or 0.0) < quality.min_valid_syllable_ratio:
+            result.verdict, result.reason = "UNREADABLE_TEXT", "low_syllable_ratio"
+        elif (result.glued_share or 0.0) > quality.max_glued_token_ratio:
+            result.verdict, result.reason = "UNREADABLE_TEXT", "glued_tokens"
+    elif (result.function_word_share or 0.0) < quality.min_function_word_ratio:
+        result.verdict, result.reason = "UNREADABLE_TEXT", "not_vietnamese_or_english"
+    return result
+
+
 def choose_extraction(
     plumber: TextStats, poppler: TextStats | None, quality: QualitySettings
-) -> tuple[str, TextStats]:
-    """ARCHITECTURE 5.2 step 4: re-extract when the raw ratio is low or words are glued."""
+) -> GateResult:
+    """ARCHITECTURE 5.2 steps 4-5 (Q6): re-extract with pdftotext when the raw ratio is low or
+    words are glued; keep the extraction that passes step 5, and if both or neither pass, keep
+    pdftotext only when its raw ratio is clearly higher."""
+    first = readable(plumber, quality, "pdfplumber")
     weak = (
         _raw_valid(plumber) < quality.min_valid_syllable_ratio
         or _glued(plumber) > quality.max_glued_token_ratio
     )
     if not weak or poppler is None:
-        return "pdfplumber", plumber
-    if (_raw_valid(poppler), -_glued(poppler)) > (_raw_valid(plumber), -_glued(plumber)):
-        return "pdftotext", poppler
-    return "pdfplumber", plumber  # ties keep pdfplumber (fonts for the code zone)
+        return first
+    second = readable(poppler, quality, "pdftotext")
+    if first.passed != second.passed:
+        kept, other = (first, second) if first.passed else (second, first)
+    elif _raw_valid(poppler) - _raw_valid(plumber) >= quality.extractor_switch_min_gain:
+        kept, other = second, first
+    else:
+        kept, other = first, second  # pdfplumber keeps font names for the code zone
+    kept.other_raw_valid = other.raw_valid
+    return kept
 
 
-def readable(stats: TextStats, quality: QualitySettings, extractor: str) -> GateResult:
-    """ARCHITECTURE 5.2 step 5 on the extraction that was kept."""
-    ascii_other = stats.kinds.get(TokenKind.ASCII_OTHER.value, 0)
-    valid = stats.kinds.get(TokenKind.VALID.value, 0)
-    denominator = stats.letter_tokens - stats.ascii_wordlike
-    result = GateResult(
-        verdict="OK",
-        extractor=extractor,
-        raw_valid=stats.ratio(TokenKind.VALID),
-        ascii_wordlike_share=stats.ascii_wordlike / ascii_other if ascii_other else None,
-        denominator_share=denominator / stats.letter_tokens if stats.letter_tokens else None,
-        valid_share=valid / denominator if denominator else None,
-    )
-    if not stats.letter_tokens:  # e.g. only "(cid:N)" tokens: not covered by (a)-(c)
-        result.verdict, result.reason = "UNREADABLE_TEXT", "no_letters"
-    elif (
-        result.ascii_wordlike_share is not None
-        and result.ascii_wordlike_share < quality.ascii_word_min_ratio
-    ):
-        result.verdict, result.reason = "UNREADABLE_TEXT", "ascii_garbage"
-    elif (result.denominator_share or 0.0) < quality.min_syllable_denominator_ratio:
-        result.reason = "mostly_ascii_words"  # (b): the syllable ratio is not used
-    elif (result.valid_share or 0.0) < quality.min_valid_syllable_ratio:
-        result.verdict, result.reason = "UNREADABLE_TEXT", "low_syllable_ratio"
-    return result
-
-
-def readable_alt(stats: TextStats, quality: QualitySettings, extractor: str) -> GateResult:
-    """Alternative step 5: every ASCII non-syllable leaves the denominator. A document with
-    a small denominator or few accented syllables is not Vietnamese in a working font: it must
-    read like English (function words), which catches ASCII garbage."""
-    ascii_other = stats.kinds.get(TokenKind.ASCII_OTHER.value, 0)
-    valid = stats.kinds.get(TokenKind.VALID.value, 0)
-    denominator = stats.letter_tokens - ascii_other
-    english = stats.english_words / stats.ascii_letter_tokens if stats.ascii_letter_tokens else 0.0
-    result = GateResult(
-        verdict="OK",
-        extractor=extractor,
-        raw_valid=stats.ratio(TokenKind.VALID),
-        ascii_wordlike_share=english,  # here: English function-word share
-        denominator_share=denominator / stats.letter_tokens if stats.letter_tokens else None,
-        valid_share=valid / denominator if denominator else None,
-    )
-    small_denominator = (result.denominator_share or 0.0) < quality.min_syllable_denominator_ratio
-    if not stats.letter_tokens:
-        result.verdict, result.reason = "UNREADABLE_TEXT", "no_letters"
-    elif not small_denominator and (result.valid_share or 0.0) < quality.min_valid_syllable_ratio:
-        result.verdict, result.reason = "UNREADABLE_TEXT", "low_syllable_ratio"
-    elif (
-        small_denominator
-        or stats.accented_valid / stats.letter_tokens < MIN_ACCENTED_SYLLABLE_SHARE
-    ):
-        if english < ENGLISH_MIN_FUNCTION_WORD_SHARE:
-            result.verdict, result.reason = "UNREADABLE_TEXT", "ascii_garbage"
-        else:
-            result.reason = "mostly_english"
-    return result
-
-
-def gate(
-    doc: DocResult,
-    settings: Settings,
-    step5: Callable[[TextStats, QualitySettings, str], GateResult] = readable,
-) -> GateResult:
-    """ARCHITECTURE 5.2 as approved after M0, from the spike's measurements of ``doc``."""
+def gate(doc: DocResult, settings: Settings) -> GateResult:
+    """ARCHITECTURE 5.2 as approved after M1 Q1/Q6, from the spike's measurements of ``doc``."""
     q, r = settings.quality, doc.plumber
     if doc.size_bytes > settings.limits.max_file_bytes or r.pages > settings.limits.max_pages:
         return GateResult("TOO_LARGE")
@@ -459,8 +446,7 @@ def gate(
     if settings.extraction.use_text_flow and "text_flow" in doc.variants:
         primary = doc.variants["text_flow"].stats
     poppler = doc.poppler.stats if doc.poppler.error is None else None
-    extractor, stats = choose_extraction(primary, poppler, q)
-    return step5(stats, q, extractor)
+    return choose_extraction(primary, poppler, q)
 
 
 def _producer(pdf: Path, password: str) -> str:
@@ -510,7 +496,6 @@ def analyse(
                 stats=alt.stats,
             )
     doc.gates = gate(doc, settings)
-    doc.gates_alt = gate(doc, settings, readable_alt)
     log.info(
         "spike_document",
         doc_id=doc_id,
@@ -605,8 +590,7 @@ def _verdict_counts(samples: Sequence[DocResult]) -> list[str]:
         "pdfplumber strict": lambda d: d.verdict_strict,
         "pdfplumber lenient": lambda d: d.verdict_lenient,
         "pdftotext strict": lambda d: d.verdict_poppler,
-        "ARCHITECTURE 5.2": lambda d: d.gates.verdict if d.gates else "-",
-        "alternative": lambda d: d.gates_alt.verdict if d.gates_alt else "-",
+        "ARCHITECTURE 5.2 (Q1/Q6)": lambda d: d.gates.verdict if d.gates else "-",
     }
     counts = {name: Counter(fn(d) for d in samples) for name, fn in columns.items()}
     verdicts = sorted({v for c in counts.values() for v in c})
@@ -628,6 +612,7 @@ def _aggregates(text_docs: Sequence[DocResult]) -> list[str]:
         "valid (poppler)": col(lambda d: d.poppler.stats.ratio(TokenKind.VALID)),
         "ASCII other (plumber)": col(lambda d: d.plumber.stats.ratio(TokenKind.ASCII_OTHER)),
         "glued (plumber)": col(lambda d: d.plumber.stats.ratio(TokenKind.GLUED)),
+        "glued (plumber text_flow)": col(lambda d: _kept_plumber(d).ratio(TokenKind.GLUED)),
         "glued (poppler)": col(lambda d: d.poppler.stats.ratio(TokenKind.GLUED)),
         "invalid (plumber)": col(lambda d: d.plumber.stats.ratio(TokenKind.INVALID)),
         "agreement plumber/poppler": col(lambda d: d.agreement),
@@ -675,6 +660,10 @@ def _word_grouping(text_docs: Sequence[DocResult]) -> list[str]:
     return _table(header, rows)
 
 
+def _shown(g: GateResult) -> str:
+    return f"{g.verdict} ({g.reason})" if g.reason else g.verdict
+
+
 def _gate_rows(docs: Sequence[DocResult]) -> list[str]:
     header = [
         "ID",
@@ -682,11 +671,14 @@ def _gate_rows(docs: Sequence[DocResult]) -> list[str]:
         "scan-like / near-empty pages",
         "verdict, first rules",
         "verdict, ARCHITECTURE 5.2",
+        "branch",
         "extractor kept",
-        "raw valid",
-        "ASCII word-like",
-        "denominator",
-        "valid / denominator",
+        "raw valid kept / other",
+        "glued",
+        "D / L",
+        "accented / L",
+        "valid / D",
+        "function words / L",
         "(cid:) tokens",
     ]
     rows = []
@@ -694,20 +686,25 @@ def _gate_rows(docs: Sequence[DocResult]) -> list[str]:
         g, p = d.gates, d.plumber
         if g is None:
             continue
-        reason = f" ({g.reason})" if g.reason else ""
         pages = p.pages or 1
+        raw = _pct(g.raw_valid)
+        if g.other_raw_valid is not None:
+            raw += f" / {_pct(g.other_raw_valid)}"
         rows.append(
             [
                 d.doc_id,
                 (d.expected_error or "OK") if d.kind == "synthetic" else "",
                 f"{_pct((p.scan_like_pages or 0) / pages)} / {_pct(p.near_empty_pages / pages)}",
                 d.verdict_strict,
-                f"{g.verdict}{reason}",
+                _shown(g),
+                g.branch or "-",
                 g.extractor or "-",
-                _pct(g.raw_valid),
-                _pct(g.ascii_wordlike_share),
+                raw if g.extractor else "-",
+                _pct(g.glued_share),
                 _pct(g.denominator_share),
+                _pct(g.accented_share),
                 _pct(g.valid_share),
+                _pct(g.function_word_share),
                 (p.stats.cid_tokens if g.extractor != "pdftotext" else d.poppler.stats.cid_tokens),
             ]
         )
@@ -715,20 +712,17 @@ def _gate_rows(docs: Sequence[DocResult]) -> list[str]:
 
 
 def _ascii_rows(docs: Sequence[DocResult]) -> list[str]:
+    """What the ASCII non-syllable tokens are, on the extraction kept (descriptive only)."""
     kinds = ["no_vowel", "inner_punct", "symbol", "too_long"]
     header = [
         "ID",
-        "ASCII other / letter tokens",
-        "word-like",
+        "ASCII other / L",
+        "word-like (retired 5.2(a))",
         *(f"not word-like: {k}" for k in kinds),
-        "English function words / ASCII letter tokens",
-        "accented syllables / letter tokens",
-        "verdict, ARCHITECTURE 5.2",
-        "verdict, alternative",
     ]
     rows = []
     for d in docs:
-        if d.gates is None or d.gates_alt is None or d.gates.extractor is None:
+        if d.gates is None or d.gates.extractor is None:
             continue
         s = d.poppler.stats if d.gates.extractor == "pdftotext" else _kept_plumber(d)
         other = s.kinds.get(TokenKind.ASCII_OTHER.value, 0)
@@ -736,17 +730,12 @@ def _ascii_rows(docs: Sequence[DocResult]) -> list[str]:
         def share(n: int, total: int) -> str:
             return _pct(n / total if total else None)
 
-        alt = d.gates_alt
         rows.append(
             [
                 d.doc_id,
                 share(other, s.letter_tokens),
                 share(s.ascii_wordlike, other),
                 *(share(s.ascii_nonword.get(k, 0), other) for k in kinds),
-                share(s.english_words, s.ascii_letter_tokens),
-                share(s.accented_valid, s.letter_tokens),
-                f"{d.gates.verdict}" + (f" ({d.gates.reason})" if d.gates.reason else ""),
-                f"{alt.verdict}" + (f" ({alt.reason})" if alt.reason else ""),
             ]
         )
     return _table(header, rows)
@@ -791,50 +780,50 @@ def _synthetic_rows(synthetic: Sequence[DocResult]) -> list[str]:
 @dataclass(slots=True)
 class GarbageResult:
     transform: str
+    intact_share: float  # leading share of tokens left as real Vietnamese text
     stats: TextStats
     gates: GateResult  # ARCHITECTURE 5.2 step 5
-    gates_alt: GateResult  # readable_alt()
 
 
 def garbage_gates(words: Sequence[str], settings: Settings) -> list[GarbageResult]:
-    """Run both readability checks on broken-font versions of ``words`` (eval/ascii_garbage)."""
+    """Step 5 on broken-font versions of ``words`` (eval/ascii_garbage): fully garbled, and
+    garbled except a leading block of intact text (front matter set in a working font)."""
     q = settings.quality
     results = []
     for name, transform in garbage_transforms(words).items():
-        stats = TextStats.of([transform(w) for w in words], ascii_word_max_len=q.ascii_word_max_len)
-        results.append(
-            GarbageResult(
-                name, stats, readable(stats, q, "pdfplumber"), readable_alt(stats, q, "pdfplumber")
+        for intact_share in GARBAGE_INTACT_SHARES:
+            intact = round(len(words) * intact_share)
+            tokens = [*words[:intact], *(transform(w) for w in words[intact:])]
+            stats = TextStats.of(tokens)
+            results.append(
+                GarbageResult(name, intact_share, stats, readable(stats, q, "pdfplumber"))
             )
-        )
     return results
 
 
 def _garbage_rows(garbage: Sequence[GarbageResult]) -> list[str]:
     header = [
         "transform",
+        "intact Vietnamese",
         "tokens",
-        "ASCII word-like",
-        "verdict, ARCHITECTURE 5.2",
-        "denominator (alternative)",
-        "accented syllables",
-        "English function words",
-        "verdict, alternative",
+        "D / L",
+        "accented / L",
+        "valid / D",
+        "function words / L",
+        "branch",
+        "verdict",
     ]
-
-    def shown(g: GateResult) -> str:
-        return f"{g.verdict} ({g.reason})" if g.reason else g.verdict
-
     rows = [
         [
             g.transform,
+            _pct(g.intact_share),
             f"{g.stats.tokens:,}",
-            _pct(g.gates.ascii_wordlike_share),
-            shown(g.gates),
-            _pct(g.gates_alt.denominator_share),
-            _pct(g.stats.accented_valid / g.stats.letter_tokens if g.stats.letter_tokens else None),
-            _pct(g.gates_alt.ascii_wordlike_share),
-            shown(g.gates_alt),
+            _pct(g.gates.denominator_share),
+            _pct(g.gates.accented_share),
+            _pct(g.gates.valid_share),
+            _pct(g.gates.function_word_share),
+            g.gates.branch or "-",
+            _shown(g.gates),
         ]
         for g in garbage
     ]
@@ -859,14 +848,18 @@ def render_tables(
         f"GLUED > {q.max_glued_token_ratio:.0%}; "
         f"pdfplumber x_tolerance={settings.extraction.x_tolerance} without text flow; "
         f"{poppler_version}.",
-        f"ARCHITECTURE 5.2: scan-like page = near-empty with images >= "
+        f"ARCHITECTURE 5.2 (Q1/Q6): scan-like page = near-empty with images >= "
         f"{q.scan_like_image_coverage:.0%}; SCANNED_PDF if scan-like > {q.scanned_page_ratio:.0%} "
         f"or near-empty > {q.no_text_page_ratio:.0%}; pdfplumber "
-        f"use_text_flow={settings.extraction.use_text_flow}; pdftotext kept when raw valid < "
-        f"{q.min_valid_syllable_ratio:.0%} or glued > {q.max_glued_token_ratio:.0%} and it is "
-        f"better; UNREADABLE_TEXT if ASCII word-like < {q.ascii_word_min_ratio:.0%} "
-        f"or (denominator >= {q.min_syllable_denominator_ratio:.0%} and valid / denominator < "
-        f"{q.min_valid_syllable_ratio:.0%}).",
+        f"use_text_flow={settings.extraction.use_text_flow}; pdftotext runs when raw valid / L < "
+        f"{q.min_valid_syllable_ratio:.0%} or glued / L > {q.max_glued_token_ratio:.0%}; "
+        f"Vietnamese branch if accented / L >= {q.min_accented_syllable_ratio:.0%} and D / L >= "
+        f"{q.min_syllable_denominator_ratio:.0%}, OK if valid / D >= "
+        f"{q.min_valid_syllable_ratio:.0%} and glued / L <= {q.max_glued_token_ratio:.0%}; "
+        f"other branch OK if function words / L >= {q.min_function_word_ratio:.0%}; "
+        "the extraction that passes is kept, if both or neither pass pdftotext needs raw valid "
+        f"+{100 * q.extractor_switch_min_gain:.0f} points. "
+        "L = letter tokens (a letter, no digit); D = L - ASCII tokens that are not syllables.",
         f"Producers of the real samples: {', '.join(f'{k} x{n}' for k, n in producers.items())}",
         "",
         "### Real samples: one row per document",
@@ -877,18 +870,11 @@ def render_tables(
         "",
         *_verdict_counts(samples),
         "",
-        "### Quality gates of ARCHITECTURE 5.2 (approved after M0), simulated",
+        "### Quality gates of ARCHITECTURE 5.2 (Q1/Q6), simulated",
         "",
         *_gate_rows([*samples, *synthetic]),
         "",
-        "### ASCII non-syllable tokens on the kept extraction, and the alternative gate",
-        "",
-        "Alternative (not approved): every ASCII non-syllable token leaves the denominator; "
-        "if the denominator is below "
-        f"{q.min_syllable_denominator_ratio:.0%} of letter tokens, or accented syllables "
-        f"are below {MIN_ACCENTED_SYLLABLE_SHARE:.0%} of letter tokens, UNREADABLE_TEXT unless "
-        f">= {ENGLISH_MIN_FUNCTION_WORD_SHARE:.0%} of ASCII letter tokens are English function "
-        "words; otherwise valid / denominator as in 5.2(c).",
+        "### ASCII non-syllable tokens on the kept extraction",
         "",
         *_ascii_rows([*samples, *synthetic]),
         "",
@@ -907,7 +893,7 @@ def render_tables(
     if garbage:
         out += [
             "",
-            "### Broken-font ASCII garbage made from the word_style fixture text",
+            "### Broken-font ASCII garbage made from the word_style fixture text, step 5",
             "",
             *_garbage_rows(garbage),
         ]

@@ -36,6 +36,15 @@ y yêm yên yêng yêt yêu
 """
 RHYMES = frozenset(_RHYMES.split())
 
+# English function words for the readability gate (ARCHITECTURE 5.2, "other" branch). Fixed list:
+# common English text has many of them, broken-font ASCII garbage almost none (findings 9.5).
+_ENGLISH_FUNCTION_WORDS_TEXT = """
+the of and to a in is it that for on with as are was be by this an at from or not have has
+which can we you they their its these will but all if more also used use when there been
+other one each such than into
+"""
+ENGLISH_FUNCTION_WORDS = frozenset(_ENGLISH_FUNCTION_WORDS_TEXT.split())
+
 _EDGE_PUNCT = re.compile(r"^[^\w]+|[^\w]+$")
 _INNER_PUNCT = re.compile(r"[-/]")
 _HAS_DIGIT = re.compile(r"\d")
@@ -92,8 +101,18 @@ def clean(token: str) -> str:
     return _EDGE_PUNCT.sub("", unicodedata.normalize("NFC", token))
 
 
+def is_function_word(token: str) -> bool:
+    """An English function word (``The``, ``of,``), after stripping edge punctuation."""
+    return clean(token).lower() in ENGLISH_FUNCTION_WORDS
+
+
+def is_accented_syllable(token: str) -> bool:
+    """A valid syllable with a non-ASCII letter (tone mark, â ă ê ô ơ ư, đ)."""
+    return classify(token) is TokenKind.VALID and not clean(token).isascii()
+
+
 def is_ascii_wordlike(token: str, max_len: int) -> bool:
-    """ARCHITECTURE 5.2(a): ASCII letters only, at least one vowel, at most ``max_len`` long."""
+    """Retired rule 5.2(a), kept to describe samples: ASCII letters only, a vowel, short."""
     word = clean(token)
     return (
         word.isascii()
