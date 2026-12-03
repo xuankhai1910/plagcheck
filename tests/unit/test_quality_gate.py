@@ -29,6 +29,7 @@ from plagcheck.engine.models import (
     Line,
     Page,
     PlagcheckError,
+    QualityReport,
     TextQuality,
     Word,
 )
@@ -310,34 +311,47 @@ def test_gate_logs_numbers_but_no_text(monkeypatch: pytest.MonkeyPatch) -> None:
 # ----------------------------------------------------------------------------- synthetic PDFs
 
 # Fixtures whose pdfplumber extraction is good enough never call pdftotext (xpdf on the host).
-_HOST_FIXTURES = ["word_style", "latex_style", "blank_pages", "scanned", "encrypted"]
+_HOST_FIXTURES = [
+    "word_style",
+    "latex_style",
+    "figure_heavy",
+    "blank_40",
+    "blank_pages",
+    "scanned",
+    "vector_text",
+    "encrypted",
+    "owner_password",
+]
 
 
-def _expected(pdf: Path) -> str | None:
-    truth: dict[str, Any] = json.loads(pdf.with_suffix(".truth.json").read_text(encoding="utf-8"))
-    expected: str | None = truth["expected_error"]
-    return expected
+def _truth(pdf: Path) -> dict[str, Any]:
+    data: dict[str, Any] = json.loads(pdf.with_suffix(".truth.json").read_text(encoding="utf-8"))
+    return data
 
 
-def _verdict(pdf: Path, password: str | None = None) -> tuple[str | None, Extractor | None]:
+def _check_fixture(pdf: Path) -> None:
+    """Verdict, reason and pages without text as the fixture's truth says."""
+    expected = _truth(pdf)
+    error: str | None = None
+    reason: str | None = None
+    report: QualityReport | None
     try:
-        result = extract_checked(pdf, SETTINGS, password)
+        report = extract_checked(pdf, SETTINGS).report
     except PlagcheckError as exc:
-        return exc.error_code.value, exc.report.extractor if exc.report else None
-    return None, result.extractor
+        error, reason, report = exc.error_code.value, exc.reason, exc.report
+    assert (error, reason) == (expected["expected_error"], expected["expected_reason"])
+    if expected["pages_without_text"] is not None:
+        assert report is not None and report.pages_without_text == expected["pages_without_text"]
 
 
 @pytest.mark.parametrize("name", _HOST_FIXTURES)
 def test_fixtures_without_fallback(synthetic_pdfs: dict[str, Path], name: str) -> None:
-    pdf = synthetic_pdfs[name]
-    error, extractor = _verdict(pdf)
-    assert error == _expected(pdf)
-    if error is None:
-        assert extractor is PLUMBER
+    _check_fixture(synthetic_pdfs[name])
 
 
 def test_encrypted_fixture_passes_with_its_password(synthetic_pdfs: dict[str, Path]) -> None:
-    assert _verdict(synthetic_pdfs["encrypted"], ENCRYPTED_USER_PASSWORD) == (None, PLUMBER)
+    result = extract_checked(synthetic_pdfs["encrypted"], SETTINGS, ENCRYPTED_USER_PASSWORD)
+    assert result.extractor is PLUMBER
 
 
 def test_too_large_before_any_measurement(synthetic_pdfs: dict[str, Path]) -> None:
@@ -349,9 +363,27 @@ def test_too_large_before_any_measurement(synthetic_pdfs: dict[str, Path]) -> No
 
 
 @pytest.mark.docker
-def test_every_fixture_meets_its_expected_verdict(synthetic_pdfs: dict[str, Path]) -> None:
+def test_every_fixture_meets_its_truth(synthetic_pdfs: dict[str, Path]) -> None:
     for name, pdf in synthetic_pdfs.items():
-        assert _verdict(pdf)[0] == _expected(pdf), name
+        try:
+            _check_fixture(pdf)
+        except AssertionError as exc:
+            raise AssertionError(name) from exc
+
+
+@pytest.mark.docker
+def test_q1_fixtures_take_the_expected_branch(synthetic_pdfs: dict[str, Path]) -> None:
+    """Measured 2026-12-03 (findings 9.9); garbage_english has a thin margin, by design."""
+    with pytest.raises(PlagcheckError) as caught:
+        extract_checked(synthetic_pdfs["garbage_english"], SETTINGS)
+    kept = caught.value.report.kept if caught.value.report else None
+    assert kept is not None and kept.branch is Branch.OTHER
+    assert (kept.function_word_share or 0.0) < QUALITY.min_function_word_ratio
+    code = extract_checked(synthetic_pdfs["code_heavy"], SETTINGS).report.kept
+    assert code is not None and code.branch is Branch.VIETNAMESE
+    # ~13% Vietnamese summary: accented syllables reach 10% of L, so the vi branch judges it.
+    english = extract_checked(synthetic_pdfs["english"], SETTINGS).report.kept
+    assert english is not None and english.branch is Branch.VIETNAMESE
 
 
 @pytest.mark.docker

@@ -49,7 +49,7 @@ Nguyên tắc: engine + eval trước, service sau. Mỗi milestone kết thúc 
   - Mọi ngưỡng lấy từ `config.py`, nhóm `quality` (đã thêm `min_accented_syllable_ratio`, `min_function_word_ratio`,
     `extractor_switch_min_gain`, nhãn TẠM).
   - Spike `eval/extract_spike.py` gọi lại hàm cổng của engine, không giữ bản cài đặt thứ hai.
-- [ ] **6. Fixture mới trong `tests/fixtures/make_pdfs.py`** (xem bảng fixture bên dưới).
+- [x] **6. Fixture mới trong `tests/fixtures/make_pdfs.py`** (xem bảng fixture bên dưới). Số đo: findings mục 9.9.
 - [ ] **7. `normalize.py`.**
   - NFC, thống nhất kiểu bỏ dấu (`hoà` = `hòa`, `thuỷ` = `thủy`), lowercase, bỏ dấu câu, số → `<num>`.
   - Ligature U+FB00–FB06 (pdftotext giữ nguyên `ﬁ`).
@@ -81,19 +81,19 @@ Nguyên tắc: engine + eval trước, service sau. Mỗi milestone kết thúc 
 | Fixture | Nội dung | Kết quả phải ra | Trạng thái |
 |---|---|---|---|
 | `word_style`, `latex_style` | Đồ án tổng hợp đủ vùng, LaTeX không có ký tự dấu cách, `ﬁ`, NFD, gạch nối | OK; vùng khớp truth | có |
-| `figure_heavy` | ~40% số trang là trang hình (ảnh phủ 20–60% trang, caption ngắn) | OK, `pages_without_text` = số trang hình | mới |
-| `blank_40` | ~40% trang trắng xen giữa trang chữ | OK, `pages_without_text` đúng | mới |
+| `figure_heavy` | ~40% số trang là trang hình (ảnh phủ 20–60% trang, caption ngắn) | OK, `pages_without_text` = số trang hình | có |
+| `blank_40` | ~40% trang trắng xen giữa trang chữ | OK, `pages_without_text` đúng | có |
 | `blank_pages` | 80% trang trắng (bản xem trước chưa tải hết) | SCANNED_PDF (`no_text_layer`) | có |
 | `scanned` | Mỗi trang là một ảnh | SCANNED_PDF (`image_pages`) | có |
-| `vector_text` | Trang chỉ có nét vẽ vector mô phỏng dòng chữ, không có lớp chữ, không ảnh | SCANNED_PDF (`no_text_layer`) | mới |
+| `vector_text` | Trang chỉ có nét vẽ vector mô phỏng dòng chữ, không có lớp chữ, không ảnh | SCANNED_PDF (`no_text_layer`) | có |
 | `legacy_tcvn3` | Font mã cũ TCVN3 | UNREADABLE_TEXT | có |
-| `ascii_garbage` | Chữ tiếng Việt qua ánh xạ "glyph → chữ ASCII ngẫu nhiên" (ca khó nhất của findings 9.5), in thành PDF | UNREADABLE_TEXT | mới |
-| `garbage_english` | Thân bài là rác ASCII (≥ 80% token), kèm abstract và tài liệu tham khảo tiếng Anh thật (Q1) | UNREADABLE_TEXT | mới |
-| `english` | ~85% đoạn tiếng Anh viết mới + tóm tắt tiếng Việt | OK | mới |
-| `code_heavy` | Tiếng Việt có ~30% token là code (Q1) | OK | mới |
+| `ascii_garbage` | Chữ tiếng Việt qua ánh xạ "glyph → chữ ASCII ngẫu nhiên" (ca khó nhất của findings 9.5), in thành PDF | UNREADABLE_TEXT | có |
+| `garbage_english` | Thân bài là rác ASCII (≥ 80% token), kèm abstract và tài liệu tham khảo tiếng Anh thật (Q1) | UNREADABLE_TEXT | có |
+| `english` | ~85% đoạn tiếng Anh viết mới + tóm tắt tiếng Việt | OK (đo được: nhánh `vi`, findings 9.9) | có |
+| `code_heavy` | Tiếng Việt có ~30% token là code (Q1) | OK | có |
 | `encrypted` | Cần user password | ENCRYPTED_PDF; có mật khẩu thì OK | có |
-| `owner_password` | Chỉ có owner password (mở được, cấm copy), rất hay gặp ở đồ án | OK | mới |
-| (unit test) | Vượt dung lượng / số trang (giới hạn hạ thấp trong test) | TOO_LARGE | mới |
+| `owner_password` | Chỉ có owner password (mở được, cấm copy), rất hay gặp ở đồ án | OK | có |
+| (unit test) | Vượt dung lượng / số trang (giới hạn hạ thấp trong test) | TOO_LARGE | có |
 
 Token `(cid:N)` chưa có fixture: ReportLab không sinh được font thiếu ToUnicode. Thay vào đó, test `normalize.py` bằng danh sách từ.
 Test của fixture `garbage_english` và `code_heavy` kiểm cả thành phần của chúng (tỷ lệ token rác ≥ 80%, tỷ lệ token code ≈ 30%),

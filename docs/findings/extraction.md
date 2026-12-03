@@ -8,7 +8,7 @@ Chỗ nào ghi *thử tay* là số đo bằng script tạm, **không** nằm tr
 
 Mục 1–7 là kết quả M0 trên 30 mẫu S01–S30 (bản in từ trình xem web). Mục 8–9 bổ sung sau khi duyệt M0:
 3 PDF gốc S31–S33 và mô phỏng cổng chất lượng ARCHITECTURE 5.2. Mục 9.8 là mô phỏng lại sau khi chủ dự án trả lời Q1/Q6
-(2026-12-03). Phụ lục là bảng của lần chạy mới nhất (luật Q1/Q6); bảng có cột luật (a) cũ nằm trong file này ở commit `f7084cd`.
+(2026-12-03); mục 9.9 đo cổng của engine trên fixture của M1. Phụ lục là bảng của lần chạy mới nhất (luật Q1/Q6); bảng có cột luật (a) cũ nằm trong file này ở commit `f7084cd`.
 Trong đó dòng từng mẫu S01–S30 giống hệt lần M0 trừ cột thời gian; số tổng hợp (trung vị, tốc độ) tính trên 26 mẫu có chữ
 nên khác mục 4. Bảng của lần M0 nằm trong file này ở commit `eefbefd`.
 
@@ -516,6 +516,42 @@ Nhận xét:
     `D` / `L` (ví dụ dấu chấm dẫn của mục lục thành chữ). Bảng đầy đủ ở phụ lục, mục cuối.
   - Số trang có tỷ lệ hợp lệ < 80% (stats của Q1, điểm 7) cũng không thấy trang rác ASCII, cùng lý do.
   - Đây là ca "một phần font hỏng", chưa gặp trên 33 mẫu thật. Sửa nó là thay đổi thuật toán lõi: chờ chủ dự án quyết (báo cáo M1).
+
+### 9.9 Fixture của cổng chất lượng (M1 task 6), đo bằng cổng của engine
+
+Ngày đo: 2026-12-03. Cổng thật `extract_checked` (`engine/extract/quality.py`, có pdftotext `-bbox-layout`) chạy trong Docker
+trên 14 fixture của `tests/fixtures/make_pdfs.py`. Số đo *thử tay* (script tạm); `make gate-check` (task 10) sẽ in lại.
+Các tính chất chính có test: `tests/unit/test_make_pdfs.py` (thành phần) và `tests/unit/test_quality_gate.py` (verdict, lý do, nhánh).
+Tỷ lệ theo bảng ARCHITECTURE 5.2; "thành phần" là tỷ lệ token của truth thuộc dòng rác / tiếng Anh / code.
+
+| fixture | trang | verdict | lý do | nhánh | extractor (bản kia: tỷ lệ thô) | thô | D/L | có dấu/L | hợp lệ/D | hư từ/L | trang không chữ | thành phần |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| word_style | 9 | OK | - | vi | pdfplumber | 96,3% | 96,3% | 87,1% | 100,0% | 0,5% | 0 | - |
+| latex_style | 9 | OK | - | vi | pdfplumber | 96,3% | 96,3% | 87,1% | 100,0% | 0,5% | 0 | - |
+| figure_heavy | 10 | OK | - | vi | pdfplumber | 98,1% | 98,1% | 88,4% | 100,0% | 0,4% | 4 | - |
+| blank_40 | 10 | OK | - | vi | pdfplumber | 98,3% | 98,3% | 88,8% | 100,0% | 0,2% | 4 | - |
+| blank_pages | 10 | SCANNED_PDF | no_text_layer | - | - | - | - | - | - | - | 8 | - |
+| scanned | 3 | SCANNED_PDF | image_pages | - | - | - | - | - | - | - | 3 | - |
+| vector_text | 3 | SCANNED_PDF | no_text_layer | - | - | - | - | - | - | - | 3 | - |
+| legacy_tcvn3 | 2 | UNREADABLE_TEXT | low_syllable_ratio | vi | pdfplumber (pdftotext: 29,3%) | 29,3% | 92,6% | 17,1% | 31,6% | 0,4% | 0 | - |
+| ascii_garbage | 2 | UNREADABLE_TEXT | not_vietnamese_or_english | other | pdfplumber (pdftotext: 3,9%) | 3,9% | 3,9% | 0,0% | 100,0% | 0,5% | 0 | rác 100% |
+| garbage_english | 4 | UNREADABLE_TEXT | not_vietnamese_or_english | other | pdfplumber (pdftotext: 6,4%) | 6,4% | 6,4% | 0,0% | 100,0% | **6,1%** | 0 | rác 81,9%, tiếng Anh 18,1% |
+| english | 2 | OK | - | **vi** | pdfplumber (pdftotext: 37,7%) | 37,7% | 37,7% | 11,9% | 100,0% | 40,3% | 0 | tiếng Anh 86,7% |
+| code_heavy | 2 | OK | - | vi | pdfplumber (pdftotext: 77,2%) | 77,2% | 77,2% | 69,1% | 100,0% | 2,7% | 0 | code 28,5% |
+| encrypted | 1 | ENCRYPTED_PDF | password_required | - | - | - | - | - | - | - | - | - |
+| owner_password | 1 | OK | - | vi | pdfplumber | 95,3% | 95,3% | 86,8% | 100,0% | 0,4% | 0 | - |
+
+- Mọi fixture ra đúng verdict, lý do và số trang không chữ ghi trong truth.
+- **`garbage_english`: tỷ lệ hư từ 6,1%, ngưỡng 10%, lề 3,9 điểm.** Thân bài rác chiếm 81,9% token (yêu cầu ≥ 80%).
+  Fixture không được chỉnh để nới lề (PLAN M1). Khoảng một phần ba token của phần tiếng Anh thật (abstract + 4 tài liệu tham khảo) là hư từ;
+  nếu phần tiếng Anh chiếm khoảng 30% token thay vì 18%, tài liệu sẽ qua cổng dù 70% là rác.
+- **`english` rơi vào nhánh `vi`, không phải `other`.** Tóm tắt tiếng Việt chiếm 13% token, đủ để âm tiết có dấu đạt 11,9% `L` (ngưỡng 10%).
+  Từ tiếng Anh trùng dạng âm tiết (`the`, `a`, `to`, `in`, `be`…) nằm trong `D`, nên `D` / `L` = 37,7% (ngưỡng 30%).
+  Tài liệu vẫn qua vì token ASCII không bao giờ là "không hợp lệ" (hợp lệ / `D` = 100%).
+  Nhánh `other` với tài liệu đạt chỉ có unit test; cần PDF tiếng Anh thật (Q4) để đo.
+- `code_heavy`: tỷ lệ thô 77,2% < 80% làm pdftotext chạy; hai bản cùng qua, pdftotext không hơn 2 điểm, nên giữ pdfplumber (có font cho vùng `code`).
+- `legacy_tcvn3`: chữ hoa có dấu không có trong bảng mã TCVN3 của fixture nên vẫn là Unicode, đủ 17,1% âm tiết có dấu: nhánh `vi`, trượt vì tỷ lệ hợp lệ.
+- `owner_password`: pdfplumber và pdftotext (poppler 25.03) đều đọc được file chỉ có owner password (cấm copy); poppler bỏ qua quyền copy.
 
 ## Phụ lục: bảng số do script sinh ra (lần chạy sau Q1/Q6, 33 mẫu)
 

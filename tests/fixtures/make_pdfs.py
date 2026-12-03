@@ -1,15 +1,26 @@
 """Generate synthetic Vietnamese thesis PDFs with ground truth, for tests and the extraction spike.
 
 Every PDF gets a sidecar ``<name>.truth.json`` listing each drawn line with its page and zone, so
-later milestones can measure extraction and zone labelling against known answers.
+later milestones can measure extraction and zone labelling against known answers. The truth also
+holds the verdict of the quality gate (ARCHITECTURE.md §5.2): ``expected_error``,
+``expected_reason`` and ``pages_without_text``.
 
-Documents:
-  word_style      Word-like export: one text run per line, real space characters.
-  latex_style     LaTeX-like export: every word placed on its own, no space character anywhere.
-  scanned         Every page is a single raster image, no text layer   -> SCANNED_PDF
-  blank_pages     2 text pages then 8 empty pages (truncated preview)   -> SCANNED_PDF today
-  encrypted       Needs a user password                                -> ENCRYPTED_PDF
-  legacy_tcvn3    Vietnamese typed in a TCVN3 (.VnTime) font: garbage  -> UNREADABLE_TEXT
+Documents (expected verdict, and reason where the gate gives one):
+  word_style      Word-like export: one text run per line, real space characters.       OK
+  latex_style     LaTeX-like export: every word placed on its own, no space character.   OK
+  figure_heavy    4 of 10 pages are a figure (image over 25-55% of the page) + caption.  OK
+  blank_40        4 of 10 pages are empty, between text pages.                           OK
+  blank_pages     2 text pages then 8 empty pages (truncated preview)   SCANNED_PDF  no_text_layer
+  scanned         Every page is a single raster image, no text layer    SCANNED_PDF  image_pages
+  vector_text     Lines of "glyphs" drawn as vector strokes, no text    SCANNED_PDF  no_text_layer
+  legacy_tcvn3    Vietnamese typed in a TCVN3 (.VnTime) font: garbage   UNREADABLE_TEXT
+  ascii_garbage   Each glyph extracts as a random ASCII letter          UNREADABLE_TEXT
+  garbage_english ASCII-garbage body (>= 80% of tokens), English abstract and references
+                                                                        UNREADABLE_TEXT
+  english         ~85% English text, Vietnamese summary                                  OK
+  code_heavy      Vietnamese with ~30% of the tokens in code listings                    OK
+  encrypted       Needs a user password                                 ENCRYPTED_PDF
+  owner_password  Owner password only (copying forbidden): opens without a password      OK
 
 ReportLab is a dev-only dependency and may only be imported under tests/fixtures/ (DECISIONS.md).
 
@@ -21,7 +32,9 @@ from __future__ import annotations
 import argparse
 import io
 import json
+import random
 import re
+import string
 import struct
 import unicodedata
 import zlib
@@ -115,6 +128,7 @@ class Heading:
     text: str
     zone: Zone = "body"
     centered: bool = False
+    variant: str | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -163,6 +177,8 @@ class Truth:
     hyphenated_words: list[str] = field(default_factory=list)
     password: str | None = None  # user password of an encrypted fixture
     notes: str = ""
+    expected_reason: str | None = None  # PlagcheckError.reason of the quality gate
+    pages_without_text: int | None = None  # near-empty pages, when the gate gets that far
 
     def write(self, path: Path) -> None:
         path.write_text(json.dumps(asdict(self), ensure_ascii=False, indent=1), encoding="utf-8")
@@ -425,13 +441,13 @@ class Writer:
             case PageBreak():
                 if self.page_has_content:
                     self.break_page()
-            case Heading(text, zone, centered):
+            case Heading(text, zone, centered, variant):
                 self._new_line(LEADING * 1.5)
                 if centered:
                     self.draw(PAGE_W / 2, self.y, text, "Serif-Bold", BODY_SIZE + 1, "center")
                 else:
                     self.draw(MARGIN_L, self.y, text, "Serif-Bold", BODY_SIZE)
-                self._record(zone, text)
+                self._record(zone, text, variant)
             case Para(text, zone, variant):
                 drawn = unicodedata.normalize("NFD", text) if variant == "nfd" else text
                 for line in self.wrap(drawn, "Serif", BODY_SIZE):
@@ -461,6 +477,17 @@ class Writer:
                 self.draw(PAGE_W - MARGIN_R, self.y, number, "Serif", BODY_SIZE, "right")
                 self._record(zone, f"{title} {dots} {number}")
 
+    def figure(self, caption: str, coverage: float) -> None:
+        """A figure page: an image over ``coverage`` of the page area, a short caption below."""
+        height = coverage * PAGE_W * PAGE_H / TEXT_W
+        bottom = PAGE_H - MARGIN_T - height
+        image = ImageReader(io.BytesIO(_gray_png(300, 200)))
+        self.c.drawImage(image, MARGIN_L, bottom, width=TEXT_W, height=height)
+        self.y = bottom - LEADING
+        self.draw(PAGE_W / 2, self.y, caption, "Serif", BODY_SIZE - 1, "center")
+        self._record("caption", caption)
+        self.page_has_content = True
+
     def cover(self) -> None:
         self.y = PAGE_H - 140
         for i, text in enumerate(COVER):
@@ -485,7 +512,9 @@ def _canvas(path: Path, encrypt: StandardEncryption | None = None) -> Canvas:
 
 def _thesis(style: Style) -> Builder:
     def build(path: Path, fonts: dict[str, str]) -> Truth:
-        truth = Truth(path.stem, style, None, fonts, hyphenated_words=["relational"])
+        truth = Truth(
+            path.stem, style, None, fonts, hyphenated_words=["relational"], pages_without_text=0
+        )
         w = Writer(_canvas(path), style, truth, decorate=True)
         w.cover()
         w.break_page()
@@ -524,7 +553,16 @@ def build_scanned(path: Path, fonts: dict[str, str]) -> Truth:
         c.drawImage(image, 30, 30, width=PAGE_W - 60, height=PAGE_H - 60)
         c.showPage()
     c.save()
-    return Truth(path.stem, None, "SCANNED_PDF", fonts, pages, notes="image-only pages")
+    return Truth(
+        path.stem,
+        None,
+        "SCANNED_PDF",
+        fonts,
+        pages,
+        notes="image-only pages",
+        expected_reason="image_pages",
+        pages_without_text=pages,
+    )
 
 
 def build_blank_pages(path: Path, fonts: dict[str, str]) -> Truth:
@@ -534,6 +572,8 @@ def build_blank_pages(path: Path, fonts: dict[str, str]) -> Truth:
         "SCANNED_PDF",
         fonts,
         notes="2 text pages + 8 empty pages, like a truncated web preview printed to PDF",
+        expected_reason="no_text_layer",
+        pages_without_text=8,
     )
     w = Writer(_canvas(path), "word", truth, decorate=False)
     for block in CHAPTER_1:
@@ -556,6 +596,7 @@ def build_encrypted(path: Path, fonts: dict[str, str]) -> Truth:
         fonts,
         password=ENCRYPTED_USER_PASSWORD,
         notes="user password required",
+        expected_reason="password_required",
     )
     w = Writer(_canvas(path, enc), "word", truth, decorate=False)
     for block in CHAPTER_1:
@@ -585,6 +626,8 @@ def build_legacy_tcvn3(path: Path, fonts: dict[str, str]) -> Truth:
         "UNREADABLE_TEXT",
         fonts,
         notes="text drawn as TCVN3 byte values; truth lines hold the garbled text",
+        expected_reason="low_syllable_ratio",
+        pages_without_text=0,
     )
     w = Writer(_canvas(path), "word", truth, decorate=False)
     for block in (*CHAPTER_1, *CHAPTER_2, *CHAPTER_3):
@@ -594,13 +637,351 @@ def build_legacy_tcvn3(path: Path, fonts: dict[str, str]) -> Truth:
     return truth
 
 
+# ----------------------------------------------------------------------------- M1 gate fixtures
+
+# Seed of the random strokes of vector_text and of the broken-font map of ascii_garbage.
+GARBAGE_SEED = 7
+
+CHAPTER_PARAS: tuple[Para, ...] = tuple(
+    b for b in (*CHAPTER_1, *CHAPTER_2, *CHAPTER_3) if isinstance(b, Para)
+)
+PARAS_PER_TEXT_PAGE = (2, 2, 2, 1, 1, 1)  # the 9 chapter paragraphs over 6 text pages
+
+FIGURES: tuple[tuple[str, float], ...] = (  # caption (< 50 characters), image share of the page
+    ("Hình 1.1: Giao diện trang chủ", 0.25),
+    ("Hình 2.1: Sơ đồ use case tổng quát", 0.40),
+    ("Hình 2.2: Sơ đồ lớp của hệ thống", 0.55),
+    ("Hình 3.1: Biểu đồ lượt mượn theo tháng", 0.35),
+)
+
+
+def _paged(path: Path, truth: Truth, layout: str) -> Truth:
+    """One page per letter of ``layout``: T = chapter paragraphs, F = figure page, B = blank."""
+    w = Writer(_canvas(path), "word", truth, decorate=False)
+    paras = iter(CHAPTER_PARAS)
+    counts = iter(PARAS_PER_TEXT_PAGE)
+    figures = iter(FIGURES)
+    for i, kind in enumerate(layout):
+        if i:
+            w.break_page()
+        if kind == "T":
+            for _ in range(next(counts)):
+                w.block(next(paras))
+        elif kind == "F":
+            w.figure(*next(figures))
+    truth.page_count = w.finish()
+    return truth
+
+
+def build_figure_heavy(path: Path, fonts: dict[str, str]) -> Truth:
+    truth = Truth(
+        path.stem,
+        "word",
+        None,
+        fonts,
+        pages_without_text=4,
+        notes="4 figure pages (image 25-55% of the page, caption only) out of 10",
+    )
+    return _paged(path, truth, "TFTFTFTFTT")
+
+
+def build_blank_40(path: Path, fonts: dict[str, str]) -> Truth:
+    truth = Truth(
+        path.stem,
+        "word",
+        None,
+        fonts,
+        pages_without_text=4,
+        notes="4 empty pages out of 10, between text pages",
+    )
+    return _paged(path, truth, "TBTBTBTBTT")
+
+
+def build_vector_text(path: Path, fonts: dict[str, str]) -> Truth:
+    """Text converted to outlines: every "glyph" is a few strokes, no text layer, no image."""
+    rng = random.Random(GARBAGE_SEED)
+    c = _canvas(path)
+    pages = 3
+    c.setLineWidth(0.7)
+    for _ in range(pages):
+        y = PAGE_H - MARGIN_T
+        while y > MARGIN_B:
+            x = MARGIN_L
+            while x < PAGE_W - MARGIN_R - 40:
+                for _letter in range(rng.randint(2, 7)):
+                    c.line(x, y, x, y + 8)
+                    c.line(x, y, x + 5, y + rng.choice((0, 4, 8)))
+                    x += 6.5
+                x += 5
+            y -= LEADING
+        c.showPage()
+    c.save()
+    return Truth(
+        path.stem,
+        None,
+        "SCANNED_PDF",
+        fonts,
+        pages,
+        expected_reason="no_text_layer",
+        pages_without_text=pages,
+        notes="glyphs drawn as vector strokes: no characters, no images",
+    )
+
+
+def glyph_garbage(texts: Sequence[str], seed: int = GARBAGE_SEED) -> Callable[[str], str]:
+    """A broken font whose every glyph extracts as a random ASCII letter: a seeded map of each
+    character of ``texts`` (lowercased). Findings 9.5: the hardest case for the readability rule,
+    because some garbage spells valid unaccented syllables by chance."""
+    rng = random.Random(seed)
+    alphabet = sorted({c for t in texts for c in unicodedata.normalize("NFC", t.lower())})
+    to_letter = {c: rng.choice(string.ascii_letters) for c in alphabet if not c.isspace()}
+
+    def garble(text: str) -> str:
+        return "".join(to_letter.get(c, c) for c in unicodedata.normalize("NFC", text.lower()))
+
+    return garble
+
+
+def _garbled_chapters(garble: Callable[[str], str]) -> list[Block]:
+    blocks: list[Block] = []
+    for b in (*CHAPTER_1, *CHAPTER_2, *CHAPTER_3):
+        if isinstance(b, Heading):
+            blocks.append(Heading(garble(b.text), variant="garbage"))
+        elif isinstance(b, Para):
+            blocks.append(Para(garble(b.text), variant="garbage"))
+    return blocks
+
+
+def _chapter_texts() -> list[str]:
+    return [b.text for b in (*CHAPTER_1, *CHAPTER_2, *CHAPTER_3) if isinstance(b, Heading | Para)]
+
+
+def _write(
+    path: Path, truth: Truth, blocks: Sequence[Block], encrypt: StandardEncryption | None = None
+) -> Truth:
+    w = Writer(_canvas(path, encrypt), "word", truth, decorate=False)
+    for block in blocks:
+        w.block(block)
+    truth.page_count = w.finish()
+    return truth
+
+
+def build_ascii_garbage(path: Path, fonts: dict[str, str]) -> Truth:
+    truth = Truth(
+        path.stem,
+        "word",
+        "UNREADABLE_TEXT",
+        fonts,
+        expected_reason="not_vietnamese_or_english",
+        pages_without_text=0,
+        notes="chapters 1-3 through a glyph -> random ASCII letter map; truth holds the garbage",
+    )
+    return _write(path, truth, _garbled_chapters(glyph_garbage(_chapter_texts())))
+
+
+ENGLISH_ABSTRACT = (
+    "This thesis presents a web application for managing the library of a university faculty. "
+    "The system stores books, readers and loans in a relational database and is built with "
+    "ASP.NET Core and SQL Server. Librarians can register new books, issue and return loans and "
+    "produce monthly reports, while readers can search the catalogue and reserve a book from "
+    "their phone. A trial of two months in the library of the faculty shows that the time "
+    "needed to issue a loan fell from about five minutes to less than one minute."
+)
+ENGLISH_REFERENCES = (
+    "[1] Elmasri, R. and Navathe, S. B. (2016), Fundamentals of Database Systems, Pearson.",
+    "[2] Fowler, M. (2002), Patterns of Enterprise Application Architecture, Addison-Wesley.",
+    "[3] Sommerville, I. (2015), Software Engineering, 10th edition, Pearson.",
+    "[4] Microsoft (2024), ASP.NET Core documentation.",
+)
+
+
+def build_garbage_english(path: Path, fonts: dict[str, str]) -> Truth:
+    """Q1, point 4: a garbage body must fail even with real English around it."""
+    truth = Truth(
+        path.stem,
+        "word",
+        "UNREADABLE_TEXT",
+        fonts,
+        expected_reason="not_vietnamese_or_english",
+        pages_without_text=0,
+        notes="English abstract and references around a glyph-garbage body (>= 80% of tokens)",
+    )
+    blocks: list[Block] = [
+        Heading("ABSTRACT", centered=True, variant="english"),
+        Para(ENGLISH_ABSTRACT, variant="english"),
+        PageBreak(),
+        *_garbled_chapters(glyph_garbage(_chapter_texts())),
+        PageBreak(),
+        Heading("REFERENCES", zone="references", centered=True, variant="english"),
+        *(Para(ref, zone="references", variant="english") for ref in ENGLISH_REFERENCES),
+    ]
+    return _write(path, truth, blocks)
+
+
+ENGLISH_BODY: tuple[Block, ...] = (
+    Heading("CHAPTER 1. INTRODUCTION", variant="english"),
+    Para(
+        "Libraries in small faculties are often run with paper registers and spreadsheets. A "
+        "librarian who wants to know whether a book is on the shelf has to look through several "
+        "notebooks, and the number of copies in stock is rarely up to date. This project replaces "
+        "these registers with a single web application that is used by the librarians at the "
+        "desk and by the readers at home.",
+        variant="english",
+    ),
+    Para(
+        "The application is written in C# with ASP.NET Core, and its data is kept in SQL Server. "
+        "Entity Framework Core maps the tables to classes, so that most of the code works with "
+        "objects rather than with queries. The interface is a set of server pages that also "
+        "work on a phone, which matters because many readers do not own a computer.",
+        variant="english",
+    ),
+    Heading("CHAPTER 2. ANALYSIS AND DESIGN", variant="english"),
+    Para(
+        "There are three kinds of users. The administrator manages accounts and the settings of "
+        "the system, such as the longest loan and the fine for each day of delay. The librarian "
+        "registers books, issues loans and records returns. The reader searches the catalogue, "
+        "reserves a book and can see the history of his or her own loans.",
+        variant="english",
+    ),
+    Para(
+        "A loan starts when the reader shows a valid card at the desk. The librarian checks the "
+        "state of the book, fills in the loan and the system lowers the number of copies left. "
+        "When the book comes back, the system computes the days of delay and the fine, if any, "
+        "and the copy becomes available again for the next reader in the queue.",
+        variant="english",
+    ),
+    Para(
+        "The database is in third normal form to avoid storing the same fact twice. Each book "
+        "has a unique code, a title, its authors, a publisher and a year. Each reader has a name, "
+        "a date of birth, an address and the date on which the card expires.",
+        variant="english",
+    ),
+    Heading("CHAPTER 3. RESULTS", variant="english"),
+    Para(
+        "The system was used in the library of the faculty for two months. Issuing a loan took "
+        "less than one minute instead of about five, and the librarians found the monthly "
+        "reports useful when they planned which books to buy. The next step is to suggest books "
+        "to readers from their past loans and to read barcodes with the camera of a phone.",
+        variant="english",
+    ),
+)
+VIETNAMESE_SUMMARY: tuple[Block, ...] = (
+    Heading("TÓM TẮT", centered=True),
+    Para(
+        "Đồ án xây dựng hệ thống quản lý thư viện cho khoa trên nền tảng web. Hệ thống giúp thủ "
+        "thư quản lý sách, lập phiếu mượn và phiếu trả, đồng thời giúp độc giả tra cứu và đặt "
+        "trước sách. Kết quả thử nghiệm cho thấy thời gian lập phiếu mượn giảm rõ rệt."
+    ),
+    PageBreak(),
+)
+
+
+def build_english(path: Path, fonts: dict[str, str]) -> Truth:
+    truth = Truth(
+        path.stem,
+        "word",
+        None,
+        fonts,
+        pages_without_text=0,
+        notes="~85% English text (variant english) after a Vietnamese summary",
+    )
+    return _write(path, truth, [*VIETNAMESE_SUMMARY, *ENGLISH_BODY])
+
+
+CODE_LISTINGS: tuple[Code, ...] = (
+    Code(
+        (
+            "public class LoanService",
+            "{",
+            "    private readonly LibraryContext _context;",
+            "    public LoanService(LibraryContext context) => _context = context;",
+            "    public async Task<Loan> CreateAsync(int readerId, int bookId)",
+            "    {",
+            "        var book = await _context.Books.FindAsync(bookId);",
+            "        if (book == null || book.Copies <= 0) return null;",
+            "        book.Copies -= 1;",
+            "        var loan = new Loan { ReaderId = readerId, BookId = bookId };",
+            "        _context.Loans.Add(loan);",
+            "        await _context.SaveChangesAsync();",
+            "        return loan;",
+            "    }",
+            "}",
+        )
+    ),
+    Code(
+        (
+            "SELECT b.Title, COUNT(l.Id) AS Loans",
+            "FROM Books b JOIN Loans l ON l.BookId = b.Id",
+            "WHERE l.CreatedAt >= @from AND l.CreatedAt < @to",
+            "GROUP BY b.Title ORDER BY Loans DESC;",
+        )
+    ),
+    Code(
+        (
+            "public decimal Fine(Loan loan, DateTime returnedAt)",
+            "{",
+            "    var late = (returnedAt - loan.DueAt).Days;",
+            "    return late > 0 ? late * _settings.FinePerDay : 0m;",
+            "}",
+        )
+    ),
+)
+
+
+def build_code_heavy(path: Path, fonts: dict[str, str]) -> Truth:
+    """Q1: code listings must not make a readable Vietnamese thesis fail the gate."""
+    truth = Truth(
+        path.stem,
+        "word",
+        None,
+        fonts,
+        pages_without_text=0,
+        notes="Vietnamese chapters with code listings, ~30% of the tokens in zone code",
+    )
+    p = CHAPTER_PARAS
+    listing = CODE_LISTINGS
+    # The page break keeps both pages full with either font set (Noto or Times/Courier).
+    blocks: list[Block] = [p[0], p[1], listing[0], PageBreak(), p[2], listing[1], p[3], listing[2]]
+    return _write(path, truth, blocks)
+
+
+def build_owner_password(path: Path, fonts: dict[str, str]) -> Truth:
+    """Copying forbidden by an owner password: common in theses, opens without a password."""
+    enc = StandardEncryption(
+        "",
+        ownerPassword="fixture-owner",
+        canPrint=1,
+        canModify=0,
+        canCopy=0,
+        canAnnotate=0,
+        strength=128,
+    )
+    truth = Truth(
+        path.stem,
+        "word",
+        None,
+        fonts,
+        pages_without_text=0,
+        notes="owner password only, copy and modify not allowed",
+    )
+    return _write(path, truth, CHAPTER_1, encrypt=enc)
+
+
 BUILDERS: dict[str, Builder] = {
     "word_style": _thesis("word"),
     "latex_style": _thesis("latex"),
-    "scanned": build_scanned,
+    "figure_heavy": build_figure_heavy,
+    "blank_40": build_blank_40,
     "blank_pages": build_blank_pages,
-    "encrypted": build_encrypted,
+    "scanned": build_scanned,
+    "vector_text": build_vector_text,
     "legacy_tcvn3": build_legacy_tcvn3,
+    "ascii_garbage": build_ascii_garbage,
+    "garbage_english": build_garbage_english,
+    "english": build_english,
+    "code_heavy": build_code_heavy,
+    "encrypted": build_encrypted,
+    "owner_password": build_owner_password,
 }
 
 

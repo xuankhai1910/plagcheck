@@ -240,3 +240,11 @@ def test_poppler_uses_the_user_password(synthetic_pdfs: dict[str, Path]) -> None
     assert poppler.extract(pdf, SETTINGS) is None
     pages = poppler.extract(pdf, SETTINGS, password=ENCRYPTED_USER_PASSWORD)
     assert pages and pages[0].lines
+
+
+@pytest.mark.docker
+def test_poppler_ignores_the_copy_restriction_of_an_owner_password(
+    synthetic_pdfs: dict[str, Path],
+) -> None:
+    pages = poppler.extract(synthetic_pdfs["owner_password"], SETTINGS)
+    assert pages and pages[0].lines
