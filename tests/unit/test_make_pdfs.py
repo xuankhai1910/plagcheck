@@ -11,9 +11,9 @@ from typing import Any
 import pdfplumber
 import pytest
 from pdfplumber.utils.exceptions import PdfminerException
-from tests.fixtures.make_pdfs import BUILDERS, ENCRYPTED_USER_PASSWORD, build_all
 
 from plagcheck.config import Settings
+from tests.fixtures.make_pdfs import BUILDERS, ENCRYPTED_USER_PASSWORD, build_all
 
 X_TOLERANCE = Settings(_env_file=None).extraction.x_tolerance
 

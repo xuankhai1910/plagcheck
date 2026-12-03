@@ -27,7 +27,7 @@ build-backend = "uv_build"
 [tool.ruff]
 line-length = 100
 target-version = "py312"
-src = ["src", "tests", "eval"]
+src = ["src", "."]  # first-party: plagcheck (src layout), tests.* and eval.* (repo root)
 extend-exclude = ["docs"]  # design docs hold illustrative pseudo-code, not project code
 
 [tool.ruff.lint]
@@ -49,7 +49,7 @@ python_version = "3.12"
 strict = true
 mypy_path = "src"
 explicit_package_bases = true
-files = ["src", "tests"]
+files = ["src", "tests", "eval"]
 plugins = ["pydantic.mypy"]
 
 [[tool.mypy.overrides]]

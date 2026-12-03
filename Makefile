@@ -7,7 +7,7 @@ COMPOSE ?= docker compose
 # Run a command in the dev image (poppler, Noto fonts, WeasyPrint libs) with the repo mounted.
 IN_DOCKER = $(COMPOSE) run --rm --build tools
 
-.PHONY: install lint fmt type test test-docker test-int check up down migrate fixtures
+.PHONY: install lint fmt type test test-docker test-int check up down migrate fixtures spike
 
 install:
 	$(UV) sync
@@ -41,6 +41,12 @@ check: lint type test
 # Synthetic Vietnamese PDFs + truth JSON into tests/fixtures/out (git-ignored).
 fixtures:
 	$(UV) run python tests/fixtures/make_pdfs.py tests/fixtures/out
+
+# Extraction spike (M0): pdfplumber vs poppler pdftotext on data/samples + synthetic fixtures.
+# Runs in the dev image only (poppler, Noto fonts). Outputs counts only into eval/out (git-ignored).
+spike:
+	$(IN_DOCKER) python tests/fixtures/make_pdfs.py tests/fixtures/out
+	$(IN_DOCKER) python -m eval.extract_spike --samples data/samples --fixtures tests/fixtures/out --out eval/out
 
 up:
 	$(COMPOSE) up -d --wait postgres redis
