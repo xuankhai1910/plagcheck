@@ -19,8 +19,8 @@ rồi báo kết quả qua webhook có chữ ký HMAC.
 3. **Ngoài phạm vi v1:** DOCX, PDF scan/OCR, semantic similarity, nguồn Internet, nhận diện trích dẫn hợp lệ. Không làm, kể cả "tiện tay".
 4. **Giữ ánh xạ token → từ gốc → (trang, bbox) suốt pipeline.** Không có ánh xạ này thì không làm được highlight.
 5. **Mọi ngưỡng/tham số nằm trong `config.py`** (pydantic-settings, đọc từ env): k=5, w=8, top_k=50, min_shared_hashes=3, sim 0.70/0.90, min_sentence_tokens=8, DF thresholds, RESULT_TTL, giới hạn file… Không hard-code số trong logic.
-6. **Không commit PDF thật.** `data/samples/`, `eval/datasets/`, `storage/` nằm trong `.gitignore`. Test dùng PDF tổng hợp do script sinh ra.
-7. **Giấy phép:** không thêm thư viện GPL chạy trong cùng process. PyMuPDF (AGPL) chỉ được dùng trong `report/highlight_pdf.py`. poppler chỉ gọi qua binary `pdftotext`. Không dùng underthesea/pyvi.
+6. **Không commit PDF thật.** `data/samples/`, `eval/datasets/`, `storage/` nằm trong `.gitignore`. Test dùng PDF tổng hợp do script sinh ra. Tên file mẫu thật có thể chứa họ tên + MSSV: không đưa vào commit, docs hay log; chỉ dùng mã ẩn danh `S01…`, bảng mã ↔ tên file ở `eval/out/` (git-ignored).
+7. **Thư viện PDF và tách từ:** PyMuPDF chỉ được dùng trong `report/highlight_pdf.py` để ghi highlight, **không** dùng để trích xuất text (dính ~11% ranh giới âm tiết trên PDF LaTeX). Không dùng underthesea/pyvi: token = âm tiết, không cần tách từ.
 8. **Không thêm dependency ngoài danh sách ở `docs/ARCHITECTURE.md` mục 9** mà chưa hỏi.
 
 ## 3. Cấu trúc repo (giữ đúng)

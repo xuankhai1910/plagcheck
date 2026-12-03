@@ -1,9 +1,10 @@
 """Import-boundary rules from AGENTS.md §2.7 and §3, checked statically on the source tree.
 
 - ``plagcheck.engine`` is pure: no service/report/cli, no DB, queue, web or PDF-rendering libs.
-- PyMuPDF (AGPL) may only be imported by ``plagcheck.report.highlight_pdf``.
+- PyMuPDF may only be imported by ``plagcheck.report.highlight_pdf``: its text extraction glues
+  ~11% of syllable boundaries on LaTeX PDFs, so it must never be used to extract text.
 - ReportLab is a dev dependency: only ``tests/fixtures/`` may import it.
-- GPL NLP libraries (underthesea, pyvi) are banned everywhere.
+- Word segmenters (underthesea, pyvi) are not used: tokens are syllables.
 """
 
 from __future__ import annotations
@@ -35,7 +36,7 @@ PYMUPDF = ("fitz", "pymupdf")
 PYMUPDF_ALLOWED_MODULES = frozenset({"plagcheck.report.highlight_pdf"})
 REPORTLAB = ("reportlab",)
 REPORTLAB_ALLOWED_PREFIX = "tests.fixtures"
-GPL_BANNED = ("underthesea", "pyvi")
+WORD_SEGMENTERS = ("underthesea", "pyvi")
 
 
 @dataclass(frozen=True, slots=True)
@@ -80,8 +81,8 @@ def find_violations(files: list[SourceFile]) -> list[str]:
                 violations.append(f"{f.module}: PyMuPDF only allowed in report/highlight_pdf.py")
             if _matches(name, REPORTLAB) and not _matches(f.module, (REPORTLAB_ALLOWED_PREFIX,)):
                 violations.append(f"{f.module}: reportlab only allowed in tests/fixtures/")
-            if _matches(name, GPL_BANNED):
-                violations.append(f"{f.module}: GPL library {name} is banned")
+            if _matches(name, WORD_SEGMENTERS):
+                violations.append(f"{f.module}: word segmenter {name} is not used")
     return violations
 
 
@@ -188,6 +189,6 @@ def test_reportlab_only_in_fixtures() -> None:
     assert len(find_violations([bad])) == 1
 
 
-def test_gpl_nlp_banned_everywhere() -> None:
+def test_word_segmenters_banned_everywhere() -> None:
     f = SourceFile("tests.unit.test_x", False, "from underthesea import word_tokenize\n")
     assert len(find_violations([f])) == 2  # 'underthesea' and 'underthesea.word_tokenize'

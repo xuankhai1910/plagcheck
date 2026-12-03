@@ -77,7 +77,7 @@ Service gồm 12 module. 4 module đầu là hạ tầng thông thường; modul
 
 - **Nhiệm vụ:** chuẩn hóa văn bản và cắt thành câu, **giữ ánh xạ về từ gốc và tọa độ trên PDF** (cần cho highlight).
 - **Cách làm:** Unicode NFC; thống nhất kiểu bỏ dấu (`hoà` = `hòa`, `thuỷ` = `thủy`); lowercase; bỏ dấu câu; số → token `<num>`. Cắt câu bằng luật (dấu `. ? ! ;` + danh sách viết tắt `TS.`, `v.v.`, `Tp.`) + ngắt ở đầu mục, bullet. Token = âm tiết (cách nhau bằng dấu cách), không cần tách từ.
-- **Thư viện:** tự viết (\~200 dòng) + `unicodedata`, `regex`. Không dùng underthesea ở v1 (giấy phép GPL-3, nặng, không cần).
+- **Thư viện:** tự viết (\~200 dòng) + `unicodedata`, `regex`. Không dùng underthesea/pyvi: token = âm tiết, không cần tách từ.
 
 ### 3.8 Fingerprinter
 
@@ -188,11 +188,11 @@ def check(pdf, opts):
 
 Chọn **pdfplumber** làm extractor chính: trên file `highlight_1.pdf` (90 trang, xuất từ LaTeX), PyMuPDF dính liền khoảng 11% ranh giới âm tiết, còn pdfplumber và poppler gần như đúng hoàn toàn.
 
-| Thư viện | Số token trích được | Từ bị dính | Có font + cỡ chữ + bbox | Giấy phép | Vai trò |
-| --- | --- | --- | --- | --- | --- |
-| PyMuPDF `get_text()` | 24.310 | \~2.900 (`thểnhầm`, `chỉđo`, `ngữnghĩa`) | Có | AGPL-3 | Chỉ dùng để ghi highlight + render trang |
-| poppler `pdftotext` | 27.252 | 1 | bbox có (`-bbox-layout`), font không | GPL (gọi binary) | Dự phòng, so chéo; \~0,1 s cho 90 trang |
-| pdfplumber `extract_words(x_tolerance=1.5)` | 27.214 | 1 | Có | MIT | **Extractor chính**; \~2 s cho 90 trang |
+| Thư viện | Số token trích được | Từ bị dính | Có font + cỡ chữ + bbox | Vai trò |
+| --- | --- | --- | --- | --- |
+| PyMuPDF `get_text()` | 24.310 | \~2.900 (`thểnhầm`, `chỉđo`, `ngữnghĩa`) | Có | Chỉ dùng để ghi highlight + render trang |
+| poppler `pdftotext` | 27.252 | 1 | bbox có (`-bbox-layout`), font không | Dự phòng, so chéo; \~0,1 s cho 90 trang |
+| pdfplumber `extract_words(x_tolerance=1.5)` | 27.214 | 1 | Có | **Extractor chính**; \~2 s cho 90 trang |
 
 Nguyên nhân: PDF từ LaTeX không chứa ký tự dấu cách; thư viện phải tự đoán khoảng trắng từ khoảng cách giữa các glyph, và dấu thanh chồng của tiếng Việt làm PyMuPDF đoán sai. Nếu đã dùng PyMuPDF để lấy text, 11% ranh giới từ sai sẽ phá shingle và làm tụt recall mà không ai biết vì sao.
 
@@ -308,22 +308,22 @@ Lưu ý: `highlight.pdf` chứa toàn văn bài của người nộp — .NET c�
 
 Python 3.12, chạy bằng Docker Compose với 5 container: `api`, `worker`, `beat`, `postgres`, `redis`. Không có search engine, vector DB hay GPU ở v1.
 
-| Lớp | Thư viện | Giấy phép | Ghi chú |
-| --- | --- | --- | --- |
-| API | FastAPI, Uvicorn, Pydantic v2 | MIT / BSD | OpenAPI tự sinh → .NET sinh client bằng NSwag/Kiota |
-| ORM + migration | SQLAlchemy 2, Alembic, psycopg 3 | MIT / LGPL |  |
-| DB | PostgreSQL 16+ | PostgreSQL | Sau này thêm pgvector trên cùng DB |
-| Queue | Celery + Redis (hoặc Valkey), Flower | BSD; Redis đã đổi giấy phép từ 2024, dùng nội bộ không ảnh hưởng, Valkey là BSD |  |
-| Trích xuất | pdfplumber (pdfminer.six) | MIT | Chính |
-|  | poppler-utils (`pdftotext`) | GPL, gọi binary | Dự phòng |
-| Highlight + render | PyMuPDF | AGPL-3 | Dùng nội bộ, không phân phối → thường ổn; cần tránh thì đổi sang pypdf (BSD) |
-| Chuẩn hóa, cắt câu | tự viết + `unicodedata`, `regex` | — |  |
-| Hash | xxhash | BSD | 64-bit, rất nhanh |
-| So khớp | rapidfuzz | MIT | LCS/Indel + vị trí khớp, viết bằng C++ |
-| Report | Jinja2 + WeasyPrint | BSD | Cần font tiếng Việt trong image |
-| CLI | Typer | MIT | `import-folder`, `reindex`, `stats` |
-| Log, test | structlog, pytest | MIT |  |
-| Triển khai | Docker Compose trên server nội bộ | — | 4–8 vCPU, 16 GB RAM, SSD ≥ 200 GB |
+| Lớp | Thư viện | Ghi chú |
+| --- | --- | --- |
+| API | FastAPI, Uvicorn, Pydantic v2 | OpenAPI tự sinh → .NET sinh client bằng NSwag/Kiota |
+| ORM + migration | SQLAlchemy 2, Alembic, psycopg 3 |  |
+| DB | PostgreSQL 16+ | Sau này thêm pgvector trên cùng DB |
+| Queue | Celery + Redis (image `redis` chính thức), Flower |  |
+| Trích xuất | pdfplumber (pdfminer.six) | Chính |
+|  | poppler-utils (`pdftotext -bbox-layout`, gọi binary) | Dự phòng |
+| Highlight + render | PyMuPDF | Chỉ ghi highlight + render trang; không dùng trích xuất text (mục 5) |
+| Chuẩn hóa, cắt câu | tự viết + `unicodedata`, `regex` |  |
+| Hash | xxhash | 64-bit, rất nhanh |
+| So khớp | rapidfuzz | LCS/Indel + vị trí khớp, viết bằng C++ |
+| Report | Jinja2 + WeasyPrint | Cần font tiếng Việt trong image |
+| CLI | Typer | `import-folder`, `reindex`, `stats` |
+| Log, test | structlog, pytest |  |
+| Triển khai | Docker Compose trên server nội bộ | 4–8 vCPU, 16 GB RAM, SSD ≥ 200 GB |
 
 Chưa dùng và lý do: OpenSearch/Elasticsearch (cần khi kho > \~100k tài liệu hoặc cần BM25), pgvector + embedding (phase semantic), underthesea/pyvi (chưa cần tách từ), MinIO (khi có nhiều node), Kubernetes (không cần ở quy mô này).
 

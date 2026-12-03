@@ -14,7 +14,7 @@ ENV PYTHONUNBUFFERED=1 \
     PATH=/opt/venv/bin:$PATH \
     IN_PLAGCHECK_IMAGE=1
 
-# poppler-utils: pdftotext fallback extractor (GPL; only ever run as a binary).
+# poppler-utils: pdftotext fallback extractor (run as a binary).
 # fonts-noto-*: Vietnamese glyphs for report.pdf. pango/harfbuzz: WeasyPrint runtime (M5).
 RUN apt-get update \
  && apt-get install -y --no-install-recommends \

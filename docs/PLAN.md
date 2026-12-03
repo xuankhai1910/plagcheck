@@ -43,6 +43,7 @@ Nguyên tắc: engine + eval trước, service sau. Mỗi milestone kết thúc 
 - [ ] `report.pdf` đủ 7 phần theo `ARCHITECTURE.md` mục 6.1, nguồn `private` ẩn danh
 - [ ] `highlight.pdf`: annotation theo màu nguồn, popup, số thứ tự khớp report, bookmark
 - [ ] Test trang xoay / cropbox lệch
+- [ ] Font mono cho report (đoạn code, mã tài liệu): Noto Mono thiếu chữ tiếng Việt → chọn Noto Sans Mono hoặc DejaVu Sans Mono, thêm vào Docker image, test in đủ chữ tiếng Việt
 
 ## M6 — Webhook + vận hành (tuần 12)
 - [ ] Outbox cùng transaction, HMAC-SHA256 `timestamp.body`, retry backoff 1m/5m/30m/2h…
