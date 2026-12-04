@@ -16,12 +16,15 @@ from eval.cross_check import (
     cross_pairs,
     is_heading_like,
     kind,
+    known_label,
     label_passages,
+    merge_labels,
     render,
     render_pairs,
     render_passages,
     scores,
 )
+from eval.pair_labels import CHEP, KHUON, PairLabel, PairLabels, Side
 from plagcheck.config import Settings
 from plagcheck.engine.models import IndexedDocument, IndexedSentence, Match, MatchLabel
 from tests.fixtures.indexed import make_doc
@@ -113,24 +116,30 @@ def test_counts_file_has_ids_only_and_pairs_file_has_text(tmp_path: Path) -> Non
     assert "cảm ơn tới bộ môn" in render_pairs(r)
 
 
-def test_passages_merge_both_directions_and_chain_nearby_sentences() -> None:
+def test_passages_are_directed_and_chain_on_the_check_side() -> None:
     docs = _docs()
     pairs = cross_pairs(docs, SETTINGS)
     found = label_passages(pairs)
-    assert all(x.a < x.b for x in found)  # one unordered entry per pair of samples
     links = {(x.a, x.b, link) for x in found for link in x.links}
-    for p in pairs:  # every match is in some passage, whatever its direction
-        a, b = sorted(
-            [(p.check_id, p.match.check_sentence), (p.match.source_id, p.match.source_sentence)]
-        )
-        assert (a[0], b[0], (a[1], b[1])) in links
+    for p in pairs:  # every match is in the passage of its own direction
+        m = p.match
+        assert (p.check_id, m.source_id, (m.check_sentence, m.source_sentence)) in links
     # thanks sentence (index 1) and copied sentence (last) are 6+ sentences apart: two passages
     s01_s02 = [x for x in found if (x.a, x.b) == ("S01", "S02")]
     assert len(s01_s02) == 2 and {x.size for x in s01_s02} == {1}
+    assert any((x.a, x.b) == ("S02", "S01") for x in found)  # the other direction too
     r = Run(docs, {}, pairs, {"index": 0.0, "checks": 0.0})
     text = render_passages(r)
     assert text.count("nhãn (chep / khuon): ____") == len(found)
-    assert "D001" in text and "cảm ơn tới bộ môn" in text
+    assert "D001" in text and "cảm ơn tới bộ môn" in text and "S01 tr. 1 → S02" in text
+    # labels given per sentence pair are filled in, whatever the passage
+    first = next(x for x in found if (x.a, x.b) == ("S01", "S02"))
+    (i, j), a, b = first.links[0], docs["S01"].sentences, docs["S02"].sentences
+    labels = PairLabels(
+        [PairLabel(Side.of("S02", j, b[j]), Side.of("S01", i, a[i]), KHUON, "D9")], "m"
+    )
+    assert known_label(first, docs, labels) == KHUON
+    assert render_passages(r, labels).count("nhãn (chep / khuon): khuon") >= 1
 
 
 def test_chaining_rule() -> None:
@@ -139,7 +148,25 @@ def test_chaining_rule() -> None:
         return Pair(check, m, PLAIN, 0, 1, 8)
 
     pairs = [pair("S01", 10, "S02", 40), pair("S01", 12, "S02", 42), pair("S02", 43, "S01", 13)]
-    pairs += [pair("S01", 16, "S02", 46), pair("S01", 17, "S02", 90)]  # gap 3 / far source
+    pairs += [pair("S01", 14, "S02", 90), pair("S01", 17, "S02", 46)]  # far source / check gap 3
     found = label_passages(pairs)
-    assert [x.links for x in found] == [((10, 40), (12, 42), (13, 43)), ((16, 46),), ((17, 90),)]
+    assert [(x.a, x.links) for x in found] == [
+        ("S01", ((10, 40), (12, 42), (14, 90))),
+        ("S01", ((17, 46),)),
+        ("S02", ((43, 13),)),
+    ]
     assert found[0].size == 3
+
+
+def test_merge_labels_keeps_old_pairs_and_lets_new_labels_win() -> None:
+    a = Side("S01", 0, 0, 9)
+    old = PairLabels(
+        [
+            PairLabel(a, Side("S02", 1, 10, 19), CHEP, "D1"),
+            PairLabel(a, Side("S03", 0, 0, 9), KHUON, "D2"),
+        ],
+        "m",
+    )
+    new = [PairLabel(Side("S02", 1, 10, 19), a, KHUON, "D7")]  # same pair, other order
+    merged = merge_labels(old, new)
+    assert [(r.passage, r.label) for r in merged] == [("D7", KHUON), ("D2", KHUON)]

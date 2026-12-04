@@ -68,7 +68,7 @@ def test_bad_label_is_rejected() -> None:
 
 
 def test_passage_labels_move_onto_every_sentence_pair() -> None:
-    found = label_passages([_pair("S01", 0, "S02", 1), _pair("S02", 3, "S01", 2)])
+    found = label_passages([_pair("S01", 0, "S02", 1), _pair("S01", 2, "S02", 3)])
     assert [p.links for p in found] == [((0, 1), (2, 3))]
     text = (
         "# x\n\n## D001 · S01 tr. 1 ↔ S02 tr. 1 · 2 câu · câu thường 2\n\n"
@@ -96,3 +96,19 @@ def test_stale_or_unlabelled_passages_are_refused(
     found = [LabelPassage("S01", "S02", ((0, 1), (2, 3)))]
     with pytest.raises(StalePassagesError):
         labels_from_passages(found, labelled, DOCS)
+
+
+def test_empty_cell_keeps_pair_labels_of_a_mixed_passage() -> None:
+    found = [LabelPassage("S01", "S02", ((0, 1), (2, 3)))]
+    a, b = DOCS["S01"].sentences, DOCS["S02"].sentences
+    mixed = PairLabels(
+        [
+            PairLabel(Side.of("S01", 0, a[0]), Side.of("S02", 1, b[1]), CHEP, "D1"),
+            PairLabel(Side.of("S01", 2, a[2]), Side.of("S02", 3, b[3]), KHUON, "D2"),
+        ],
+        "m",
+    )
+    assert labels_from_passages(found, [("D001", "S01", "S02", 2, "")], DOCS, mixed) == []
+    half = PairLabels(mixed.rows[:1], "m")
+    with pytest.raises(StalePassagesError):
+        labels_from_passages(found, [("D001", "S01", "S02", 2, "")], DOCS, half)

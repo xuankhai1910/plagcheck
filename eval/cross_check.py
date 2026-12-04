@@ -31,7 +31,15 @@ from pathlib import Path
 import structlog
 
 from eval.gate_check import EXIT_UNKNOWN_SAMPLES, UnknownSamplesError, sample_files
-from eval.pair_labels import DEFAULT_PATH, LABELS, PairLabel, Side, write_labels
+from eval.pair_labels import (
+    DEFAULT_PATH,
+    LABELS,
+    PairLabel,
+    PairLabels,
+    Side,
+    read_labels,
+    write_labels,
+)
 from plagcheck.config import Settings
 from plagcheck.engine.align import merge_passages
 from plagcheck.engine.models import (
@@ -364,12 +372,12 @@ def render(r: Run, settings: Settings) -> str:
     return "".join(out)
 
 
-PASSAGE_GAP = 2  # sentences: owner's grouping rule for labelling (2026-12-04)
+PASSAGE_GAP = 2  # check sentences: owner's grouping rule for labelling (2026-12-04)
 
 
 @dataclass(frozen=True, slots=True)
 class LabelPassage:
-    """Sentence pairs between samples ``a`` < ``b`` (both directions merged): (a index, b index)."""
+    """Sentence pairs of check sample ``a`` matched in source sample ``b``: (a index, b index)."""
 
     a: str
     b: str
@@ -377,8 +385,8 @@ class LabelPassage:
 
     @property
     def size(self) -> int:
-        """Sentences on the larger side."""
-        return max(len({i for i, _ in self.links}), len({j for _, j in self.links}))
+        """Check sentences."""
+        return len({i for i, _ in self.links})
 
 
 def _id_key(doc_id: str) -> tuple[int, str]:
@@ -387,22 +395,19 @@ def _id_key(doc_id: str) -> tuple[int, str]:
 
 
 def label_passages(pairs: Sequence[Pair], gap: int = PASSAGE_GAP) -> list[LabelPassage]:
-    """Unordered sentence links per pair of samples, chained while both sides stay at most
-    ``gap`` sentences apart; largest first, then by ids."""
+    """Matches per (check sample, source sample), chained while check sentences are at most
+    ``gap`` apart, wherever the source sentences are (how the report shows passages); largest
+    first, then by ids. Both directions of a pair of samples are listed."""
     links: defaultdict[tuple[str, str], set[tuple[int, int]]] = defaultdict(set)
     for p in pairs:
-        m = p.match
-        if _id_key(p.check_id) <= _id_key(m.source_id):
-            links[(p.check_id, m.source_id)].add((m.check_sentence, m.source_sentence))
-        else:
-            links[(m.source_id, p.check_id)].add((m.source_sentence, m.check_sentence))
+        links[(p.check_id, p.match.source_id)].add(
+            (p.match.check_sentence, p.match.source_sentence)
+        )
     out: list[LabelPassage] = []
     for (a, b), found in links.items():
         chain: list[tuple[int, int]] = []
         for i, j in sorted(found):
-            if chain and not any(
-                0 <= i - ci <= gap and abs(j - cj) <= gap for ci, cj in chain[-gap - 1 :]
-            ):
+            if chain and i - chain[-1][0] > gap:
                 out.append(LabelPassage(a, b, tuple(chain)))
                 chain = []
             chain.append((i, j))
@@ -410,39 +415,64 @@ def label_passages(pairs: Sequence[Pair], gap: int = PASSAGE_GAP) -> list[LabelP
     return sorted(out, key=lambda x: (-x.size, _id_key(x.a), _id_key(x.b), x.links[0]))
 
 
+def link_labels(
+    ps: LabelPassage, docs: dict[str, IndexedDocument], labels: PairLabels
+) -> list[str | None]:
+    """Label of every sentence pair of the passage, None where there is none."""
+    a, b = docs[ps.a].sentences, docs[ps.b].sentences
+    return [labels.label_of(ps.a, a[i], ps.b, b[j]) for i, j in ps.links]
+
+
+def known_label(ps: LabelPassage, docs: dict[str, IndexedDocument], labels: PairLabels) -> str:
+    """The label every link of the passage already has, "" if one has none or they differ."""
+    found = set(link_labels(ps, docs, labels))
+    only = found.pop() if len(found) == 1 else None
+    return only or ""
+
+
 def _pages(sentences: Sequence[IndexedSentence]) -> str:
     pages = sorted({s.page for s in sentences})
     return str(pages[0]) if len(pages) == 1 else f"{pages[0]}-{pages[-1]}"
 
 
-def render_passages(r: Run) -> str:
-    """Passages with text, for the owner to label chep / khuon. Git-ignored file; never logged."""
+def render_passages(r: Run, labels: PairLabels | None = None) -> str:
+    """Passages with text, for the owner to label chep / khuon; labels already given per
+    sentence pair are filled in. Git-ignored file; never logged."""
     found = label_passages(r.pairs)
+    labels = labels or PairLabels([], PIPELINE_VERSION)
+    known = [known_label(ps, r.docs, labels) for ps in found]
     out = [
         "# Đoạn trùng của so chéo (CÓ CHỮ, không commit)\n\n",
-        f"{len(found)} đoạn, gộp cặp câu của cả hai chiều: cùng cặp mẫu, câu cách nhau "
-        f"≤ {PASSAGE_GAP} ở cả hai bên. Sắp theo số câu giảm dần.\n",
+        f"{len(found)} đoạn ({sum(1 for k in known if not k)} ô trống): bài kiểm tra → "
+        f"nguồn, nối khi câu của bài kiểm tra cách nhau ≤ {PASSAGE_GAP}, câu nguồn ở đâu cũng "
+        "được (như báo cáo). Hai chiều của một cặp mẫu là hai đoạn. Sắp theo số câu giảm dần.\n",
+        "Ô đã điền là nhãn có sẵn của mọi cặp câu trong đoạn (eval/labels/); ô trống: có cặp "
+        "chưa nhãn hoặc nhãn trái nhau.\n",
         "Nhãn: `chep` = chép chữ, phải báo (kể cả kiến thức phổ biến, chép chung từ nguồn ngoài); "
         "`khuon` = văn khuôn mẫu (tiêu đề, mục lục, bước use case, cảm ơn…).\n",
         "Loại (luật của script, chỉ để tham khảo) đếm theo cặp câu.\n\n",
     ]
-    for n, ps in enumerate(found, start=1):
+    for n, (ps, label) in enumerate(zip(found, known, strict=True), start=1):
         a_doc, b_doc = r.docs[ps.a], r.docs[ps.b]
         a_sents = [a_doc.sentences[i] for i in sorted({i for i, _ in ps.links})]
         b_sents = [b_doc.sentences[j] for j in sorted({j for _, j in ps.links})]
         kinds = Counter(kind(a_doc.sentences[i], b_doc.sentences[j]) for i, j in ps.links)
         kind_text = ", ".join(f"{k} {kinds[k]}" for k in KINDS if kinds[k])
         out.append(
-            f"## D{n:03d} · {ps.a} tr. {_pages(a_sents)} ↔ {ps.b} tr. {_pages(b_sents)} · "
+            f"## D{n:03d} · {ps.a} tr. {_pages(a_sents)} → {ps.b} tr. {_pages(b_sents)} · "
             f"{ps.size} câu · {kind_text}\n\n"
-            "nhãn (chep / khuon): ____\n\n"
+            f"nhãn (chep / khuon): {label or '____'}\n\n"
         )
+        per_link = Counter(link_labels(ps, r.docs, labels))
+        if not label and None not in per_link:
+            mixed = ", ".join(f"{k} {per_link[k]}" for k in LABELS if per_link[k])
+            out.append(f"Nhãn theo cặp câu đã có: {mixed}. Để trống thì giữ nguyên.\n\n")
         out.append(f"**{ps.a}:**\n\n" + "".join(f"- {s.text}\n" for s in a_sents) + "\n")
         out.append(f"**{ps.b}:**\n\n" + "".join(f"- {s.text}\n" for s in b_sents) + "\n")
     return "".join(out)
 
 
-_PASSAGE_HEAD = re.compile(r"^## (D\d+) · (S\d+) tr\. [\d-]+ ↔ (S\d+) tr\. [\d-]+ · (\d+) câu")
+_PASSAGE_HEAD = re.compile(r"^## (D\d+) · (S\d+) tr\. [\d-]+ [↔→] (S\d+) tr\. [\d-]+ · (\d+) câu")
 _LABEL_CELL = re.compile(r"^nhãn \(chep / khuon\): *(\S*) *$")
 
 
@@ -467,9 +497,11 @@ def labels_from_passages(
     found: Sequence[LabelPassage],
     labelled: Sequence[tuple[str, str, str, int, str]],
     docs: dict[str, IndexedDocument],
+    labels: PairLabels | None = None,
 ) -> list[PairLabel]:
     """Passage labels moved onto every sentence pair of the passage. The passages must be the
-    ones the labelled file was rendered from: same count, ids, samples and sizes."""
+    ones the labelled file was rendered from: same count, ids, samples and sizes. An empty
+    cell is allowed only where ``labels`` already has every pair of the passage (kept as is)."""
     if len(found) != len(labelled):
         raise StalePassagesError(f"{len(labelled)} labelled passages, {len(found)} in this run")
     rows: list[PairLabel] = []
@@ -477,11 +509,25 @@ def labels_from_passages(
         if (pid, a, b, size) != (f"D{n:03d}", ps.a, ps.b, ps.size):
             raise StalePassagesError(f"passage {n} differs from the labelled file")
         if label not in LABELS:
+            if labels is not None and None not in link_labels(ps, docs, labels):
+                continue
             raise StalePassagesError(f"passage {pid} has no label")
         for i, j in ps.links:
             side_a = Side.of(a, i, docs[a].sentences[i])
             rows.append(PairLabel(side_a, Side.of(b, j, docs[b].sentences[j]), label, pid))
     return rows
+
+
+def _key(r: PairLabel) -> frozenset[tuple[str, int, int]]:
+    return frozenset({(r.a.doc_id, r.a.first, r.a.last), (r.b.doc_id, r.b.first, r.b.last)})
+
+
+def merge_labels(old: PairLabels, new: Sequence[PairLabel]) -> list[PairLabel]:
+    """New rows, then the old rows of sentence pairs the new ones do not cover (pairs of an
+    earlier run that this one no longer matches keep their labels). A new label wins."""
+    covered = {_key(r) for r in new}
+    kept = [r for r in old.rows if _key(r) not in covered]
+    return list(dict.fromkeys(new)) + kept
 
 
 def render_pairs(r: Run) -> str:
@@ -529,15 +575,19 @@ def main(argv: Sequence[str] | None = None) -> int:
         return EXIT_UNKNOWN_SAMPLES
     settings = Settings()
     r = run(files, settings, args.cache)
+    labels = read_labels(args.labels) if args.labels.exists() else None
+    if labels is not None and labels.version != PIPELINE_VERSION:
+        log.warning("labels_from_other_version", labels=labels.version, now=PIPELINE_VERSION)
     if labelled is not None:
-        rows = labels_from_passages(label_passages(r.pairs), labelled, r.docs)
+        new = labels_from_passages(label_passages(r.pairs), labelled, r.docs, labels)
+        rows = merge_labels(labels or PairLabels([], PIPELINE_VERSION), new)
         write_labels(args.labels, rows, PIPELINE_VERSION)
         log.info("labels_written", passages=len(labelled), pairs=len(rows))
         return EXIT_OK
     args.out.mkdir(parents=True, exist_ok=True)
     (args.out / "cross_check.md").write_text(render(r, settings), encoding="utf-8")
     (args.out / "cross_check_pairs.md").write_text(render_pairs(r), encoding="utf-8")
-    (args.out / "cross_check_passages.md").write_text(render_passages(r), encoding="utf-8")
+    (args.out / "cross_check_passages.md").write_text(render_passages(r, labels), encoding="utf-8")
     log.info(
         "cross_check_done",
         samples=len(r.docs),

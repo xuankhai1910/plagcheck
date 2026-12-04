@@ -181,3 +181,12 @@ Diff vùng, từ `make zone-ranges` trước và sau:
 - S16 ↔ S25 tách thành 44 đoạn, phần lớn 1 câu. Đây là câu mô tả chức năng thêm/sửa theo cùng một khuôn, viết lại nhẹ, và khớp nhiều-nhiều qua nhiều trang.
 - Nhãn: `chep` / `khuon`, theo nguyên tắc ở DECISIONS 2026-12-04. Bộ lọc của task 13 không dựa vào số tài liệu chứa câu.
 - Số ở mục 1–3 không đổi sau m2.4 (`ð` → `đ`): vẫn 501 cặp câu, 6.179 từ trùng.
+- Chủ dự án đã gắn nhãn đủ 256 đoạn: 38 `chep`, 218 `khuon`. Nhãn được chuyển sang 353 cặp câu không thứ tự (107 `chep`, 246 `khuon`) ở `eval/labels/cross_check_labels.tsv`: chỉ mã mẫu, chỉ số câu, vị trí token.
+
+### 5.1. Cách nối đoạn mới (chỉ xét phía bài kiểm tra)
+
+- Đoạn có hướng: bài kiểm tra → nguồn, nối khi câu của bài kiểm tra cách nhau ≤ 2; câu nguồn ở đâu cũng được (như báo cáo). Hai chiều của một cặp mẫu là hai đoạn.
+- 293 đoạn: > 5 câu 14; 3–5: 19; 2: 25; 1: 235.
+- Nhãn có sẵn theo cặp câu phủ hết các cặp hiện tại: 286 đoạn có nhãn chung (38 `chep`, 248 `khuon`).
+- 7 đoạn có nhãn trái nhau giữa các cặp câu, đều thuộc S16 ↔ S25 (khuôn CRUD xen với câu chép). Không cần gắn lại: nhãn từng cặp câu được giữ. File đoạn ghi số theo nhãn, ô để trống thì giữ nguyên.
+- 501 cặp có hướng ứng với 353 cặp không thứ tự: nhiều cặp câu chỉ khớp một chiều, vì mỗi câu kiểm tra chỉ giữ câu nguồn có sim cao nhất trong mỗi tài liệu (DECISIONS, căn câu), quan hệ này không đối xứng.
