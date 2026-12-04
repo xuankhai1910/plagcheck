@@ -292,7 +292,7 @@ M1 không chờ mẫu (Q4, Q5). Khi có mẫu: chạy lại `make spike` và `ma
   - Kết quả: `docs/findings/cross-check.md`.
   - Đã chạy 2026-12-04: 501 cặp câu, bộ lọc hiện tại (`sentence_df` ≥ 5) không gỡ câu nào; số cho ngưỡng 2/3/5 (`df câu`, `df khớp`) và lọc tiêu đề / use-case / cảm ơn ở findings mục 3.
   - Mục lục của S11: sửa `zones.py` (số trang dính dấu chấm dẫn), `PIPELINE_VERSION` m2.3; diff vùng ở findings mục 4.
-- [ ] **9. Bộ đạo văn tổng hợp: `make plag-set`** (`eval/make_plagiarism.py`).
+- [x] **9. Bộ đạo văn tổng hợp: `make plag-set`** (`eval/make_plagiarism.py`).
   - Lấy câu `body` ≥ 8 token từ chỉ mục của các mẫu, dựng 8 tài liệu (2 tài liệu mỗi kiểu):
     1. **Chép nguyên đoạn**: 3–8 câu liên tiếp của 1 mẫu.
     2. **Chép rồi sửa vài từ**: như (1), mỗi câu sửa 10–25% âm tiết bằng danh sách thay từ viết tay (`sử dụng`→`dùng`, `nhằm`→`để`, `các`→`những`…), xóa hoặc chèn hư từ. Truth ghi tỷ lệ sửa thật.
@@ -303,6 +303,7 @@ M1 không chờ mẫu (Q4, Q5). Khi có mẫu: chạy lại `make spike` và `ma
   - Truth JSON theo câu: kiểu, mã mẫu nguồn, trang nguồn, chỉ số câu nguồn, tỷ lệ sửa.
   - Kiểu "cùng chủ đề" của kế hoạch cũ do so chéo (task 8) đo.
   - Test: tất định theo seed; truth khớp PDF (trích xuất lại, câu nằm đúng trang); truth không chứa chữ.
+  - Đã chạy 2026-12-04: 8 tài liệu, 99–108 câu, 6 trang mỗi tài liệu; 19–28 câu chép mỗi tài liệu, 4 đoạn chép đặt giữa tài liệu; 6 đoạn chép chạy qua ngắt trang (5/8 tài liệu, có tài liệu LaTeX); round-trip (trích xuất lại, câu đúng trang) đạt 8/8.
 - [ ] **10. Đo precision/recall: `make eval-plag`** (`eval/eval_plagiarism.py`).
   - Check từng tài liệu tổng hợp với kho; so với truth theo câu ≥ 8 token.
   - Ghi `docs/findings/eval-v0.md`:

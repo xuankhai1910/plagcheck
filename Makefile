@@ -9,7 +9,7 @@ IN_DOCKER = $(COMPOSE) run --rm --build tools
 
 CORPUS ?= data/samples
 
-.PHONY: install lint fmt type test test-docker test-int check char-scan cross-check up down migrate fixtures spike gate-check zone-ranges
+.PHONY: install lint fmt type test test-docker test-int check char-scan cross-check plag-set eval-plag up down migrate fixtures spike gate-check zone-ranges
 
 install:
 	$(UV) sync
@@ -81,6 +81,15 @@ char-scan:
 # eval/out/cross_check.md, sentence pairs WITH TEXT in eval/out/cross_check_pairs.md (git-ignored).
 cross-check:
 	$(IN_DOCKER) python -m eval.cross_check
+
+# Synthetic plagiarism set (M2 task 9): 8 PDFs + truth (ids only) in eval/datasets/plag/
+# (git-ignored, holds sample text). Fails if a truth sentence is not found on its page.
+plag-set:
+	$(IN_DOCKER) python -m eval.make_plagiarism
+
+# Precision / recall on the synthetic set (M2 task 10): eval/out/eval_plag.md.
+eval-plag:
+	$(IN_DOCKER) python -m eval.eval_plagiarism
 
 up:
 	$(COMPOSE) up -d --wait postgres redis
