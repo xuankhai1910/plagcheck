@@ -174,13 +174,228 @@ M1 không chờ mẫu (Q4, Q5). Khi có mẫu: chạy lại `make spike` và `ma
 - XHTML của `pdftotext -bbox-layout` được parse bằng `xml.etree`. Đây là output của poppler, không phải XML do người dùng gửi.
 - `eval/expected_gates.tsv` (mã ẩn danh → verdict mong đợi) được commit; bảng mã ↔ tên file vẫn git-ignored.
 
-## M2 — Thuật toán lõi + eval (tuần 4–5)
-- [ ] `fingerprint.py` (k=5, w=8, xxhash64) + test tính chất "đoạn chung ≥ 12 âm tiết luôn có fingerprint chung"
-- [ ] `retrieval.py`: `CandidateRetriever` Protocol + `InMemoryRetriever` (lọc DF, ≥ 3 hash chung, top-K)
-- [ ] `align.py`: anchor ±2 câu, LCS sim, nhãn nguyên văn / gần nguyên văn, gộp đoạn
-- [ ] `scoring.py`: word_coverage, sentence_ratio, % theo nguồn cộng đúng bằng % tổng, mức cảnh báo
-- [ ] `pipeline.py` + CLI `check-local <pdf> --corpus <folder>` in kết quả JSON
-- [ ] `eval/`: sinh cặp copy nguyên văn / sửa nhẹ / đảo câu / cùng chủ đề; script precision/recall → `docs/findings/eval-v0.md`
+## M2 — So trùng end-to-end + eval (tuần 4–5)
+
+**Trạng thái: kế hoạch, chờ chủ dự án duyệt (2026-12-04). Chưa có code M2.**
+
+- Nguồn: ARCHITECTURE 3.8–3.10, 4.1–4.6, 5.2 (lỗ hổng P1); DECISIONS 2026-12-04; findings/zones.md, findings/extraction.md 9.8.
+- Mục tiêu: chạy được so trùng trên tài liệu thật càng sớm càng tốt. Ưu tiên số 1 là lệnh `make check` (task 1–7).
+  API, webhook, report PDF, Postgres để M3–M5.
+- Mỗi task một commit. Trước commit: `make lint type test`; task cần poppler thì thêm `make test-docker`; task đụng cổng thì thêm `make gate-check`.
+
+### Ràng buộc (giữ nguyên như M1)
+
+1. **Tài liệu đem kiểm tra không bao giờ vào kho.**
+   - `check_document()` chỉ đọc retriever, không ghi.
+   - Test: trạng thái retriever (chỉ mục hash, `hash_df`, `sentence_df`) trước và sau khi check bằng nhau.
+   - Tài liệu check không bao giờ vào cache chỉ mục của kho.
+2. **Log không chứa chữ của tài liệu.**
+   - `make check` in câu trùng *có chữ*, vì đó là đầu ra của lệnh. Chữ chỉ ra stdout hoặc file `--out` dưới `eval/out/` (git-ignored), không bao giờ qua structlog.
+   - Test "log không có chữ" của M1 mở rộng sang đường check.
+3. **Tên file mẫu thật không xuất hiện ở output.**
+   - Tài liệu kho mang mã ẩn danh: `S..` lấy từ `eval/out/sample_ids.tsv` (chỉ đọc, như gate-check). Thư mục kho khác thì đánh mã `C01…`, bảng mã ↔ tên ghi vào `eval/out/` (git-ignored).
+4. **Không gọi API/model ngoài, không mô hình ngữ nghĩa ở M2.** Semantic ngoài phạm vi v1 (AGENTS 2.3). Kiểu "viết lại ý" chỉ được đo, không được bắt.
+5. **Dependency mới:** `xxhash`, `rapidfuzz`, `typer`. Cả ba có trong ARCHITECTURE mục 9.
+6. **Mọi ngưỡng trong `config.py`.** Ngưỡng mới ghi TẠM kèm cách đo.
+
+### Corpus thử và dữ liệu eval
+
+- **Corpus thử** = 25 mẫu qua cổng (S01–S33 trừ 8 mẫu bị từ chối: S01, S04, S19, S22, S23, S26, S28, S29).
+  Chỉ S30 đi đường pdftotext. Chưa có corpus thật.
+- **So chéo:** mỗi mẫu check với 24 mẫu còn lại theo kiểu leave-one-out.
+  - Retriever loại chính mẫu đó khỏi ứng viên.
+  - Retriever trừ đóng góp của mẫu đó khỏi `hash_df` / `sentence_df`. Không trừ thì câu của chính bài làm tăng DF của nó.
+  - Test: check mẫu X với kho 25 có loại X phải cho đúng kết quả của check X với kho 24 dựng không có X.
+- **Bộ đạo văn tổng hợp:** 5–10 PDF trong `eval/datasets/plag/` (git-ignored, vì chứa chữ của mẫu thật).
+  - Truth JSON chỉ ghi mã mẫu, trang, chỉ số câu, kiểu chép, tỷ lệ sửa. Không ghi chữ.
+  - Sinh lại được từ seed cố định.
+
+### Task
+
+- [ ] **1. Dependency + `fingerprint.py`.**
+  - Thêm `xxhash`, `rapidfuzz`, `typer` (`uv add`).
+  - `fingerprint.py`:
+    - shingle k âm tiết trên chuỗi token của các câu được so (`body`; thêm `caption` nếu `include_captions`);
+    - hash xxh64 của chuỗi token nối bằng dấu cách;
+    - winnowing w, bản "robust" (chọn hash nhỏ nhất bên phải nhất, bỏ chọn lặp liên tiếp).
+  - Mỗi fingerprint là `(hash, pos)`, với `pos` là chỉ số token đầu shingle trong tài liệu, nên tra ngược được về câu và `Word`.
+  - Test:
+    - tính chất "đoạn chung ≥ w + k − 1 = 12 token luôn có fingerprint chung": ngẫu nhiên có seed, 1.000 ca, cả đoạn chung đặt ở vị trí lệch nhau;
+    - đoạn < k token không có shingle;
+    - tất định qua các lần chạy;
+    - mật độ ≈ 2/(w+1) trên fixture (in số đo).
+- [ ] **2. `pipeline.index_document()`.** `ExtractionResult` → `IndexedDocument`.
+  - Câu kèm trang (trang của token đầu), vùng, số token, `sent_hash` (xxh64 của câu đã chuẩn hóa).
+  - Fingerprint; thống kê vùng và cổng. Thuần, không I/O.
+  - Câu < `min_sentence_tokens` vẫn được fingerprint (đoạn chép có thể chạy qua câu ngắn) nhưng không được chấm điểm.
+  - Test: mọi `pos` rơi vào token của một câu được so; trang của câu khớp `Word`; không câu nào ngoài `body` (và `caption` khi bật).
+- [ ] **3. `retrieval.py`.**
+  - Protocol `CandidateRetriever`:
+    - `candidates(fingerprints, exclude) -> list[Candidate]`, mỗi `Candidate` gồm mã tài liệu, số hash chung phân biệt, các cặp `(pos check, pos nguồn)`;
+    - `sentence_df(sent_hash, exclude)`;
+    - `corpus_size(exclude)`.
+  - `InMemoryRetriever.build(indexed_docs)`.
+  - Lọc hash có `df > max(5, 1%·N)`, giữ ứng viên ≥ 3 hash chung, lấy top-K. Đã có trong `config.py`.
+  - `exclude` vừa bỏ ứng viên vừa trừ DF (leave-one-out).
+  - Test: lọc DF ở biên; top-K ổn định khi bằng điểm (xếp theo mã); tương đương leave-one-out; retriever bất biến.
+- [ ] **4. `align.py`.**
+  - Cặp neo `(câu check, câu nguồn)` từ cặp `pos`, thêm câu lân cận ±2.
+  - Sim = `rapidfuzz.distance.Indel.normalized_similarity` trên dãy token.
+  - Token khớp lấy từ `Indel.opcodes` (để highlight).
+  - Nhãn: ≥ 0,90 nguyên văn; ≥ 0,70 gần nguyên văn; bỏ câu check < 8 token.
+  - Mỗi câu check giữ câu nguồn tốt nhất trong mỗi tài liệu.
+  - Gộp đoạn: câu check liền nhau ↔ câu nguồn cách ≤ 1 câu.
+  - Test:
+    - 4 ví dụ ở bảng ARCHITECTURE 4.3 ra đúng sim (0,65 / 0,59 / 0,91 / 0,75, sai số 0,01) và đúng nhãn;
+    - câu ngắn bị bỏ;
+    - lân cận ±2 bắt được câu sửa nhiều nằm cạnh câu chép;
+    - gộp đoạn.
+- [ ] **5. `scoring.py`.**
+  - `eligible_words`, `word_coverage` (hợp các token khớp, mỗi token tính 1 lần), `sentence_ratio`.
+  - Theo nguồn: mỗi token gán cho nguồn có sim cao nhất, bằng nhau thì lấy mã nhỏ hơn.
+  - Tách nguyên văn / gần nguyên văn; mức cảnh báo.
+  - Câu có `sentence_df ≥ 5` (đã trừ chính bài) gắn nhãn `common`: không tính %, vẫn liệt kê.
+  - Thống kê từ bị loại theo vùng.
+  - Test: tổng % theo nguồn = % tổng (ngẫu nhiên có seed); câu common không vào %; biên mức cảnh báo.
+- [ ] **6. `pipeline.check_document()` + cache chỉ mục kho.**
+  - Thứ tự: `extract_checked` → zones → normalize → segment → fingerprint → retriever → align → scoring → `CheckResult`.
+  - `CheckResult` gồm số %, các cặp câu (chỉ số token, trang, bbox), `pages_without_text`, `extractor`, `code_detection`.
+  - Cache `IndexedDocument` của kho trong `storage/cache/` (git-ignored), khóa = sha256 file + `pipeline_version` + hash của các tham số ảnh hưởng chỉ mục.
+  - Test:
+    - fixture A chép một đoạn của fixture B thì được bắt, đúng trang ở cả hai bên;
+    - retriever không đổi sau check;
+    - log không có chữ;
+    - cache tự làm mới khi đổi k/w.
+- [ ] **7. CLI `check-local` + `make check FILE=… CORPUS=…`** (Typer, chạy trong Docker vì cần poppler).
+  - In ra:
+    - mã tài liệu check;
+    - `word_coverage`, `sentence_ratio`, mức cảnh báo, % theo nguồn;
+    - từng cặp câu trùng: trang bài check, mã nguồn, trang nguồn, sim, nhãn, hai câu (chữ gốc từ `Word`);
+    - câu common;
+    - từ bị loại theo vùng; `code_detection`;
+    - thời gian từng bước.
+  - `--json PATH` ghi cùng nội dung dạng JSON.
+  - FILE nằm trong CORPUS thì tự loại khỏi kho (theo sha256), có in ghi chú.
+  - Test: CliRunner trên fixture; mã ẩn danh; không in tên file mẫu; file check không vào cache.
+  - **Mốc 1: chạy `make check` trên mẫu thật, gửi chủ dự án kết quả đầu tiên trước khi làm tiếp.**
+- [ ] **8. So chéo 25 mẫu: `make cross-check`** (`eval/cross_check.py`).
+  - Leave-one-out cho từng mẫu. Ghi `eval/out/cross_check.md`, chỉ số, được dán vào findings:
+    - ma trận `word_coverage` theo cặp mẫu;
+    - phân bố coverage của từng mẫu;
+    - số câu khớp theo vùng, theo nhãn (nguyên văn / gần nguyên văn / common);
+    - số câu bị bộ lọc `sentence_df` gỡ.
+  - Ghi riêng `eval/out/cross_check_pairs.md` có chữ (git-ignored), để chủ dự án gắn nhãn từng cặp: cam đoan, cảm ơn, danh mục viết tắt, code boilerplate, kiến thức phổ biến, trùng thật.
+  - Kết quả: `docs/findings/cross-check.md`.
+- [ ] **9. Bộ đạo văn tổng hợp: `make plag-set`** (`eval/make_plagiarism.py`).
+  - Lấy câu `body` ≥ 8 token từ chỉ mục của các mẫu, dựng 8 tài liệu (2 tài liệu mỗi kiểu):
+    1. **Chép nguyên đoạn**: 3–8 câu liên tiếp của 1 mẫu.
+    2. **Chép rồi sửa vài từ**: như (1), mỗi câu sửa 10–25% âm tiết bằng danh sách thay từ viết tay (`sử dụng`→`dùng`, `nhằm`→`để`, `các`→`những`…), xóa hoặc chèn hư từ. Truth ghi tỷ lệ sửa thật.
+    3. **Viết lại ý (luật, không LLM)**: đảo vế quanh dấu phẩy, thay 30–50% âm tiết, tách hoặc gộp câu. Kiểu này v1 dự kiến bỏ sót (ARCHITECTURE mục 10), chỉ đo.
+    4. **Trộn 2–3 nguồn**: đoạn của 2–3 mẫu xen nhau, kiểu (1) và (2), có đảo thứ tự câu trong đoạn. Kiểu "đảo câu" của kế hoạch cũ nằm ở đây.
+  - Phần còn lại của mỗi tài liệu (≥ 60% số câu) là **chữ gốc không có trong kho**: lấy từ mẫu giữ ngoài (câu hỏi M2-Q1).
+  - PDF sinh bằng ReportLab qua helper của `tests/fixtures/make_pdfs.py`. Font Noto trong Docker, không có ký tự dấu cách ở 1 tài liệu (kiểu LaTeX).
+  - Truth JSON theo câu: kiểu, mã mẫu nguồn, trang nguồn, chỉ số câu nguồn, tỷ lệ sửa.
+  - Kiểu "cùng chủ đề" của kế hoạch cũ do so chéo (task 8) đo.
+  - Test: tất định theo seed; truth khớp PDF (trích xuất lại, câu nằm đúng trang); truth không chứa chữ.
+- [ ] **10. Đo precision/recall: `make eval-plag`** (`eval/eval_plagiarism.py`).
+  - Check từng tài liệu tổng hợp với kho; so với truth theo câu ≥ 8 token.
+  - Ghi `docs/findings/eval-v0.md`:
+    - recall theo từng kiểu;
+    - precision chung;
+    - tỷ lệ báo oan trên câu gốc;
+    - tỷ lệ đúng nguồn, đúng trang nguồn;
+    - sai số `word_coverage` so với truth.
+  - Mốc 2: báo số đo đầu tiên (task 8 + 10) cho chủ dự án.
+- [ ] **11. Nhận diện code theo nội dung** (backlog điểm 3 của M1, DECISIONS 2026-12-04).
+  - Luật `zones._code_by_content` chạy khi không có tên font (`code_detection: content`).
+  - Đặc trưng mỗi dòng:
+    - mật độ ký tự `{}();=<>[]`;
+    - dòng kết thúc bằng `;` `{` `}`;
+    - từ khóa (`def class return import public void int function const #include SELECT FROM`…);
+    - token camelCase / snake_case;
+    - thụt lề so với lề trái của thân bài;
+    - tỷ lệ âm tiết tiếng Việt thấp.
+  - Làm mượt theo khối: dòng kẹp giữa hai dòng code là code.
+  - Ngưỡng trong `Settings.zones` (TẠM). Đường pdfplumber giữ luật font, không đổi.
+  - Test và tiêu chí:
+    - `code_heavy` ở đường pdftotext ≥ 95% dòng đúng nhãn so với **nguyên truth** (hiện 46,7%);
+    - 8 fixture có chữ còn lại vẫn ≥ 95% so với nguyên truth ở cả hai đường;
+    - 100% dòng mục lục không thành `body` hay `code`.
+  - S30: in số dòng đổi nhãn và khoảng trang, chủ dự án xem bằng mắt.
+  - Cột so với nguyên truth chuyển từ số theo dõi thành tiêu chí đạt/trượt cho `code_heavy`.
+- [ ] **12. Cổng theo trang** (backlog điểm 4, findings/extraction.md 9.8).
+  - Sau cổng toàn tài liệu và sau phân vùng, xét từng trang không gần trống trên token của dòng **không phải `code`** (dòng code giống rác ASCII; vì vậy task 11 phải xong trước).
+  - Mỗi trang đi luật P1 như cổng toàn tài liệu: chọn nhánh `vi` / `other` theo tỷ lệ của trang.
+  - Trang trượt bị loại khỏi so trùng (không fingerprint, không tính `eligible_words`). Số trang này ghi vào `pages_unreadable` của kết quả, log và output của `make check`.
+  - Áp cho cả tài liệu kho (trang rác không vào chỉ mục).
+  - Fixture mới `mixed_garbage`: trang tốt xen trang rác. Rác là "mỗi glyph → một chữ ASCII ngẫu nhiên" và "ký tự in được ngẫu nhiên", đúng hai ca lọt cổng ở 9.8. Truth ghi trang rác.
+  - Test và tiêu chí:
+    - `mixed_garbage`: 100% trang rác bị loại, 0 trang tốt bị loại;
+    - 25 mẫu OK: 0 trang bị loại oan. In số trang bị loại theo mẫu; chủ dự án xem bằng mắt mọi trang bị loại. S20 (12 trang hợp lệ < 80%) và S32 (code) là ca khó;
+    - `make gate-check` vẫn xanh.
+  - Trường mới `pages_unreadable`: chỉ thêm, đưa vào contract ở M4 (câu hỏi M2-Q3).
+- [ ] **13. Chỉnh bộ lọc câu phổ biến** theo số của task 8.
+  - Xem câu nào gây khớp giả: cam đoan, cảm ơn, danh mục viết tắt, code boilerplate.
+  - Đề xuất cách xử lý **kèm số đo**, chờ chủ dự án chọn, vì đây là thuật toán lõi (câu hỏi M2-Q4).
+  - Làm theo phương án được chọn, chạy lại task 8 và 10 để chắc bộ lọc không làm tụt recall.
+  - Cập nhật dòng DECISIONS 2026-12-03 "Danh mục chữ viết tắt, lời cảm ơn, lời cam đoan vẫn là `body`".
+- [ ] **14. Đo tốc độ và báo cáo M2.**
+  - Đo:
+    - dựng chỉ mục 25 mẫu (cache lạnh và cache nóng);
+    - check 1 tài liệu với kho 25, tách theo bước;
+    - so chéo cả bộ.
+  - Ghi `docs/findings/eval-v0.md`. Báo cáo theo AGENTS mục 7.
+
+### Tiêu chí hoàn thành M2
+
+Ngưỡng ghi TẠM là đoán, chưa có dữ liệu. Ngưỡng nào sai hướng sau mốc 2 sẽ được đề xuất sửa kèm số đo, không tự hạ.
+
+| # | Tiêu chí | Ngưỡng | Đo bằng |
+|---|---|---|---|
+| 1 | `make lint type test`, `make test-docker`, `make gate-check` xanh; mypy strict cho `engine/`; `engine/` không import service/DB | bắt buộc | Makefile |
+| 2 | `make check FILE=… CORPUS=…` chạy trên mẫu thật, in % và các cặp câu (trang check, mã nguồn, trang nguồn, sim, nhãn) | bắt buộc | task 7, mốc 1 |
+| 3 | Tài liệu check không làm đổi retriever / cache; log không có chữ; output không có tên file mẫu | bắt buộc (test) | task 3, 6, 7 |
+| 4 | Recall **chép nguyên đoạn** (theo câu, đúng tài liệu nguồn) | ≥ 98% (TẠM) | task 10 |
+| 5 | Recall **chép rồi sửa vài từ** (sửa ≤ 25% âm tiết) | ≥ 85% (TẠM) | task 10 |
+| 6 | Recall **trộn 2–3 nguồn**; tỷ lệ gán đúng nguồn | ≥ 90%; ≥ 95% (TẠM) | task 10 |
+| 7 | Recall **viết lại ý** | chỉ báo số, không chặn (v1 không bắt paraphrase) | task 10 |
+| 8 | Precision chung (câu báo trùng đúng là câu chép, đúng nguồn) | ≥ 95% (TẠM) | task 10 |
+| 9 | Báo oan trên câu gốc của bộ tổng hợp (câu không chép mà bị báo) | ≤ 1% (TẠM) | task 10 |
+| 10 | Báo oan khi so chéo 25 mẫu, sau bộ lọc: trung vị `word_coverage` mỗi mẫu; số cặp mẫu > 5% mà chủ dự án không gắn nhãn "trùng thật" | < 1%; 0 (TẠM) | task 8, 13 |
+| 11 | Trang đúng: câu báo trùng có trang nguồn khớp truth | ≥ 98% (TẠM) | task 10 |
+| 12 | Tổng % theo nguồn = % tổng | bằng nhau tuyệt đối (test) | task 5 |
+| 13 | Nhận diện code theo nội dung: `code_heavy` đường pdftotext so với nguyên truth | ≥ 95% (chủ dự án đặt) | task 11 |
+| 14 | Cổng theo trang: `mixed_garbage` loại 100% trang rác, 0 trang tốt; 25 mẫu OK có 0 trang bị loại oan (chủ dự án xem) | bắt buộc | task 12 |
+| 15 | Tốc độ: các bước sau trích xuất (fingerprint → scoring) của 1 lần check với kho 25 | ≤ 2 s / tài liệu (TẠM); trích xuất chỉ đo (M1: ~25 trang/s) | task 14 |
+| 16 | Tốc độ: dựng chỉ mục từ cache nóng cho 25 mẫu | ≤ 5 s (TẠM) | task 14 |
+
+Giới hạn của số đo: kho 25 mẫu là mẫu viewer, không phải PDF gốc. Với N = 25, `max(5, 1%·N)` = 5, nên ngưỡng DF chưa được thử ở quy mô thật.
+Mọi ngưỡng của M2 giữ TẠM. Đo lại ở M3 (benchmark kho giả 1k/10k) và M7 (PDF thật).
+
+### Câu hỏi cho chủ dự án
+
+- **M2-Q1: chữ gốc cho bộ đạo văn tổng hợp.** Phần "không chép" phải là chữ không có trong kho, nếu không thì không đo được báo oan.
+  - Đề xuất (TẠM): giữ ngoài 3 mẫu viewer nhiều chữ (S15, S17, S25), chỉ dùng làm chữ gốc; 3 PDF gốc S31–S33 vẫn ở trong kho.
+    Kho cho task 10 là 22 mẫu; so chéo (task 8) vẫn dùng đủ 25.
+  - Phương án khác: chủ dự án gửi 2–3 đồ án không đưa vào kho.
+- **M2-Q2: ReportLab trong `eval/`.** DECISIONS 2026-12-03 cho ReportLab chỉ trong `tests/fixtures/`.
+  - `eval/gate_check.py` đã import `tests.fixtures.make_pdfs`.
+  - Đề xuất (TẠM): `eval/make_plagiarism.py` dựng PDF qua helper của `tests/fixtures/make_pdfs.py`, không import ReportLab trực tiếp.
+- **M2-Q3: cổng theo trang có từ chối cả tài liệu không?**
+  - Đề xuất (TẠM): M2 chỉ đếm `pages_unreadable`, không thêm điều kiện từ chối.
+  - Nếu muốn từ chối (ví dụ > 50% trang có chữ bị loại → `UNREADABLE_TEXT`), cần chốt ngưỡng.
+  - `pages_unreadable` (và `code_detection`) là trường mới của `summary` / report: chỉ thêm, chốt ở M4 như `pages_without_text`.
+- **M2-Q4: xử lý câu khuôn mẫu** (chờ số của task 8, hỏi lại kèm số). Các hướng:
+  - (a) giữ `sentence_df` khớp chính xác, hạ ngưỡng cho kho nhỏ (ví dụ `max(3, 10%·N)`);
+  - (b) thêm vùng cho phần `LỜI CAM ĐOAN` / `LỜI CẢM ƠN` / `DANH MỤC CHỮ VIẾT TẮT` (chỉ thống kê, không so);
+  - (c) danh sách câu mẫu do admin cấu hình (ARCHITECTURE 4.4.4);
+  - (d) kết hợp.
+- **Quyết định TẠM sẽ ghi khi làm** (rẻ để đổi):
+  - shingle chạy trên toàn chuỗi token `body`, kể cả qua ranh giới câu và qua vùng bị bỏ (đúng chữ ARCHITECTURE 4.1);
+  - trang của câu là trang của token đầu;
+  - bằng điểm thì xếp theo mã tài liệu;
+  - cache ở `storage/cache/`;
+  - đặt tên `pages_unreadable` và giá trị `code_detection: content`.
 
 ## M3 — Kho tài liệu trên Postgres (tuần 6–7)
 - [ ] SQLAlchemy models 10 bảng + Alembic migration đầu (`documents`, `checks` có `pages_without_text`, `extractor`)
