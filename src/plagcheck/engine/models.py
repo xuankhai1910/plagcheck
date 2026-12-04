@@ -340,3 +340,54 @@ class Fingerprint:
 
     hash: int  # unsigned 64-bit xxh64
     pos: int
+
+
+@dataclass(frozen=True, slots=True)
+class IndexedSentence:
+    """A sentence ready for matching. ``text`` is the original words, for display only: it never
+    goes to logs (AGENTS.md §6)."""
+
+    positions: tuple[int, ...]  # document token index of every token
+    tokens: tuple[str, ...]
+    page: int  # page of the first token
+    zone: Zone
+    sent_hash: int  # xxh64 of the normalized tokens joined by spaces
+    text: str
+
+    def __post_init__(self) -> None:
+        if not self.tokens or len(self.tokens) != len(self.positions):
+            raise ValueError("a sentence has tokens, one position each")
+
+
+@dataclass(frozen=True, slots=True)
+class DocumentStats:
+    """Counts only. ``tokens_by_zone`` counts tokens of every zone (excluded words in reports)."""
+
+    pages: int
+    pages_without_text: int
+    extractor: Extractor
+    code_detection: CodeDetection
+    tokens: int
+    tokens_by_zone: dict[Zone, int]
+
+
+@dataclass(frozen=True, slots=True)
+class IndexedDocument:
+    """What matching needs of one document: the matched sentences (``body``, and ``caption``
+    when enabled) in reading order, their fingerprints and counts.
+
+    The same structure serves corpus documents and the document being checked; only corpus
+    documents are ever put in a retriever (ARCHITECTURE.md §1).
+    """
+
+    doc_id: str
+    sentences: tuple[IndexedSentence, ...]
+    fingerprints: tuple[Fingerprint, ...]
+    stats: DocumentStats
+    sentence_at: dict[int, int] = field(init=False, repr=False, compare=False)
+
+    def __post_init__(self) -> None:
+        at = {pos: i for i, s in enumerate(self.sentences) for pos in s.positions}
+        object.__setattr__(self, "sentence_at", at)
+        if any(fp.pos not in at for fp in self.fingerprints):
+            raise ValueError("every fingerprint starts on a token of a matched sentence")

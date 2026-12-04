@@ -224,7 +224,7 @@ M1 không chờ mẫu (Q4, Q5). Khi có mẫu: chạy lại `make spike` và `ma
     - đoạn < k token không có shingle;
     - tất định qua các lần chạy;
     - mật độ ≈ 2/(w+1) trên fixture (in số đo).
-- [ ] **2. `pipeline.index_document()`.** `ExtractionResult` → `IndexedDocument`.
+- [x] **2. `pipeline.index_document()`.** `ExtractionResult` → `IndexedDocument`.
   - Câu kèm trang (trang của token đầu), vùng, số token, `sent_hash` (xxh64 của câu đã chuẩn hóa).
   - Fingerprint; thống kê vùng và cổng. Thuần, không I/O.
   - Câu < `min_sentence_tokens` vẫn được fingerprint (đoạn chép có thể chạy qua câu ngắn) nhưng không được chấm điểm.
