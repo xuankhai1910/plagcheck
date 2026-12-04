@@ -127,6 +127,8 @@ def split_glued(token: str) -> list[str] | None:
 LEGACY_CHARS: dict[str, str] = {
     "ƣ": "ư",  # LATIN SMALL LETTER OI -> u with horn
     "Ƣ": "Ư",  # LATIN CAPITAL LETTER OI -> U with horn
+    "Ð": "Đ",  # LATIN CAPITAL LETTER ETH -> D with stroke
+    "ð": "đ",  # LATIN SMALL LETTER ETH -> d with stroke
 }
 _LEGACY_TABLE = str.maketrans(LEGACY_CHARS)
 

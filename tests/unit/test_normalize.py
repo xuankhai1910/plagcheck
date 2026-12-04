@@ -230,3 +230,14 @@ def test_gate_and_normalize_share_one_table() -> None:
         assert clean_word(wrong) == right
         assert quality.clean(wrong) == right
     assert quality.classify("đ" + OI + "ợc") is quality.TokenKind.VALID
+
+
+ETH, CAP_ETH = chr(0x00F0), chr(0x00D0)  # look-alikes of đ / Đ (S21, char-scan)
+
+
+def test_eth_becomes_d_with_stroke() -> None:
+    from plagcheck.engine.extract import quality
+
+    assert clean_word(CAP_ETH + "ại học") == "Đại học"
+    assert clean_word(ETH + "ường") == "đường"
+    assert quality.classify(ETH + "ường") is quality.TokenKind.VALID

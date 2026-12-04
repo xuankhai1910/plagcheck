@@ -715,6 +715,8 @@ Script chỉ in mã Unicode, tên, loại và số lần.
 | U+00FC | LATIN SMALL LETTER U WITH DIAERESIS | Ll | 1 | 1 (S31) | `ü` thật (tên riêng tiếng nước ngoài), không phải ký tự thay thế |
 
 - Ngoài U+01A3 / U+01A2, **chỉ có một ứng viên ký tự thay thế: U+00D0 (`Ð`) → `Đ`**, 1 lần ở S21. Chưa thêm, chờ chủ dự án duyệt.
+- **Cập nhật 2026-12-04:** chủ dự án duyệt `Ð` (U+00D0) → `Đ` và `ð` (U+00F0) → `đ`; đã thêm vào `LEGACY_CHARS` (`PIPELINE_VERSION` m2.4). `make gate-check` thoát 0, mọi cột trừ thời gian giống hệt lần trước (1 ký tự ở S21 không đổi tỷ lệ ở độ phân giải 0,1%).
+- **U+0300 ở S30:** chuẩn hóa áp NFC ngay bước đầu (`clean_word` → `fix_legacy_chars` thay ký tự rồi NFC; cổng cũng NFC trong `clean`). 3 lần còn lại là 3 "từ" dài 1 ký tự chỉ gồm dấu huyền (trang 12–13, pdftotext), không có ký tự gốc trước nó nên NFC không ghép được. Bỏ qua, theo chủ dự án.
 - Các kiểu thay thế khác của VNI/TCVN (ví dụ chữ có dấu thành ký tự Latin-1 như `ð`, `õ`, `ã` sai vị trí) không xuất hiện trên 25 mẫu:
   chữ Latin-1 tiếng Việt hợp lệ được tính là chữ chuẩn, nên ca "dùng nhầm một chữ Việt hợp lệ" không thấy được bằng cách quét này.
 
