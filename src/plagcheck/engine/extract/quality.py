@@ -319,7 +319,12 @@ def scan_verdict(
 # ----------------------------------------------------------------------------- the gate
 
 
-def _log_report(report: QualityReport, error_code: ErrorCode | None, reason: str | None) -> None:
+def _log_report(
+    report: QualityReport,
+    error_code: ErrorCode | None,
+    reason: str | None,
+    content_rule: bool = True,
+) -> None:
     """Counts and ratios only: never text of the document (AGENTS.md §6)."""
     fields: dict[str, object] = {
         "pages": report.pages,
@@ -338,7 +343,7 @@ def _log_report(report: QualityReport, error_code: ErrorCode | None, reason: str
         for ratio, value in quality.ratios().items():
             fields[f"{name}_{ratio}"] = None if value is None else round(value, 4)
     if report.kept is not None:
-        fields["code_detection"] = CodeDetection.of(report.kept.extractor).value
+        fields["code_detection"] = CodeDetection.of(report.kept.extractor, content_rule).value
     log.info("quality_gate", **fields)
 
 
@@ -372,7 +377,7 @@ def extract_checked(pdf: Path, settings: Settings, password: str | None = None) 
     if kept.failure is not None:
         _log_report(report, ErrorCode.UNREADABLE_TEXT, kept.failure)
         raise PlagcheckError(ErrorCode.UNREADABLE_TEXT, kept.failure, report)
-    _log_report(report, None, None)
+    _log_report(report, None, None, settings.zones.code_content_rule)
     if kept.extractor is Extractor.PDFTOTEXT:
         assert fallback is not None  # measured only when pdftotext returned pages
         pages = fallback

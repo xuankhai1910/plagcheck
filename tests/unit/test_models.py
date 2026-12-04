@@ -100,8 +100,10 @@ def test_extraction_result_flattens_in_reading_order() -> None:
     assert [w.text for w in result.words] == ["a", "b", "c", "d"]
     assert len(result.lines) == 3
     assert result.pages_without_text == 2
-    assert result.code_rule_disabled  # pdftotext has no font names
-    assert result.code_detection is CodeDetection.OFF
+    assert result.code_rule_disabled  # pdftotext has no font names: the font rule is off
+    assert CodeDetection.of(Extractor.PDFTOTEXT) is CodeDetection.CONTENT
+    assert CodeDetection.of(Extractor.PDFTOTEXT, content_rule=False) is CodeDetection.OFF
+    assert CodeDetection.of(Extractor.PDFPLUMBER, content_rule=False) is CodeDetection.FONT
 
 
 def test_text_quality_ratios_use_the_documented_denominators() -> None:

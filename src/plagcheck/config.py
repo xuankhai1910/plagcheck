@@ -171,6 +171,37 @@ class ZoneSettings(_Group):
         description="A line is code when at least this share of its characters are in a "
         "monospace font (pdfplumber only). TẠM.",
     )
+    code_content_rule: bool = Field(
+        True,
+        description="Also find code by content (both extractors; pdfplumber: font OR content). "
+        "TẠM.",
+    )
+    code_content_min_signals: PositiveInt = Field(
+        3,
+        description="A line is code by content with at least this many signals: ends with ; { }, "
+        "symbol density, keyword first, keyword second, code identifier, no Vietnamese word, "
+        "indented. TẠM.",
+    )
+    code_symbol_density: Ratio = Field(
+        0.08,
+        gt=0,
+        le=1,
+        description="Signal: at least this share of the line's characters are in {}()[];=<>. TẠM.",
+    )
+    code_max_vietnamese_share: Ratio = Field(
+        0.2,
+        ge=0,
+        le=1,
+        description="Never code by content: more than this share of the words are Vietnamese "
+        "(a diacritic or đ). TẠM.",
+    )
+    code_indent_share: Ratio = Field(
+        0.03,
+        gt=0,
+        le=1,
+        description="Signal: the line starts at least this share of the page width right of the "
+        "page's usual left edge. TẠM.",
+    )
     caption_center_tolerance: Ratio = Field(
         0.05,
         ge=0,

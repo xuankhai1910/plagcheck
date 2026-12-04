@@ -172,13 +172,13 @@ def test_render_has_no_text_and_marks_failures() -> None:
     assert table.count("\n| S") == 3
 
 
-def test_pdftotext_rows_say_code_detection_is_off() -> None:
-    """DECISIONS 2026-12-04: results on the pdftotext path carry ``code_detection: off``."""
-    assert _outcome(extractor="pdftotext").code_detection == "off"
+def test_pdftotext_rows_say_how_code_was_found() -> None:
+    """DECISIONS 2026-12-04: results on the pdftotext path say code was found by content."""
+    assert _outcome(extractor="pdftotext").code_detection == "content"
     assert _outcome(extractor="pdfplumber").code_detection == "font"
     assert _outcome(verdict="SCANNED_PDF", extractor=ANY).code_detection == ANY
     row = Row("sample", Expected("S30", OK), _outcome(doc_id="S30", extractor="pdftotext"))
-    assert "| pdftotext | off |" in render([row])
+    assert "| pdftotext | content |" in render([row])
 
 
 @pytest.mark.docker

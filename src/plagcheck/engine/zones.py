@@ -16,8 +16,15 @@ Rules, by priority (a line keeps the first label it gets):
    starts like a caption: ``Hình 1.1 …``).
 4. ``references`` / ``appendix``: from the last references heading and the first appendix
    heading (whole-line headings, not table-of-contents entries) to the next region or the end.
-5. ``code``: most characters in a monospace font. pdftotext gives no font names, so the rule is
-   off for that extractor (``ZoneStats.code_rule_disabled``, ``code_detection`` = ``off``).
+5. ``code``: most characters in a monospace font (pdfplumber only: pdftotext gives no font
+   names), or code by content (both extractors, ``code_content_rule``): at least
+   ``code_content_min_signals`` signals (ends with ``; { }``, density of ``{}()[];=<>``,
+   a code keyword first and a second one (``public class``), a code identifier such as
+   ``readerId``, ``_context``, ``b.Title``, ``Find(``, ``$x``, no Vietnamese word, indented past
+   the page's usual left edge) and at most
+   ``code_max_vietnamese_share`` Vietnamese words. A line between two code lines is code, unless
+   it has too many Vietnamese words.
+   ``code_detection``: ``font`` (font or content), ``content`` (content only) or ``off``.
 6. ``caption``: ``Hình 2.1:``, ``Bảng 3.``, ``Figure 4 -``... with a separator, or without one
    when the line is centred and narrower than a full line; centred lines right below continue it.
 7. ``body``: the rest.
@@ -87,6 +94,28 @@ _CAPTION = re.compile(
     rf"(?P<sep>\s*[:.{_DASH_CLASS}]|\s*$)?",
     re.IGNORECASE,
 )
+# Code by content (rule 5). Keywords are matched on the first word, case-sensitive; SQL in capitals.
+_CODE_KEYWORDS_TEXT = """
+public private protected internal static final abstract override virtual sealed readonly
+class interface enum struct record def return import package namespace using var let const
+function void int long bool boolean string double float char decimal async await try catch
+finally throw throws extends implements echo require include #include #define #import print
+printf println console.log System.out.println <?php ?> <html> <div> </div> lambda
+elif fn func val SELECT FROM WHERE INSERT UPDATE DELETE CREATE ALTER DROP JOIN GROUP ORDER
+VALUES SET INTO
+"""
+CODE_KEYWORDS = frozenset(_CODE_KEYWORDS_TEXT.split())
+_CODE_SYMBOLS = frozenset("{}()[];=<>")
+_CODE_ENDINGS = (";", "{", "}")
+_CODE_IDENTIFIER = re.compile(
+    r"^[a-z][a-z0-9]*[A-Z]\w*"  # lowerCamel: readerId
+    r"|^_?[A-Za-z0-9]+_[A-Za-z0-9_]+"  # snake_case, _context
+    r"|^_\w+"
+    r"|[A-Za-z_]\w*\.(?:[A-Z_]\w*|\w+\()"  # member: b.Title, _context.Books, list.add(
+    r"|[A-Za-z_]\w*\("  # call: FindAsync(
+    r"|^[$@][A-Za-z_]\w*"  # $var, @param
+)
+_VIETNAMESE_EXTRA = frozenset("đĐ")
 _APPENDIX_LINE = re.compile(
     rf"^(?:PHỤ\s+LỤC|Phụ\s+lục|APPENDIX|Appendix)\s+[A-Z0-9IVX]+\s*[.:{_DASH_CLASS}]"
 )
@@ -98,12 +127,15 @@ class ZoneStats:
 
     lines: dict[Zone, int]
     words: dict[Zone, int]
-    code_rule_disabled: bool
+    code_rule_disabled: bool  # the font rule (pdftotext: no font names)
+    content_rule: bool = True
 
     @property
     def code_detection(self) -> CodeDetection:
-        """``off`` on the pdftotext path: reports must say code lines were matched as body."""
-        return CodeDetection.OFF if self.code_rule_disabled else CodeDetection.FONT
+        """``off`` when no rule ran: reports must say code lines were matched as body."""
+        if not self.code_rule_disabled:
+            return CodeDetection.FONT
+        return CodeDetection.CONTENT if self.content_rule else CodeDetection.OFF
 
 
 @dataclass(frozen=True, slots=True)
@@ -345,6 +377,76 @@ def _code(lines: Sequence[Line], labels: list[Zone | None], settings: ZoneSettin
             labels[i] = Zone.CODE
 
 
+def _is_vietnamese_word(word: str) -> bool:
+    """A word with a Vietnamese diacritic or đ (NFD: a combining mark on a Latin letter)."""
+    if any(ch in _VIETNAMESE_EXTRA for ch in word):
+        return True
+    return any(unicodedata.combining(ch) for ch in unicodedata.normalize("NFD", word))
+
+
+def code_signals(line: Line, left_edge: float, page_width: float, settings: ZoneSettings) -> int:
+    """Signals of code by content (rule 5); -1 when too many words are Vietnamese."""
+    text = unicodedata.normalize("NFC", line.text).strip()
+    words = text.split()
+    alpha = [w for w in words if any(ch.isalpha() for ch in w)]
+    vietnamese = sum(_is_vietnamese_word(w) for w in alpha)
+    if alpha and vietnamese / len(alpha) > settings.code_max_vietnamese_share:
+        return -1
+    chars = [ch for ch in text if not ch.isspace()]
+    symbols = sum(ch in _CODE_SYMBOLS for ch in chars)
+    signals = [
+        text.endswith(_CODE_ENDINGS),
+        bool(chars) and symbols / len(chars) >= settings.code_symbol_density,
+        bool(words) and words[0] in CODE_KEYWORDS,
+        len(words) > 1 and words[0] in CODE_KEYWORDS and words[1] in CODE_KEYWORDS,
+        any(_CODE_IDENTIFIER.search(w.strip(",;:")) for w in words),
+        vietnamese == 0,
+        line.bbox.x0 - left_edge >= settings.code_indent_share * page_width,
+    ]
+    return sum(signals)
+
+
+def _left_edges(lines: Sequence[Line]) -> dict[int, float]:
+    """The usual left edge of each page: the most common start of its lines (whole points);
+    the document's for a page without lines of three words or more."""
+    by_page: defaultdict[int, Counter[int]] = defaultdict(Counter)
+    for line in lines:
+        if len(line.words) >= 3:
+            by_page[line.page][round(line.bbox.x0)] += 1
+    overall: Counter[int] = Counter()
+    for counts in by_page.values():
+        overall.update(counts)
+    default = float(overall.most_common(1)[0][0]) if overall else 0.0
+    edges = {page: float(counts.most_common(1)[0][0]) for page, counts in by_page.items()}
+    return defaultdict(lambda: default, edges)
+
+
+def _code_by_content(
+    lines: Sequence[Line], labels: list[Zone | None], pages: dict[int, Page], settings: ZoneSettings
+) -> None:
+    edges = _left_edges(lines)
+    vietnamese: set[int] = set()
+    for i, line in enumerate(lines):
+        if labels[i] is not None:
+            continue
+        found = code_signals(line, edges[line.page], pages[line.page].width, settings)
+        if found < 0:
+            vietnamese.add(i)
+        elif found >= settings.code_content_min_signals:
+            labels[i] = Zone.CODE
+    # A line between two code lines (running headers and footers skipped) is code, unless too
+    # many of its words are Vietnamese (a heading or a table cell between two listings).
+    others = [i for i, z in enumerate(labels) if z is not Zone.HEADER_FOOTER]
+    for before, i, after in zip(others, others[1:], others[2:], strict=False):
+        if (
+            labels[i] is None
+            and i not in vietnamese
+            and labels[before] is Zone.CODE
+            and labels[after] is Zone.CODE
+        ):
+            labels[i] = Zone.CODE
+
+
 def _captions(
     lines: Sequence[Line], labels: list[Zone | None], pages: dict[int, Page], settings: ZoneSettings
 ) -> None:
@@ -390,6 +492,8 @@ def label_zones(result: ExtractionResult, settings: ZoneSettings) -> ZoneLabels:
     code_rule_disabled = result.code_rule_disabled
     if not code_rule_disabled:
         _code(lines, labels, settings)
+    if settings.code_content_rule:
+        _code_by_content(lines, labels, pages, settings)
     _captions(lines, labels, pages, settings)
 
     zones = tuple(z if z is not None else Zone.BODY for z in labels)
@@ -401,6 +505,7 @@ def label_zones(result: ExtractionResult, settings: ZoneSettings) -> ZoneLabels:
         lines={z: line_counts[z] for z in Zone},
         words={z: word_counts[z] for z in Zone},
         code_rule_disabled=code_rule_disabled,
+        content_rule=settings.code_content_rule,
     )
     return ZoneLabels(zones, stats)
 

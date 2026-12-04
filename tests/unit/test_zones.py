@@ -24,6 +24,7 @@ from plagcheck.engine.models import (
     Zone,
 )
 from plagcheck.engine.zones import (
+    code_signals,
     has_leaders,
     is_appendix_heading,
     is_entry,
@@ -401,20 +402,84 @@ def test_appendix_in_the_second_half() -> None:
 # ----------------------------------------------------------------------------- code
 
 
-def test_monospace_lines_are_code_on_pdfplumber_only() -> None:
+def test_monospace_lines_are_code_by_font_on_pdfplumber_only() -> None:
     mono = {"font": "LMMono10-Regular"}
-    rows: list[Row] = [*_body_page(), ("def main(): return 0", 300, mono)]
+    rows: list[Row] = [*_body_page(), ("return total", 300, mono)]  # 2 content signals only
     rows.append(("Hàm main trả về 0", 320, {"font": "TimesNewRomanPSMT"}))
     result = _result([rows])
     labels = label_zones(result, ZS)
     assert labels.zones[3] is Zone.CODE and labels.zones[4] is Zone.BODY
     assert labels.stats.code_rule_disabled is False
-
-    off = label_zones(_result([rows], Extractor.PDFTOTEXT), ZS)
-    assert off.zones[3] is Zone.BODY
-    assert off.stats.code_rule_disabled is True
     assert labels.stats.code_detection is CodeDetection.FONT
-    assert off.stats.code_detection is CodeDetection.OFF
+
+    content = label_zones(_result([rows], Extractor.PDFTOTEXT), ZS)
+    assert content.zones[3] is Zone.BODY  # no font names, too few content signals
+    assert content.stats.code_rule_disabled is True
+    assert content.stats.code_detection is CodeDetection.CONTENT
+    no_content = ZS.model_copy(update={"code_content_rule": False})
+    assert label_zones(_result([rows], Extractor.PDFTOTEXT), no_content).stats.code_detection is (
+        CodeDetection.OFF
+    )
+
+
+CODE_ROWS: list[Row] = [  # an invented listing, as pdftotext gives it (no font names)
+    ("public class ShelfService", 300),
+    ("{", 312),
+    ("    private readonly ShelfStore _store;", 324, {"x0": 96.0}),
+    ("    public int Count(string room)", 336, {"x0": 96.0}),
+    ("    {", 348, {"x0": 96.0}),
+    ("        // returns the number of shelves", 360, {"x0": 120.0}),
+    ("        return _store.Shelves.Where(s => s.Room == room).Count();", 372, {"x0": 120.0}),
+    ("    }", 384, {"x0": 96.0}),
+    ("}", 396),
+    ("SELECT r.Name, COUNT(s.Id) AS Shelves", 408),
+    ("FROM Rooms r JOIN Shelves s ON s.RoomId = r.Id", 420),
+]
+
+
+def test_code_by_content_on_pdftotext() -> None:
+    rows: list[Row] = [*_body_page(), *CODE_ROWS, (LONG_TEXT, 440)]
+    labelled = _labelled([rows], extractor=Extractor.PDFTOTEXT)
+    zones = [z for _, _, z in labelled]
+    assert zones[:3] == [Zone.BODY] * 3
+    assert zones[3:-1] == [Zone.CODE] * len(CODE_ROWS)  # the comment line: between two code lines
+    assert zones[-1] is Zone.BODY
+    between = [*CODE_ROWS[:2], ("Bảng sách trong kho", 316), *CODE_ROWS[2:]]
+    zones = [z for _, _, z in _labelled([[*_body_page(), *between]], extractor=Extractor.PDFTOTEXT)]
+    assert zones[5] is Zone.BODY  # Vietnamese line between two code lines
+
+
+@pytest.mark.parametrize(
+    ("text", "signals"),
+    [
+        ("}", 3),  # ends with }, symbols, no Vietnamese word
+        ("var total = items.Sum(x => x.Price);", 5),  # ;, symbols, keyword, identifier, no Vi
+        ("public class ShelfService", 3),  # two keywords first, no Vietnamese word
+        ("GROUP BY r.Name ORDER BY Shelves DESC;", 4),  # ;, keyword, identifier, no Vi
+        ("The library opens at eight in the morning.", 1),  # English prose: no Vietnamese only
+        ("Python and JavaScript are popular (see chapter 2).", 1),  # PascalCase is not code
+        ("for example, readers return books on time", 1),  # "for" is not a keyword
+    ],
+)
+def test_code_signals(text: str, signals: int) -> None:
+    line = _line(text, 1, 100)
+    assert code_signals(line, 72.0, W, ZS) == signals
+
+
+def test_vietnamese_lines_are_never_code_by_content() -> None:
+    for text in ("Hàm tính(x) trả về giá trị = 0;", "Ví dụ: if (x > 0) { đếm++; }"):
+        assert code_signals(_line(text, 1, 100), 72.0, W, ZS) == -1
+    mixed = _line("x = tong(a, b) + hieu(c, d); // tổng", 1, 100)  # 1 Vietnamese word of 6
+    assert code_signals(mixed, 72.0, W, ZS) > 0
+
+
+def test_indented_lines_and_lists_keep_their_labels() -> None:
+    indented = _line("return x", 1, 100, {"x0": 120.0})
+    assert code_signals(indented, 72.0, W, ZS) == 3  # keyword, no Vietnamese word, indented
+    toc = [("MỤC LỤC", 80), ("1.1 Thiết kế lớp ShelfService ........ 12", 100)]
+    toc.append(("public void Count() { return; } ........ 13", 112))
+    labelled = _labelled([toc, _body_page(), _body_page()], extractor=Extractor.PDFTOTEXT)
+    assert {z for p, _, z in labelled if p == 1} == {Zone.TOC}
 
 
 def test_a_line_with_few_monospace_words_is_body() -> None:
@@ -511,15 +576,14 @@ def _check_against_truth(
     by_line = {(t["page"], _key(t["text"])): Zone(t["zone"]) for t in truth["lines"]}
     labels = label_zones(result, ZS)
     expected = [by_line[(line.page, _key(line.text))] for line in result.lines]
+    raw = sum(a is b for a, b in zip(labels.zones, expected, strict=True))
+    if track is not None:
+        track(
+            f"zones vs raw truth, {labels.stats.code_detection.value}, {pdf.stem}: "
+            f"{raw / len(expected):.1%} ({raw}/{len(expected)} lines)"
+        )
     if labels.stats.code_detection is CodeDetection.OFF:
-        # pdftotext: code lines are body (DECISIONS 2026-12-04). The ratio against the raw truth
-        # is a tracking number for content-based code detection (M2), not a pass bar.
-        raw = sum(a is b for a, b in zip(labels.zones, expected, strict=True))
-        if track is not None:
-            track(
-                f"zones vs raw truth, pdftotext, {pdf.stem}: {raw / len(expected):.1%} "
-                f"({raw}/{len(expected)} lines)"
-            )
+        # No code rule ran: code lines are body (DECISIONS 2026-12-04).
         expected = [Zone.BODY if z is Zone.CODE else z for z in expected]
     right = sum(a is b for a, b in zip(labels.zones, expected, strict=True))
     assert right / len(expected) >= MIN_ACCURACY, (pdf.name, right, len(expected))
@@ -534,9 +598,11 @@ def _raw(pages: tuple[Page, ...], extractor: Extractor) -> ExtractionResult:
 
 
 @pytest.mark.parametrize("name", TEXT_FIXTURES)
-def test_fixture_zones_with_pdfplumber(synthetic_pdfs: dict[str, Path], name: str) -> None:
+def test_fixture_zones_with_pdfplumber(
+    synthetic_pdfs: dict[str, Path], name: str, track: Callable[[str], None]
+) -> None:
     pdf = synthetic_pdfs[name]
-    _check_against_truth(pdf, _raw(plumber.extract(pdf, SETTINGS), Extractor.PDFPLUMBER))
+    _check_against_truth(pdf, _raw(plumber.extract(pdf, SETTINGS), Extractor.PDFPLUMBER), track)
 
 
 @pytest.mark.docker

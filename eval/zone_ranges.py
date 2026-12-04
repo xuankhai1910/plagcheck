@@ -45,7 +45,7 @@ class SampleZones:
     verdict: str  # "OK" or the error code of the gate
     pages: int = 0
     extractor: str = "-"
-    code_rule_disabled: bool = False
+    code_detection: str = "font"
     ranges: dict[Zone, list[tuple[int, int]]] = field(default_factory=dict)
     lines: dict[Zone, int] = field(default_factory=dict)
     words: dict[Zone, int] = field(default_factory=dict)
@@ -93,7 +93,7 @@ def analyse(pdf: Path, doc_id: str, settings: Settings) -> SampleZones:
         verdict="OK",
         pages=len(result.pages),
         extractor=result.extractor.value,
-        code_rule_disabled=labels.stats.code_rule_disabled,
+        code_detection=labels.stats.code_detection.value,
         ranges=page_ranges(result.lines, labels.zones),
         lines=labels.stats.lines,
         words=labels.stats.words,
@@ -143,7 +143,7 @@ def render(samples: Sequence[SampleZones]) -> str:
 
     out.append("\n### Khoảng trang của từng vùng\n")
     for s in done:
-        code_note = ", `code_detection: off`" if s.code_rule_disabled else ""
+        code_note = f", `code_detection: {s.code_detection}`" if s.code_detection != "font" else ""
         out.append(f"\n**{s.doc_id}** ({s.pages} trang, {s.extractor}{code_note})\n\n")
         out.append("| Vùng | Dòng | Từ | Trang |\n|---|---|---|---|\n")
         for zone in Zone:

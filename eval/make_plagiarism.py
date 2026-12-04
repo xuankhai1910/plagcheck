@@ -644,13 +644,15 @@ def align(spec: DocSpec, ex: Extracted) -> Alignment:
     return Alignment(mapping)
 
 
-def round_trip(spec: DocSpec, pages: list[int], ex: Extracted) -> list[int]:
-    """Sentences whose tokens are not found (>= 95%) or whose first token is on another page."""
+def round_trip(spec: DocSpec, pages: list[int], ex: Extracted, minimum: int = 1) -> list[int]:
+    """Sentences of >= ``minimum`` tokens (the measured ones) whose tokens are not found (>= 95%)
+    or whose first token is on another page. A shorter line may be dropped by the zones (a
+    one-word ``(Presentation);`` is code by content) without changing any measure."""
     al = align(spec, ex)
     bad = []
     for n, s in enumerate(spec.sentences):
         length = len(s.tokens)
-        if not length:
+        if not length or length < minimum:
             continue
         if al.found(n, length) < ROUND_TRIP_MIN * length:
             bad.append(n)
@@ -699,7 +701,8 @@ def main(argv: Sequence[str] | None = None) -> int:
         (args.out / f"{spec.doc_id}.truth.json").write_text(
             json.dumps(truth, indent=1), encoding="utf-8"
         )
-        bad = round_trip(spec, pages, extract(pdf, spec.doc_id, settings))
+        ex = extract(pdf, spec.doc_id, settings)
+        bad = round_trip(spec, pages, ex, settings.align.min_sentence_tokens)
         failures += bool(bad)
         sentences = spec.sentences
         log.info(

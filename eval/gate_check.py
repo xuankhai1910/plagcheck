@@ -90,7 +90,8 @@ class Outcome:
 
     @property
     def code_detection(self) -> str:
-        """``off`` on the pdftotext path (no font names: code lines are body); ``-`` if rejected."""
+        """``content`` on the pdftotext path (no font names: code by content only); ``-`` if
+        rejected."""
         if self.extractor == ANY:
             return ANY
         return CodeDetection.of(Extractor(self.extractor)).value
