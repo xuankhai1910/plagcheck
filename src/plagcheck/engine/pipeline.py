@@ -8,28 +8,41 @@ part of the corpus (ARCHITECTURE.md §1).
 
 from __future__ import annotations
 
+import hashlib
+import json
+import time
 from collections import Counter
 from pathlib import Path
 from typing import Any
 
+import structlog
+
 from plagcheck.config import Settings
+from plagcheck.engine.align import align_candidate, merge_passages
 from plagcheck.engine.extract.quality import extract_checked
 from plagcheck.engine.fingerprint import fingerprints, shingle_hash
 from plagcheck.engine.models import (
+    CheckResult,
     CodeDetection,
     DocumentStats,
+    ErrorCode,
     ExtractionResult,
     Extractor,
     Fingerprint,
     IndexedDocument,
     IndexedSentence,
+    PlagcheckError,
     Sentence,
     Token,
     Zone,
 )
 from plagcheck.engine.normalize import normalize
+from plagcheck.engine.retrieval import NO_EXCLUSION, CandidateRetriever
+from plagcheck.engine.scoring import score
 from plagcheck.engine.segment import segment
 from plagcheck.engine.zones import label_zones
+
+log = structlog.get_logger(__name__)
 
 # Bump when extraction, zones, normalization, segmentation or fingerprinting change the index.
 PIPELINE_VERSION = "m2.1"
@@ -132,3 +145,112 @@ def document_from_dict(data: dict[str, Any], doc_id: str | None = None) -> Index
     )
     fps = tuple(Fingerprint(h, p) for h, p in data["fingerprints"])
     return IndexedDocument(doc_id or data["doc_id"], sentences, fps, stats)
+
+
+# ----------------------------------------------------------------------------- check
+
+
+def check_document(
+    check: IndexedDocument,
+    retriever: CandidateRetriever,
+    settings: Settings,
+    exclude: frozenset[str] = NO_EXCLUSION,
+) -> CheckResult:
+    """Match an indexed document against the corpus behind ``retriever``; read-only on it.
+
+    ``exclude`` leaves corpus documents out of this check (candidates and DF): the document
+    itself when it is also in the corpus, or ``exclude_external_ids`` of a request.
+    """
+    seconds: dict[str, float] = {}
+    start = time.perf_counter()
+    candidates = retriever.candidates(check.fingerprints, exclude)
+    seconds["retrieve"] = time.perf_counter() - start
+
+    start = time.perf_counter()
+    matches = []
+    for candidate in candidates:
+        source = retriever.document(candidate.doc_id)
+        matches.extend(align_candidate(check, source, candidate, settings.align))
+    passages = merge_passages(matches, settings.align)
+    seconds["align"] = time.perf_counter() - start
+
+    start = time.perf_counter()
+    common_min = settings.filters.sentence_df_common_min
+    with_matches = {m.check_sentence for m in matches}
+    common = {
+        i
+        for i in with_matches
+        if retriever.sentence_df(check.sentences[i].sent_hash, exclude) >= common_min
+    }
+    stats = score(check, matches, passages, common, matched_zones(settings), settings)
+    seconds["score"] = time.perf_counter() - start
+    result = CheckResult(
+        document=check,
+        stats=stats,
+        matches=tuple(matches),
+        passages=tuple(passages),
+        corpus_size=retriever.corpus_size(exclude),
+        candidates=len(candidates),
+        seconds=seconds,
+    )
+    log.info(
+        "check_done",
+        doc=check.doc_id,
+        corpus_size=result.corpus_size,
+        candidates=result.candidates,
+        matches=len(matches),
+        passages=len(passages),
+        common_sentences=len(stats.common_sentences),
+        word_coverage=round(stats.word_coverage, 4),
+        sentence_ratio=round(stats.sentence_ratio, 4),
+        level=stats.level.value,
+        seconds={k: round(v, 3) for k, v in seconds.items()},
+    )
+    return result
+
+
+# ----------------------------------------------------------------------------- corpus cache
+
+
+def index_key(pdf: Path, settings: Settings) -> str:
+    """Cache key of an indexed corpus file: its bytes, the pipeline version and every setting
+    that changes the index (extraction, gate, zones, fingerprint, matched zones)."""
+    digest = hashlib.sha256(pdf.read_bytes()).hexdigest()
+    params = {
+        "version": PIPELINE_VERSION,
+        "extraction": settings.extraction.model_dump(mode="json"),
+        "quality": settings.quality.model_dump(mode="json"),
+        "limits": settings.limits.model_dump(mode="json"),
+        "zones": settings.zones.model_dump(mode="json"),
+        "fingerprint": settings.fingerprint.model_dump(mode="json"),
+        "include_captions": settings.filters.include_captions,
+    }
+    blob = json.dumps(params, sort_keys=True).encode("utf-8")
+    return f"{digest}-{hashlib.sha256(blob).hexdigest()[:16]}"
+
+
+def index_corpus_file(
+    pdf: Path, doc_id: str, settings: Settings, cache_dir: Path | None
+) -> IndexedDocument:
+    """``index_pdf`` with an on-disk cache of corpus documents (and of their rejections).
+
+    Only corpus files go through here: a checked document is never cached.
+    """
+    path = cache_dir / f"{index_key(pdf, settings)}.json" if cache_dir else None
+    if path is not None and path.exists():
+        data = json.loads(path.read_text(encoding="utf-8"))
+        if "error_code" in data:
+            raise PlagcheckError(ErrorCode(data["error_code"]), data["reason"])
+        return document_from_dict(data, doc_id)
+    try:
+        doc = index_pdf(pdf, doc_id, settings)
+    except PlagcheckError as exc:
+        if path is not None and exc.error_code is not ErrorCode.INTERNAL:
+            path.parent.mkdir(parents=True, exist_ok=True)
+            error = {"error_code": exc.error_code.value, "reason": exc.reason}
+            path.write_text(json.dumps(error), encoding="utf-8")
+        raise
+    if path is not None:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(json.dumps(document_to_dict(doc)), encoding="utf-8")
+    return doc

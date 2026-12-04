@@ -465,3 +465,17 @@ class CheckStats:
     sources: tuple[SourceShare, ...]
     common_sentences: tuple[int, ...]
     excluded: dict[str, int]
+
+
+@dataclass(frozen=True, slots=True)
+class CheckResult:
+    """One check. ``document`` is the checked document, never part of the corpus; ``matches``
+    include those on common sentences (listed, not counted)."""
+
+    document: IndexedDocument
+    stats: CheckStats
+    matches: tuple[Match, ...]
+    passages: tuple[Passage, ...]
+    corpus_size: int
+    candidates: int
+    seconds: dict[str, float]

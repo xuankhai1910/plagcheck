@@ -257,7 +257,7 @@ M1 không chờ mẫu (Q4, Q5). Khi có mẫu: chạy lại `make spike` và `ma
   - Câu có `sentence_df ≥ 5` (đã trừ chính bài) gắn nhãn `common`: không tính %, vẫn liệt kê.
   - Thống kê từ bị loại theo vùng.
   - Test: tổng % theo nguồn = % tổng (ngẫu nhiên có seed); câu common không vào %; biên mức cảnh báo.
-- [ ] **6. `pipeline.check_document()` + cache chỉ mục kho.**
+- [x] **6. `pipeline.check_document()` + cache chỉ mục kho.**
   - Thứ tự: `extract_checked` → zones → normalize → segment → fingerprint → retriever → align → scoring → `CheckResult`.
   - `CheckResult` gồm số %, các cặp câu (chỉ số token, trang, bbox), `pages_without_text`, `extractor`, `code_detection`.
   - Cache `IndexedDocument` của kho trong `storage/cache/` (git-ignored), khóa = sha256 file + `pipeline_version` + hash của các tham số ảnh hưởng chỉ mục.
