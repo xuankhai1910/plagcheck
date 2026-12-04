@@ -5,7 +5,8 @@ Coordinates are PDF points with the origin at the top-left of the page (pdfplumb
 numbered from 1. Every token keeps the indices of the words it came from, so a match can be
 traced back to (page, bbox) for the highlight file (AGENTS.md §2.4).
 
-M2 adds Fingerprint, Match, Passage and CheckStats here.
+M2 adds the matching models: Fingerprint, IndexedSentence, IndexedDocument, Match, Passage,
+CheckStats.
 """
 
 from __future__ import annotations
@@ -328,3 +329,14 @@ class Sentence:
     def __post_init__(self) -> None:
         if not self.tokens:
             raise ValueError("a sentence has at least one token")
+
+
+# ----------------------------------------------------------------------------- matching (M2)
+
+
+@dataclass(frozen=True, slots=True)
+class Fingerprint:
+    """A winnowed shingle hash and the document token index where its shingle starts."""
+
+    hash: int  # unsigned 64-bit xxh64
+    pos: int

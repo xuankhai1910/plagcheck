@@ -212,7 +212,7 @@ M1 không chờ mẫu (Q4, Q5). Khi có mẫu: chạy lại `make spike` và `ma
 
 ### Task
 
-- [ ] **1. Dependency + `fingerprint.py`.**
+- [x] **1. Dependency + `fingerprint.py`.**
   - Thêm `xxhash`, `rapidfuzz`, `typer` (`uv add`).
   - `fingerprint.py`:
     - shingle k âm tiết trên chuỗi token của các câu được so (`body`; thêm `caption` nếu `include_captions`);
