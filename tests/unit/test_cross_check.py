@@ -11,16 +11,19 @@ from eval.cross_check import (
     TOC,
     USE_CASE,
     VARIANTS,
+    Pair,
     Run,
     cross_pairs,
     is_heading_like,
     kind,
+    label_passages,
     render,
     render_pairs,
+    render_passages,
     scores,
 )
 from plagcheck.config import Settings
-from plagcheck.engine.models import IndexedDocument, IndexedSentence
+from plagcheck.engine.models import IndexedDocument, IndexedSentence, Match, MatchLabel
 from tests.fixtures.indexed import make_doc
 
 SETTINGS = Settings(_env_file=None)
@@ -108,3 +111,35 @@ def test_counts_file_has_ids_only_and_pairs_file_has_text(tmp_path: Path) -> Non
     for word in ("thư viện", "cảm ơn tới bộ môn"):
         assert word not in counts
     assert "cảm ơn tới bộ môn" in render_pairs(r)
+
+
+def test_passages_merge_both_directions_and_chain_nearby_sentences() -> None:
+    docs = _docs()
+    pairs = cross_pairs(docs, SETTINGS)
+    found = label_passages(pairs)
+    assert all(x.a < x.b for x in found)  # one unordered entry per pair of samples
+    links = {(x.a, x.b, link) for x in found for link in x.links}
+    for p in pairs:  # every match is in some passage, whatever its direction
+        a, b = sorted(
+            [(p.check_id, p.match.check_sentence), (p.match.source_id, p.match.source_sentence)]
+        )
+        assert (a[0], b[0], (a[1], b[1])) in links
+    # thanks sentence (index 1) and copied sentence (last) are 6+ sentences apart: two passages
+    s01_s02 = [x for x in found if (x.a, x.b) == ("S01", "S02")]
+    assert len(s01_s02) == 2 and {x.size for x in s01_s02} == {1}
+    r = Run(docs, {}, pairs, {"index": 0.0, "checks": 0.0})
+    text = render_passages(r)
+    assert text.count("nhãn (chep / khuon): ____") == len(found)
+    assert "D001" in text and "cảm ơn tới bộ môn" in text
+
+
+def test_chaining_rule() -> None:
+    def pair(check: str, i: int, source: str, j: int) -> Pair:
+        m = Match(i, source, j, 1.0, MatchLabel.VERBATIM, (0,))
+        return Pair(check, m, PLAIN, 0, 1, 8)
+
+    pairs = [pair("S01", 10, "S02", 40), pair("S01", 12, "S02", 42), pair("S02", 43, "S01", 13)]
+    pairs += [pair("S01", 16, "S02", 46), pair("S01", 17, "S02", 90)]  # gap 3 / far source
+    found = label_passages(pairs)
+    assert [x.links for x in found] == [((10, 40), (12, 42), (13, 43)), ((16, 46),), ((17, 90),)]
+    assert found[0].size == 3

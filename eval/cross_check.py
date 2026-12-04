@@ -7,6 +7,9 @@ recomputed under several filters, so the owner can choose how to drop boilerplat
 
 Outputs in ``--out`` (git-ignored):
   cross_check.md        counts and ratios by sample id only: pasted into docs/findings
+  cross_check_passages.md  matched sentence pairs of both directions grouped into passages
+                        (same two samples, sentences at most PASSAGE_GAP apart) WITH TEXT, one
+                        label each (chep / khuon), largest first; never committed, never logged
   cross_check_pairs.md  every matched sentence pair WITH TEXT, for the owner to label; never
                         committed, never logged
 Logs carry counts only (AGENTS.md §6). Docker image only (poppler, for uncached samples).
@@ -340,6 +343,96 @@ def render(r: Run, settings: Settings) -> str:
     counts("Theo `df câu`", lambda p: _df_bin(p.sentence_df), ["0", "1", "2", "3-4", "≥ 5"])
     counts("Theo `df khớp`", lambda p: _df_bin(p.match_df), ["1", "2", "3-4", "≥ 5"])
     counts("Theo loại khuôn mẫu", lambda p: p.kind, KINDS)
+    found = label_passages(r.pairs)
+    sizes: Counter[str] = Counter(
+        "1" if x.size == 1 else "2" if x.size == 2 else "3-5" if x.size <= 5 else "> 5"
+        for x in found
+    )
+    out.append(
+        f"\n**Đoạn để gắn nhãn** (cặp câu hai chiều gộp, câu cách ≤ {PASSAGE_GAP}): "
+        f"{len(found)} đoạn\n\n| Số câu | Đoạn |\n|---|---|\n"
+    )
+    for k in ("> 5", "3-5", "2", "1"):
+        if sizes[k]:
+            out.append(f"| {k} | {sizes[k]} |\n")
+    return "".join(out)
+
+
+PASSAGE_GAP = 2  # sentences: owner's grouping rule for labelling (2026-12-04)
+
+
+@dataclass(frozen=True, slots=True)
+class LabelPassage:
+    """Sentence pairs between samples ``a`` < ``b`` (both directions merged): (a index, b index)."""
+
+    a: str
+    b: str
+    links: tuple[tuple[int, int], ...]
+
+    @property
+    def size(self) -> int:
+        """Sentences on the larger side."""
+        return max(len({i for i, _ in self.links}), len({j for _, j in self.links}))
+
+
+def _id_key(doc_id: str) -> tuple[int, str]:
+    digits = doc_id[1:]
+    return (int(digits), doc_id) if digits.isdigit() else (0, doc_id)
+
+
+def label_passages(pairs: Sequence[Pair], gap: int = PASSAGE_GAP) -> list[LabelPassage]:
+    """Unordered sentence links per pair of samples, chained while both sides stay at most
+    ``gap`` sentences apart; largest first, then by ids."""
+    links: defaultdict[tuple[str, str], set[tuple[int, int]]] = defaultdict(set)
+    for p in pairs:
+        m = p.match
+        if _id_key(p.check_id) <= _id_key(m.source_id):
+            links[(p.check_id, m.source_id)].add((m.check_sentence, m.source_sentence))
+        else:
+            links[(m.source_id, p.check_id)].add((m.source_sentence, m.check_sentence))
+    out: list[LabelPassage] = []
+    for (a, b), found in links.items():
+        chain: list[tuple[int, int]] = []
+        for i, j in sorted(found):
+            if chain and not any(
+                0 <= i - ci <= gap and abs(j - cj) <= gap for ci, cj in chain[-gap - 1 :]
+            ):
+                out.append(LabelPassage(a, b, tuple(chain)))
+                chain = []
+            chain.append((i, j))
+        out.append(LabelPassage(a, b, tuple(chain)))
+    return sorted(out, key=lambda x: (-x.size, _id_key(x.a), _id_key(x.b), x.links[0]))
+
+
+def _pages(sentences: Sequence[IndexedSentence]) -> str:
+    pages = sorted({s.page for s in sentences})
+    return str(pages[0]) if len(pages) == 1 else f"{pages[0]}-{pages[-1]}"
+
+
+def render_passages(r: Run) -> str:
+    """Passages with text, for the owner to label chep / khuon. Git-ignored file; never logged."""
+    found = label_passages(r.pairs)
+    out = [
+        "# Đoạn trùng của so chéo (CÓ CHỮ, không commit)\n\n",
+        f"{len(found)} đoạn, gộp cặp câu của cả hai chiều: cùng cặp mẫu, câu cách nhau "
+        f"≤ {PASSAGE_GAP} ở cả hai bên. Sắp theo số câu giảm dần.\n",
+        "Nhãn: `chep` = chép chữ, phải báo (kể cả kiến thức phổ biến, chép chung từ nguồn ngoài); "
+        "`khuon` = văn khuôn mẫu (tiêu đề, mục lục, bước use case, cảm ơn…).\n",
+        "Loại (luật của script, chỉ để tham khảo) đếm theo cặp câu.\n\n",
+    ]
+    for n, ps in enumerate(found, start=1):
+        a_doc, b_doc = r.docs[ps.a], r.docs[ps.b]
+        a_sents = [a_doc.sentences[i] for i in sorted({i for i, _ in ps.links})]
+        b_sents = [b_doc.sentences[j] for j in sorted({j for _, j in ps.links})]
+        kinds = Counter(kind(a_doc.sentences[i], b_doc.sentences[j]) for i, j in ps.links)
+        kind_text = ", ".join(f"{k} {kinds[k]}" for k in KINDS if kinds[k])
+        out.append(
+            f"## D{n:03d} · {ps.a} tr. {_pages(a_sents)} ↔ {ps.b} tr. {_pages(b_sents)} · "
+            f"{ps.size} câu · {kind_text}\n\n"
+            "nhãn (chep / khuon): ____\n\n"
+        )
+        out.append(f"**{ps.a}:**\n\n" + "".join(f"- {s.text}\n" for s in a_sents) + "\n")
+        out.append(f"**{ps.b}:**\n\n" + "".join(f"- {s.text}\n" for s in b_sents) + "\n")
     return "".join(out)
 
 
@@ -380,6 +473,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     args.out.mkdir(parents=True, exist_ok=True)
     (args.out / "cross_check.md").write_text(render(r, settings), encoding="utf-8")
     (args.out / "cross_check_pairs.md").write_text(render_pairs(r), encoding="utf-8")
+    (args.out / "cross_check_passages.md").write_text(render_passages(r), encoding="utf-8")
     log.info(
         "cross_check_done",
         samples=len(r.docs),

@@ -172,3 +172,12 @@ Diff vùng, từ `make zone-ranges` trước và sau:
   - S11 0,75% → 0,33%;
   - S12 11,98% → 12,43% và S21 19,34% → 19,70%: mẫu số nhỏ đi vì dòng mục lục rời `body`;
   - S30 không còn khớp với trang mục lục của S11 (vẫn 0,33%, phần còn lại là tiêu đề).
+
+## 5. Đoạn để gắn nhãn (cập nhật 2026-12-04, m2.4)
+
+- `eval/out/cross_check_passages.md` (không commit): 501 cặp câu của cả hai chiều gộp thành **256 đoạn**. Một đoạn = cùng cặp mẫu, câu cách nhau ≤ 2 ở cả hai bên.
+- Theo số câu: > 5 câu: 6 đoạn; 3–5: 9; 2: 12; 1: 229.
+- 6 đoạn lớn nhất (7–17 câu) đều thuộc S10 / S20 / S21 và S02 ↔ S08.
+- S16 ↔ S25 tách thành 44 đoạn, phần lớn 1 câu. Đây là câu mô tả chức năng thêm/sửa theo cùng một khuôn, viết lại nhẹ, và khớp nhiều-nhiều qua nhiều trang.
+- Nhãn: `chep` / `khuon`, theo nguyên tắc ở DECISIONS 2026-12-04. Bộ lọc của task 13 không dựa vào số tài liệu chứa câu.
+- Số ở mục 1–3 không đổi sau m2.4 (`ð` → `đ`): vẫn 501 cặp câu, 6.179 từ trùng.
