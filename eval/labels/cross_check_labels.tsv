@@ -1,5 +1,5 @@
 # Nhãn so chéo theo cặp câu (chỉ mã mẫu, chỉ số câu, vị trí token; không có chữ)
-# pipeline_version	m2.4
+# pipeline_version	m2.5
 passage	label	a	a_sentence	a_first	a_last	b	b_sentence	b_first	b_last
 D001	chep	S10	55	1271	1283	S21	144	3860	3872
 D001	chep	S10	56	1284	1303	S21	145	3873	3891

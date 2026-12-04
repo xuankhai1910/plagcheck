@@ -321,7 +321,8 @@ M1 không chờ mẫu (Q4, Q5). Khi có mẫu: chạy lại `make spike` và `ma
   - [x] Nối đoạn chỉ xét phía bài kiểm tra.
   - [x] Tiêu chí 8, 9 tính theo nhãn: câu gốc bị báo có cặp `chep` là bắt đúng; mẫu số là mọi câu gốc.
   - [x] Câu bị gộp: so cửa sổ con của câu dài (`docs/findings/windows.md`).
-  - [ ] Tách tiêu đề có số mục dính chữ (`1.1.2.Tại …`) ở bước cắt câu.
+  - [x] Tách tiêu đề có số mục dính chữ (`1.1.2.Tại …`) ở bước cắt câu (m2.5).
+  - Số đo: `docs/findings/windows.md` (bộ tổng hợp m2.5: recall trộn nguồn 90,0% → 92,0% nhờ cửa sổ; báo oan câu gốc 27/494).
 - [ ] **11. Nhận diện code theo nội dung** (backlog điểm 3 của M1, DECISIONS 2026-12-04).
   - Luật `zones._code_by_content` chạy khi không có tên font (`code_detection: content`).
   - Đặc trưng mỗi dòng:

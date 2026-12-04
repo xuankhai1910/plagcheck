@@ -4,7 +4,8 @@ A sentence ends after a word ending in ``. ? ! ; …`` unless the word is a know
 (``TS.``, ``ThS.``, ``PGS.``, ``v.v.``, ``Tp.``, ``TP.``...), an initial (``A.``) or a number at
 the start of a line or after a chapter word (``1.``, ``Chương 1.``). Sentences also break
 before a bullet or numbered item, around headings (all-capital lines; a numbered or chapter line
-without final punctuation followed by a capitalised line), and where the zone changes. Running
+without final punctuation followed by a capitalised line, the number possibly glued onto the
+first word: ``1.1.2.Tại``), and where the zone changes. Running
 headers and footers become sentences of their own without cutting the body sentence that
 continues across the page break. Short sentences are kept here: ``min_sentence_tokens`` is
 applied when matching (M2).
@@ -30,6 +31,8 @@ _BULLETS = frozenset("•●○◦▪▫■□◆◇►▸➢➤✓✔+*\u00b7" 
 # 1. 1) (1) a) A. IV. and section numbers 2.3 / 2.3.1; roman numerals in capitals only.
 _ENUMERATOR = re.compile(r"\(?(?:\d+(?:\.\d+)*|[a-zđA-Z]|[IVXLC]+)[.)]|\d+(?:\.\d+)+")
 _CHAPTER_WORDS = frozenset({"chương", "phần", "chapter", "part"})
+# A section number glued onto the first word of a heading: "1.1.2.Tại", "2.Giới".
+_GLUED_NUMBER = re.compile(r"\(?\d+(?:\.\d+)*\.(?=[^\W\d_])")
 _INITIAL = re.compile(r"[^\W\d_]\.", re.UNICODE)
 
 
@@ -62,8 +65,10 @@ def ends_sentence(text: str, *, numbering: bool = False) -> bool:
 
 
 def _starts_block(line: Line) -> bool:
-    first = line.words[0].text
-    return is_list_marker(first) or _word(first).lower() in _CHAPTER_WORDS
+    first = _word(line.words[0].text)
+    return (
+        is_list_marker(first) or first.lower() in _CHAPTER_WORDS or bool(_GLUED_NUMBER.match(first))
+    )
 
 
 def is_capital_heading(line: Line) -> bool:

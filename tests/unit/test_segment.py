@@ -128,6 +128,20 @@ def test_headings_are_sentences_of_their_own() -> None:
     ]
 
 
+def test_a_section_number_glued_onto_the_heading() -> None:
+    """The heading is not glued onto the next sentence (seen in a sample: 41 tokens)."""
+    rows = ["1.2.3.Vì sao chọn vườn rau", "Để tưới tự động cần cảm biến độ ẩm.", "2.Kết quả"]
+    rows += ["Vườn đủ nước."]
+    assert _texts(_sentences(rows)) == [
+        "1.2.3.vì sao chọn vườn rau",
+        "để tưới tự động cần cảm biến độ ẩm",
+        "2.kết quả",
+        "vườn đủ nước",
+    ]
+    wrapped = ["1.2.Vì sao chọn vườn rau và", "cảm biến độ ẩm"]  # lower-case next line
+    assert _texts(_sentences(wrapped)) == ["1.2.vì sao chọn vườn rau và cảm biến độ ẩm"]
+
+
 def test_mixed_case_chapter_heading() -> None:
     """A chapter line without end punctuation, then a capitalised line: two sentences."""
     assert _texts(_sentences(["Chương 2. Phân tích", "Hệ thống có ba tác nhân."])) == [

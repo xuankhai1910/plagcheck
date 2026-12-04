@@ -62,3 +62,32 @@ Các phương án đánh dấu * đo trước khi đổi cách gán câu báo (g
 - Vẫn một match cho mỗi (câu check, tài liệu nguồn). Một câu dài chứa hai câu chép từ cùng một nguồn chỉ được tính một.
 - Câu chép < 12 token bị gộp vẫn bị sót. Việc tách tiêu đề có số mục ở bước cắt câu (bước tiếp theo) xử lý một phần.
 - Tần suất câu gộp trên PDF thật chưa đo được bằng truth. Số cặp so chéo tăng thêm 82 là ước lượng gián tiếp, chờ nhãn.
+
+## 7. Tách tiêu đề có số mục dính chữ (m2.5)
+
+Cắt câu (`segment._starts_block`) nhận số mục dính vào chữ đầu dòng (`1.1.2.Tại`, `2.Giới`) như một dòng đánh số. Luật cũ áp dụng như trước: dòng đánh số không có dấu kết câu, dòng sau viết hoa thì ngắt câu.
+
+Trên 25 mẫu qua cổng (đếm, không chữ):
+- Câu bắt đầu bằng số mục dính chữ và dài ≥ 25 token: 6 → 1. Câu S20 (41 token) đã tách.
+  - Câu còn lại dài 101 token, chưa tách: tiêu đề và câu sau cùng dòng, hoặc dòng sau không viết hoa.
+- Tổng số câu khớp: 11.055 → 11.181 (+126).
+- Nhãn so chéo: cả 353 dòng vẫn tìm lại được câu ở cả hai bên; 4 bên có câu đổi ranh giới. Header của file nhãn đã đổi sang m2.5.
+- Số mục dính chữ vẫn là một token (`1.1.2.tại`), vì bước chuẩn hoá không tách. Chưa sửa: đây là thay đổi chuẩn hoá, ảnh hưởng tới fingerprint.
+
+`PIPELINE_VERSION` lên m2.5, nên bộ tổng hợp phải sinh lại (`make plag-set`). Bộ mới chọn lại nguồn nên số **không so trực tiếp** được với mục 4. So trước / sau cửa sổ trên **cùng bộ m2.5**:
+
+| Kiểu | Recall không cửa sổ → có cửa sổ | Precision không cửa sổ → có cửa sổ |
+|---|---|---|
+| chép nguyên đoạn | 97,6% → 100% (41/41) | 87,0% → 87,2% |
+| sửa vài từ | 97,0% → 97,0% (32/33) | 100% → 100% |
+| viết lại ý (chỉ báo số) | 61,2% → 67,3% | 83,0% → 76,8% |
+| trộn nguồn | **90,0% → 92,0%** (46/50) | 85,2% → 85,5% |
+
+- Đúng nguồn / tìm thấy 100%, đúng trang 100% ở cả bốn kiểu.
+- Báo oan trên câu gốc (m2.5, có cửa sổ): **27/494 = 5,5%**.
+  - Theo nhãn: `khuon` 20, chưa có nhãn 7. Không cửa sổ: 22/494, chưa có nhãn 2.
+  - Mọi báo oan đều trên câu `common`. Theo loại: tiêu đề 11, câu thường 10, bước use-case 6.
+- Câu chép sót (trộn nguồn 4, sửa vài từ 1) đều là câu đã sửa vài từ (17–22%), không còn đoạn 5 âm tiết giống hệt:
+  - 2 câu bị gộp nhưng không được so cửa sổ: một câu có câu nguồn 11 token (< 12), một câu không có fingerprint chung;
+  - còn lại không bị gộp: nằm trong đoạn trộn đã đảo thứ tự nên không có neo lân cận.
+- So chéo m2.5: 589 cặp câu; 349 đoạn, 85 ô trống chờ nhãn. Thời gian 25 lần check: 0,53 s.
