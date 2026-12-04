@@ -79,6 +79,15 @@ def assign_ids(files: list[Path], known: dict[str, str]) -> tuple[dict[Path, str
     return ids, new
 
 
+def resolve_file(file: Path, corpus: Path, known: dict[str, str]) -> Path:
+    """``file`` itself, or the corpus file whose id it is."""
+    if file.is_file():
+        return file
+    by_id = {doc_id: name for name, doc_id in known.items()}
+    name = by_id.get(str(file))
+    return corpus / name if name is not None else file
+
+
 def sha256(path: Path) -> str:
     return hashlib.sha256(path.read_bytes()).hexdigest()
 
@@ -269,17 +278,23 @@ def check_local(
         Path | None, typer.Option("--json", help="Also write the result as JSON.")
     ] = None,
 ) -> None:
-    """Check FILE against the PDFs of CORPUS; print the score and every matched sentence pair."""
+    """Check FILE against the PDFs of CORPUS; print the score and every matched sentence pair.
+
+    FILE is a path, or the id of a corpus file (``S20``): ids keep file names off command lines.
+    """
+    known = read_ids(ids)
+    file = resolve_file(file, corpus, known)
     if not file.is_file() or not corpus.is_dir():
         typer.echo(
             "Không thấy FILE hoặc CORPUS. Trong Docker (make check) chỉ thấy thư mục của repo: "
-            "đặt file dưới data/ và dùng đường dẫn tương đối, ví dụ "
-            "make check FILE=data/check/bai.pdf CORPUS=data/samples",
+            "đặt file dưới data/, dùng đường dẫn tương đối và tên file chỉ có ký tự ASCII "
+            "(make trên Windows làm hỏng tên có dấu), ví dụ "
+            "make check FILE=data/check/bai.pdf CORPUS=data/samples; mẫu có mã thì dùng "
+            "make check FILE=S20",
             err=True,
         )
         raise typer.Exit(EXIT_BAD_INPUT)
     settings = Settings()
-    known = read_ids(ids)
     files, assigned = assign_ids(sorted(corpus.glob("*.pdf")), known)
     if assigned:
         new_ids.parent.mkdir(parents=True, exist_ok=True)

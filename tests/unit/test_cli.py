@@ -82,6 +82,8 @@ def test_check_prints_scores_pairs_and_ids_only(workspace: Path) -> None:
 def test_a_check_file_inside_the_corpus_is_left_out(workspace: Path) -> None:
     code, out = _run(workspace, workspace / "corpus" / "Nguyen Van A 2012345.pdf")
     assert code == 0, out
+    by_id = _run(workspace, Path("S05"))[1]  # the id names the same file
+    assert "Bài kiểm tra: S05" in by_id and "Kho: 1 tài liệu được so" in by_id
     assert "Bài kiểm tra: S05" in out
     assert "bỏ (cùng file với bài kiểm tra): S05" in out
     assert "Kho: 1 tài liệu được so" in out

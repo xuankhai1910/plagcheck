@@ -39,12 +39,14 @@ test-int:
 	$(UV) run pytest -m integration
 
 # Without FILE: lint + type + test. With FILE: check FILE against the PDFs of CORPUS in the dev
-# image (poppler), e.g. make check FILE=data/check/bai.pdf CORPUS=data/samples. Both paths must
+# image (poppler), e.g. make check FILE=data/check/bai.pdf CORPUS=data/samples, or FILE=S20 (the id of
+# a corpus file in eval/out/sample_ids.tsv: no file name on the command line). Both paths must
 # be inside the repository (the container sees the repo only). Prints matched sentences (text) on
-# stdout; logs (counts only) go to stderr. Corpus index cache: storage/cache/index (git-ignored).
+# stdout; logs (counts only) go to stderr. Quiet recipe: make must not echo FILE (it may hold a
+# student's name, AGENTS.md §2.6). Corpus index cache: storage/cache/index (git-ignored).
 ifdef FILE
 check:
-	$(IN_DOCKER) python -m plagcheck.cli check-local "$(FILE)" --corpus "$(CORPUS)" $(ARGS)
+	@$(COMPOSE) --progress quiet run --rm --build tools python -m plagcheck.cli check-local "$(FILE)" --corpus "$(CORPUS)" $(ARGS)
 else
 check: lint type test
 endif

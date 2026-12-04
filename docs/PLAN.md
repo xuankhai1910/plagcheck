@@ -280,6 +280,7 @@ M1 không chờ mẫu (Q4, Q5). Khi có mẫu: chạy lại `make spike` và `ma
     Đường dẫn ngoài repo thì `make check` dừng và in hướng dẫn, không tự mount thêm.
   - Test: CliRunner trên fixture; mã ẩn danh; không in tên file mẫu; file check không vào cache.
   - **Mốc 1: chạy `make check` trên mẫu thật, gửi chủ dự án kết quả đầu tiên trước khi làm tiếp.**
+    Đã chạy 2026-12-04 trên S07, S12, S20, S30, S31, S33: `docs/findings/check-local.md`. Chờ chủ dự án xem.
 - [ ] **8. So chéo 25 mẫu: `make cross-check`** (`eval/cross_check.py`).
   - Leave-one-out cho từng mẫu. Ghi `eval/out/cross_check.md`, chỉ số, được dán vào findings:
     - ma trận `word_coverage` theo cặp mẫu;
