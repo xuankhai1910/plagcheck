@@ -159,7 +159,16 @@ def test_leaders(text: str, leaders: bool) -> None:
 
 @pytest.mark.parametrize(
     ("text", "entry"),
-    [("1.1 Mục tiêu 5", True), ("Lời mở đầu iv", True), ("Kết quả (12)", True), ("12", False)],
+    [
+        ("1.1 Mục tiêu 5", True),
+        ("Lời mở đầu iv", True),
+        ("Kết quả (12)", True),
+        ("12", False),
+        ("1.1 Mục tiêu...........5", True),  # S11: page number glued to the leaders and title
+        ("Lời mở đầu.......iv", True),
+        ("Kết luận và hướng phát triển....", False),  # leaders, no page number
+        ("Phiên bản 2.0.1.3", False),
+    ],
 )
 def test_entries(text: str, entry: bool) -> None:
     assert is_entry(_line(text, 1, 100)) is entry
@@ -322,6 +331,38 @@ def test_a_leader_line_outside_a_block_is_toc_only_with_a_page_number() -> None:
     labelled = _labelled([rows])
     assert _zone_of(labelled, 1, "2.1 Yêu cầu ........ 14") is Zone.TOC
     assert _zone_of(labelled, 1, "Họ tên: ...........") is Zone.BODY
+
+
+def test_a_figure_entry_outside_a_block_is_list_of_figures() -> None:
+    """S09: list-of-figures entries after the block closed, page number glued to the leaders."""
+    rows: list[Row] = [*_body_page(), ("Hình 1.1 Sơ đồ khối của hệ thống...........5", 300)]
+    labelled = _labelled([rows])
+    assert _zone_of(labelled, 1, rows[-1][0]) is Zone.LIST_OF_FIGURES
+
+
+def test_glued_page_numbers_after_a_wrapped_chapter_entry_are_toc() -> None:
+    """S11: a wrapped ``CHƯƠNG …`` entry (no leaders, no page number on its first line) looks
+    like a front-matter heading and closes the block; the next entries have their page number
+    glued to the leaders and to the last title word. They are table-of-contents lines all the
+    same. The wrapped line itself stays ``body`` (known residual, docs/findings/cross-check.md)."""
+    leaders = "." * 11
+    wrapped = "CHƯƠNG 1: TỔNG QUAN VỀ HỆ THỐNG QUẢN LÝ THƯ VIỆN TRƯỜNG"  # 12 words
+    rows = _toc_rows(
+        [
+            "MỤC LỤC",
+            f"LỜI CẢM ƠN{leaders}1",
+            wrapped,
+            f"VÀ CÁC CÔNG CỤ SỬ DỤNG{leaders}3",
+            f"1.1 Lý do chọn đề tài{leaders}3",
+            f"1.2 Mục tiêu của đề tài{leaders}4",
+        ]
+    )
+    page2 = _toc_rows([f"2.1 Phân tích yêu cầu{leaders}12", f"KẾT LUẬN{leaders}40"])
+    labelled = _labelled([rows, page2, [("LỜI MỞ ĐẦU", 100), *_body_page()]])
+    toc = [(p, t) for p, t, z in labelled if z is Zone.TOC]
+    assert (1, "MỤC LỤC") in toc and len(toc) == 7
+    assert _zone_of(labelled, 1, wrapped) is Zone.BODY
+    assert {z for p, _, z in labelled if p == 3} == {Zone.BODY}
 
 
 # ------------------------------------------------------------------------- references / appendix

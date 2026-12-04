@@ -12,7 +12,8 @@ Rules, by priority (a line keeps the first label it gets):
 3. ``toc`` / ``list_of_figures``: from a ``MỤC LỤC`` / ``DANH MỤC HÌNH``... heading while the
    lines are entries (dot leaders, or a page number at the end), across pages. An entry is never
    a heading, so ``MỞ ĐẦU ......`` does not close the block. Outside such a block, a line with
-   dot leaders and a page number is a table-of-contents line too.
+   dot leaders and a page number is a table-of-contents line too (``list_of_figures`` when it
+   starts like a caption: ``Hình 1.1 …``).
 4. ``references`` / ``appendix``: from the last references heading and the first appendix
    heading (whole-line headings, not table-of-contents entries) to the next region or the end.
 5. ``code``: most characters in a monospace font. pdftotext gives no font names, so the rule is
@@ -71,6 +72,8 @@ MONOSPACE_FONTS = (
 _NUMBERING = re.compile(r"^(?:(?:CHƯƠNG|PHẦN|CHAPTER|PART)\s+)?(?:\d+|[IVXLC]+)(?:\.\d+)*[.:)]?\s+")
 _EDGE_PUNCT = re.compile(r"^[\W_]+|[\W_]+$")
 _PAGE_NUMBER = re.compile(r"(?:\d+|[ivxlcdm]+)", re.IGNORECASE)
+# A page number glued to the dot leaders (and often to the last title word): "đề...........9".
+_GLUED_PAGE_NUMBER = re.compile(rf"(?:[._]|{_ELLIPSIS}){{4,}}(?:\d+|[ivxlcdm]+)$", re.IGNORECASE)
 _LONE_PAGE_NUMBER = re.compile(
     rf"^[{_DASH_CLASS}(\[]*\s*(?:trang|page)?\s*(?:\d+|[ivxlc]+)(?:\s*/\s*\d+)?\s*[{_DASH_CLASS})\]]*$",
     re.IGNORECASE,
@@ -125,11 +128,15 @@ def _without_numbering(heading: str) -> str:
 
 
 def is_entry(line: Line) -> bool:
-    """A table-of-contents entry: at least two words and a page number at the end."""
+    """A table-of-contents entry: at least two words and a page number at the end, alone or
+    glued to the dot leaders (S11: ``đề...........9``)."""
     if len(line.words) < 2:
         return False
-    last = _EDGE_PUNCT.sub("", line.words[-1].text)
-    return bool(last) and _PAGE_NUMBER.fullmatch(last) is not None
+    text = line.words[-1].text
+    last = _EDGE_PUNCT.sub("", text)
+    if last and _PAGE_NUMBER.fullmatch(last) is not None:
+        return True
+    return _GLUED_PAGE_NUMBER.search(text) is not None
 
 
 def has_leaders(text: str) -> bool:
@@ -285,7 +292,8 @@ def _lists(lines: Sequence[Line], labels: list[Zone | None], settings: ZoneSetti
         if block is not None:
             labels[i] = block
         elif has_leaders(line.text) and is_entry(line):
-            labels[i] = Zone.TOC
+            caption = _CAPTION.match(unicodedata.normalize("NFC", line.text).strip())
+            labels[i] = Zone.LIST_OF_FIGURES if caption else Zone.TOC
 
 
 def _ends_block(line: Line, settings: ZoneSettings) -> bool:

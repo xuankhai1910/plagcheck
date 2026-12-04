@@ -45,7 +45,7 @@ from plagcheck.engine.zones import label_zones
 log = structlog.get_logger(__name__)
 
 # Bump when extraction, zones, normalization, segmentation or fingerprinting change the index.
-PIPELINE_VERSION = "m2.2"  # m2.2: legacy look-alike letters (ƣ -> ư)
+PIPELINE_VERSION = "m2.3"  # m2.2: legacy letters (ƣ -> ư); m2.3: glued TOC page numbers
 
 
 def matched_zones(settings: Settings) -> frozenset[Zone]:
