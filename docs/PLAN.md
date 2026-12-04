@@ -250,7 +250,7 @@ M1 không chờ mẫu (Q4, Q5). Khi có mẫu: chạy lại `make spike` và `ma
     - câu ngắn bị bỏ;
     - lân cận ±2 bắt được câu sửa nhiều nằm cạnh câu chép;
     - gộp đoạn.
-- [ ] **5. `scoring.py`.**
+- [x] **5. `scoring.py`.**
   - `eligible_words`, `word_coverage` (hợp các token khớp, mỗi token tính 1 lần), `sentence_ratio`.
   - Theo nguồn: mỗi token gán cho nguồn có sim cao nhất, bằng nhau thì lấy mã nhỏ hơn.
   - Tách nguyên văn / gần nguyên văn; mức cảnh báo.

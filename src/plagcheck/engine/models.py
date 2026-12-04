@@ -424,3 +424,44 @@ class Passage:
     def __post_init__(self) -> None:
         if not self.matches or any(m.source_id != self.source_id for m in self.matches):
             raise ValueError("a passage has matches of its own source only")
+
+
+class Level(StrEnum):
+    """Alert level on ``word_coverage`` (ARCHITECTURE.md §4.5)."""
+
+    LOW = "low"
+    MEDIUM = "medium"
+    HIGH = "high"
+
+
+@dataclass(frozen=True, slots=True)
+class SourceShare:
+    """Words of the check document attributed to one source (each word to one source only)."""
+
+    source_id: str
+    words: int
+    coverage: float
+    sentences: int
+    passages: int
+
+
+@dataclass(frozen=True, slots=True)
+class CheckStats:
+    """Scores of one check. Counts only, never text (AGENTS.md §6).
+
+    ``excluded`` counts tokens left out of the score: every zone that is not matched (by zone
+    name), ``short_sentences`` and ``common_sentences``.
+    """
+
+    eligible_sentences: int
+    eligible_words: int
+    matched_sentences: int
+    matched_words: int
+    verbatim_words: int
+    near_verbatim_words: int
+    word_coverage: float
+    sentence_ratio: float
+    level: Level
+    sources: tuple[SourceShare, ...]
+    common_sentences: tuple[int, ...]
+    excluded: dict[str, int]
