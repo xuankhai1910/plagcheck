@@ -304,7 +304,7 @@ M1 không chờ mẫu (Q4, Q5). Khi có mẫu: chạy lại `make spike` và `ma
   - Kiểu "cùng chủ đề" của kế hoạch cũ do so chéo (task 8) đo.
   - Test: tất định theo seed; truth khớp PDF (trích xuất lại, câu nằm đúng trang); truth không chứa chữ.
   - Đã chạy 2026-12-04: 8 tài liệu, 99–108 câu, 6 trang mỗi tài liệu; 19–28 câu chép mỗi tài liệu, 4 đoạn chép đặt giữa tài liệu; 6 đoạn chép chạy qua ngắt trang (5/8 tài liệu, có tài liệu LaTeX); round-trip (trích xuất lại, câu đúng trang) đạt 8/8.
-- [ ] **10. Đo precision/recall: `make eval-plag`** (`eval/eval_plagiarism.py`).
+- [x] **10. Đo precision/recall: `make eval-plag`** (`eval/eval_plagiarism.py`).
   - Check từng tài liệu tổng hợp với kho; so với truth theo câu ≥ 8 token.
   - Ghi `docs/findings/eval-v0.md`:
     - recall theo từng kiểu;
@@ -315,6 +315,7 @@ M1 không chờ mẫu (Q4, Q5). Khi có mẫu: chạy lại `make spike` và `ma
     - tỷ lệ đúng nguồn, đúng trang nguồn;
     - sai số `word_coverage` so với truth.
   - Mốc 2: báo số đo đầu tiên (task 8 + 10) cho chủ dự án.
+    Đã chạy 2026-12-04: `docs/findings/eval-v0.md`. Recall nguyên đoạn 100%, sửa vài từ 98,0%, trộn nguồn 91,3% (đúng nguồn 100%), viết lại ý 54,5%; báo oan 0/447 câu gốc không `common`, 38/42 câu `common`. **Chờ chủ dự án duyệt mốc 2.**
 - [ ] **11. Nhận diện code theo nội dung** (backlog điểm 3 của M1, DECISIONS 2026-12-04).
   - Luật `zones._code_by_content` chạy khi không có tên font (`code_detection: content`).
   - Đặc trưng mỗi dòng:
