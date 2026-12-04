@@ -4,7 +4,8 @@ Per word: NFC; ``(cid:N)`` glyph placeholders and private-use characters removed
 invisible format characters (zero-width space, BOM, soft hyphen inside a word) removed;
 ligatures U+FB00-FB06 expanded (pdftotext keeps them, pdfplumber expands them); punctuation
 stripped at both ends; numbers -> ``<num>``; lowercase; one tone-mark placement for every
-syllable (old style: ``hoà`` -> ``hòa``, ``thuỷ`` -> ``thủy``, ``khoẻ`` -> ``khỏe``).
+syllable (old style: ``hoà`` -> ``hòa``, ``thuỷ`` -> ``thủy``, ``khoẻ`` -> ``khỏe``); legacy-font
+look-alikes replaced (``ƣ`` U+01A3 -> ``ư``), with the same table as the quality gate.
 
 A word broken across two lines by a hyphen (``rela-`` / ``tional``) becomes one token with two
 source words, so the highlight covers both pieces. Two Vietnamese syllables (``kinh-`` / ``tế``)
@@ -19,7 +20,13 @@ import unicodedata
 from collections.abc import Sequence
 from dataclasses import dataclass
 
-from plagcheck.engine.extract.quality import ONSETS, RHYMES, is_syllable, strip_tone
+from plagcheck.engine.extract.quality import (
+    ONSETS,
+    RHYMES,
+    fix_legacy_chars,
+    is_syllable,
+    strip_tone,
+)
 from plagcheck.engine.models import Line, Token, Zone
 
 NUM_TOKEN = "<num>"
@@ -102,8 +109,9 @@ class NormalizeStats:
 
 
 def clean_word(text: str, stats: NormalizeStats | None = None) -> str:
-    """NFC text of one word without glyph placeholders, private-use characters or ligatures."""
-    text = unicodedata.normalize("NFC", text)
+    """NFC text of one word without glyph placeholders, private-use characters or ligatures;
+    legacy look-alike letters replaced (``quality.LEGACY_CHARS``, shared with the gate)."""
+    text = fix_legacy_chars(text)
     cids = len(_CID.findall(text))
     text = _CID.sub("", text)
     private = sum(1 for ch in text if _is_private_use(ch))

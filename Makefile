@@ -9,7 +9,7 @@ IN_DOCKER = $(COMPOSE) run --rm --build tools
 
 CORPUS ?= data/samples
 
-.PHONY: install lint fmt type test test-docker test-int check up down migrate fixtures spike gate-check zone-ranges
+.PHONY: install lint fmt type test test-docker test-int check char-scan up down migrate fixtures spike gate-check zone-ranges
 
 install:
 	$(UV) sync
@@ -71,6 +71,11 @@ gate-check:
 # every sample with an id (counts only; eval/out/zone_ranges.md). Docker image only.
 zone-ranges:
 	$(IN_DOCKER) python -m eval.zone_ranges --all
+
+# Characters outside standard Vietnamese + ASCII + common punctuation on every sample that passes
+# the gate (code points and counts only; eval/out/char_scan.md). Docker image only.
+char-scan:
+	$(IN_DOCKER) python -m eval.char_scan
 
 up:
 	$(COMPOSE) up -d --wait postgres redis

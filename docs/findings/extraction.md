@@ -677,6 +677,47 @@ không phải `-bbox-layout` như engine. Hai nguồn khác nhau ở mẫu giữ
 | vector_text | có | SCANNED_PDF (no_text_layer) | SCANNED_PDF | no_text_layer | - | - | - | - | - | - | - | - | 3 | 3 | - | 0,7 | ok |
 | word_style | có | OK | OK | - | vi | pdfplumber | 96,3% | 96,3% | 87,1% | 100,0% | 0,0% | 0,5% | 9 | 0 | 0 | 0,1 | ok |
 
+## 11. Ký tự thay thế của font cũ (M2, sau mốc 1)
+
+Ngày chạy: 2026-12-04, Docker image. Chủ dự án duyệt: `ƣ` (U+01A3) → `ư`, `Ƣ` (U+01A2) → `Ư` ở chuẩn hóa và ở cổng, một bảng chung
+(`quality.LEGACY_CHARS`). `make check` trên S20, S12 cho thấy S21 viết `ư` bằng `ƣ` (findings/check-local.md mục 2.6).
+
+### 11.1 gate-check trước và sau
+
+`make gate-check`: exit 0, 48 tài liệu, **verdict của mọi mẫu không đổi**. Chỉ 3 mẫu đổi tỷ lệ:
+
+| Mẫu | Thô | Có dấu / L | Hợp lệ / D | Verdict |
+|---|---|---|---|---|
+| S21 trước | 86,7% | 76,7% | 96,0% | OK |
+| S21 sau | 89,9% | 79,9% | 99,5% | OK |
+| S11 trước → sau | 88,9% → 89,1% | 75,5% → 75,7% | 95,8% → 96,0% | OK |
+| S28 trước → sau | 15,6% → 15,9% | 14,6% → 14,9% | 21,2% → 21,6% | UNREADABLE_TEXT |
+
+### 11.2 Quét ký tự (`make char-scan`, `eval/char_scan.py`)
+
+Trên 25 mẫu qua cổng, đếm trên chữ của bản trích xuất được giữ (trước chuẩn hóa, trước khi thay ký tự), mọi ký tự không phải ASCII in được,
+khoảng trắng, chữ tiếng Việt dựng sẵn (12 nguyên âm × 6 thanh, `đ`, cả hoa/thường) hay dấu câu thông dụng (`“ ” ‘ ’ – — … • · « » ° × → ≤ ≥`).
+Script chỉ in mã Unicode, tên, loại và số lần.
+
+| Mã | Tên Unicode | Loại | Số lần | Số mẫu | Nhận xét |
+|---|---|---|---|---|---|
+| U+E000, U+E001, U+E002, U+E003 | (vùng riêng, PUA) | Co | 475, 174, 274, 2 | 16, 10, 5, 1 | Glyph bullet/ký hiệu của font Symbol/Wingdings. `normalize.py` đã bỏ ký tự PUA |
+| U+F0B7 | (PUA) | Co | 62 | 1 (S33) | Bullet của font Symbol trong Word. Đã bỏ như trên |
+| **U+01A3** | LATIN SMALL LETTER OI | Ll | 256 | 3 (S21 241, S11 14, S05 1) | **Đã có trong bảng** (`ư`) |
+| **U+01A2** | LATIN CAPITAL LETTER OI | Lu | 8 | 1 (S21) | **Đã có trong bảng** (`Ư`) |
+| **U+00D0** | LATIN CAPITAL LETTER ETH | Lu | 1 | 1 (S21) | **Đề xuất thêm vào bảng: `Ð` → `Đ` (U+0110).** Cùng mẫu S21, cùng kiểu chuyển mã cũ: `Ð` trông giống `Đ` nhưng là chữ khác |
+| U+2212 | MINUS SIGN | Sm | 48 | 5 | Dấu trừ toán học; bị bỏ như dấu câu ở hai đầu token |
+| U+25AA, U+25CF, U+27A2, U+2B25, U+1F660, U+1F56E, U+1F662 | ký hiệu bullet/mũi tên | So | 61, 40, 19, 16, 1, 1, 1 | 1 mỗi ký tự | Bullet. Không ảnh hưởng token chữ |
+| U+2012 | FIGURE DASH | Pd | 21 | 1 (S24) | Gạch ngang. Không phải chữ |
+| U+2225, U+2208, U+2229, U+2206, U+2194, U+00B1 | ký hiệu toán | Sm | 16, 2, 1, 1, 1, 4 | 1–2 | Công thức (S31, S32, S21) |
+| U+FF1A | FULLWIDTH COLON | Po | 5 | 1 (S14) | Dấu hai chấm toàn khổ. Không phải chữ |
+| U+0300 | COMBINING GRAVE ACCENT | Mn | 3 | 1 (S30, pdftotext) | Dấu huyền tổ hợp không ghép được với ký tự trước sau NFC. 3 lần, chưa xử lý |
+| U+00FC | LATIN SMALL LETTER U WITH DIAERESIS | Ll | 1 | 1 (S31) | `ü` thật (tên riêng tiếng nước ngoài), không phải ký tự thay thế |
+
+- Ngoài U+01A3 / U+01A2, **chỉ có một ứng viên ký tự thay thế: U+00D0 (`Ð`) → `Đ`**, 1 lần ở S21. Chưa thêm, chờ chủ dự án duyệt.
+- Các kiểu thay thế khác của VNI/TCVN (ví dụ chữ có dấu thành ký tự Latin-1 như `ð`, `õ`, `ã` sai vị trí) không xuất hiện trên 25 mẫu:
+  chữ Latin-1 tiếng Việt hợp lệ được tính là chữ chuẩn, nên ca "dùng nhầm một chữ Việt hợp lệ" không thấy được bằng cách quét này.
+
 ## Phụ lục: bảng số do script sinh ra (lần chạy sau Q1/Q6, 33 mẫu)
 
 Dán nguyên văn từ `eval/out/extraction_tables.md`. Bảng của lần chạy M0 (30 mẫu) nằm trong file này ở commit `eefbefd`;

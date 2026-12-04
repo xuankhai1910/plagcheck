@@ -121,9 +121,25 @@ def split_glued(token: str) -> list[str] | None:
     return pieces if pieces is not None and len(pieces) >= 2 else None
 
 
+# Look-alike characters that legacy-font (VNI/TCVN) conversions put in place of Vietnamese
+# letters. One table for the gate and for normalize.py, so that both read the same text
+# (DECISIONS 2026-12-04). Only add entries the project owner approved.
+LEGACY_CHARS: dict[str, str] = {
+    "ƣ": "ư",  # LATIN SMALL LETTER OI -> u with horn
+    "Ƣ": "Ư",  # LATIN CAPITAL LETTER OI -> U with horn
+}
+_LEGACY_TABLE = str.maketrans(LEGACY_CHARS)
+
+
+def fix_legacy_chars(text: str) -> str:
+    """``text`` with legacy look-alike characters replaced, then NFC (a replaced letter may
+    carry a combining tone mark)."""
+    return unicodedata.normalize("NFC", text.translate(_LEGACY_TABLE))
+
+
 def clean(token: str) -> str:
-    """NFC, without punctuation at either end."""
-    return _EDGE_PUNCT.sub("", unicodedata.normalize("NFC", token))
+    """NFC with legacy look-alikes replaced, without punctuation at either end."""
+    return _EDGE_PUNCT.sub("", fix_legacy_chars(token))
 
 
 @lru_cache(maxsize=65536)

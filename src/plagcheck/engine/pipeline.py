@@ -45,7 +45,7 @@ from plagcheck.engine.zones import label_zones
 log = structlog.get_logger(__name__)
 
 # Bump when extraction, zones, normalization, segmentation or fingerprinting change the index.
-PIPELINE_VERSION = "m2.1"
+PIPELINE_VERSION = "m2.2"  # m2.2: legacy look-alike letters (ƣ -> ư)
 
 
 def matched_zones(settings: Settings) -> frozenset[Zone]:

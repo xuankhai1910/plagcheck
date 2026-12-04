@@ -280,7 +280,8 @@ M1 không chờ mẫu (Q4, Q5). Khi có mẫu: chạy lại `make spike` và `ma
     Đường dẫn ngoài repo thì `make check` dừng và in hướng dẫn, không tự mount thêm.
   - Test: CliRunner trên fixture; mã ẩn danh; không in tên file mẫu; file check không vào cache.
   - **Mốc 1: chạy `make check` trên mẫu thật, gửi chủ dự án kết quả đầu tiên trước khi làm tiếp.**
-    Đã chạy 2026-12-04 trên S07, S12, S20, S30, S31, S33: `docs/findings/check-local.md`. Chờ chủ dự án xem.
+    Đã chạy 2026-12-04 trên S07, S12, S20, S30, S31, S33: `docs/findings/check-local.md`. **Chủ dự án duyệt mốc 1 (2026-12-04).**
+  - Sau mốc 1: `ƣ`/`Ƣ` → `ư`/`Ư` ở chuẩn hóa và cổng (bảng chung), `make char-scan` (findings/extraction.md mục 11).
 - [ ] **8. So chéo 25 mẫu: `make cross-check`** (`eval/cross_check.py`).
   - Leave-one-out cho từng mẫu. Ghi `eval/out/cross_check.md`, chỉ số, được dán vào findings:
     - ma trận `word_coverage` theo cặp mẫu;
@@ -439,6 +440,7 @@ Câu hỏi gốc:
 - [ ] Celery 4 queue, `prefetch=1`, `acks_late`, time limit, `max_tasks_per_child`; lỗi → `failed` + `error_code`
 - [ ] `Storage` Protocol + `LocalStorage`; xóa file bài check ngay sau khi sinh kết quả
 - [ ] Xuất `openapi.json` vào `docs/` cho bên .NET
+- [ ] Nhận tên file có dấu (UTF-8, cả tên dạng NFD) ở upload; giới hạn ASCII của `make check` chỉ dành cho CLI dev (DECISIONS 2026-12-04)
 
 ## M5 — Report + highlight (tuần 10–11)
 - [ ] `report.pdf` đủ 7 phần theo `ARCHITECTURE.md` mục 6.1 (mục 1 có số trang không trích được chữ, extractor), nguồn `private` ẩn danh

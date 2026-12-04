@@ -210,3 +210,23 @@ def test_pdftotext_tokens_trace_back_to_words(synthetic_pdfs: dict[str, Path], n
     result = ExtractionResult(pages, report, Extractor.PDFTOTEXT)
     _check_fixture_tokens(result, pdf)
     assert normalize(result.lines)[1].ligatures == 1  # pdftotext keeps U+FB01
+
+
+OI, CAP_OI = chr(0x01A3), chr(0x01A2)  # legacy-font look-alikes of ư / Ư (S21, findings)
+
+
+def test_legacy_look_alikes_become_vietnamese_letters() -> None:
+    assert token_text(clean_word("đ" + OI + "ợc")) == "được"
+    assert token_text(clean_word(CAP_OI + "u tiên")) is not None
+    assert clean_word(CAP_OI + "U") == "ƯU"
+    # NFD tone mark after the look-alike: composed after the replacement.
+    assert clean_word("tr" + OI + "\u0300" + "ng") == "trừng"
+
+
+def test_gate_and_normalize_share_one_table() -> None:
+    from plagcheck.engine.extract import quality
+
+    for wrong, right in quality.LEGACY_CHARS.items():
+        assert clean_word(wrong) == right
+        assert quality.clean(wrong) == right
+    assert quality.classify("đ" + OI + "ợc") is quality.TokenKind.VALID
