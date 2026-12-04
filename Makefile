@@ -9,7 +9,7 @@ IN_DOCKER = $(COMPOSE) run --rm --build tools
 
 CORPUS ?= data/samples
 
-.PHONY: install lint fmt type test test-docker test-int check char-scan cross-check plag-set eval-plag up down migrate fixtures spike gate-check zone-ranges
+.PHONY: install lint fmt type test test-docker test-int check char-scan cross-check cross-check-labels plag-set eval-plag up down migrate fixtures spike gate-check zone-ranges
 
 install:
 	$(UV) sync
@@ -81,6 +81,12 @@ char-scan:
 # eval/out/cross_check.md, sentence pairs WITH TEXT in eval/out/cross_check_pairs.md (git-ignored).
 cross-check:
 	$(IN_DOCKER) python -m eval.cross_check
+
+# Owner labels of a filled passages file moved onto sentence pairs (ids and token positions only):
+# eval/labels/cross_check_labels.tsv. Refuses a passages file from another run or with empty cells.
+PASSAGES ?= eval/out/cross_check_passages.md
+cross-check-labels:
+	$(IN_DOCKER) python -m eval.cross_check --labels-from $(PASSAGES)
 
 # Synthetic plagiarism set (M2 task 9): 8 PDFs + truth (ids only) in eval/datasets/plag/
 # (git-ignored, holds sample text). Fails if a truth sentence is not found on its page.

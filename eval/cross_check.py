@@ -31,6 +31,7 @@ from pathlib import Path
 import structlog
 
 from eval.gate_check import EXIT_UNKNOWN_SAMPLES, UnknownSamplesError, sample_files
+from eval.pair_labels import DEFAULT_PATH, LABELS, PairLabel, Side, write_labels
 from plagcheck.config import Settings
 from plagcheck.engine.align import merge_passages
 from plagcheck.engine.models import (
@@ -40,7 +41,12 @@ from plagcheck.engine.models import (
     Match,
     PlagcheckError,
 )
-from plagcheck.engine.pipeline import check_document, index_corpus_file, matched_zones
+from plagcheck.engine.pipeline import (
+    PIPELINE_VERSION,
+    check_document,
+    index_corpus_file,
+    matched_zones,
+)
 from plagcheck.engine.retrieval import InMemoryRetriever
 from plagcheck.engine.scoring import score
 
@@ -436,6 +442,48 @@ def render_passages(r: Run) -> str:
     return "".join(out)
 
 
+_PASSAGE_HEAD = re.compile(r"^## (D\d+) · (S\d+) tr\. [\d-]+ ↔ (S\d+) tr\. [\d-]+ · (\d+) câu")
+_LABEL_CELL = re.compile(r"^nhãn \(chep / khuon\): *(\S*) *$")
+
+
+class StalePassagesError(ValueError):
+    """The labelled passages file does not match the passages of this run."""
+
+
+def read_passage_labels(text: str) -> list[tuple[str, str, str, int, str]]:
+    """(passage id, a, b, size, label) of a labelled passages file, in file order."""
+    out: list[tuple[str, str, str, int, str]] = []
+    head: tuple[str, str, str, int] | None = None
+    for line in text.splitlines():
+        if m := _PASSAGE_HEAD.match(line):
+            head = (m[1], m[2], m[3], int(m[4]))
+        elif head and (cell := _LABEL_CELL.match(line)):
+            out.append((*head, cell[1]))
+            head = None
+    return out
+
+
+def labels_from_passages(
+    found: Sequence[LabelPassage],
+    labelled: Sequence[tuple[str, str, str, int, str]],
+    docs: dict[str, IndexedDocument],
+) -> list[PairLabel]:
+    """Passage labels moved onto every sentence pair of the passage. The passages must be the
+    ones the labelled file was rendered from: same count, ids, samples and sizes."""
+    if len(found) != len(labelled):
+        raise StalePassagesError(f"{len(labelled)} labelled passages, {len(found)} in this run")
+    rows: list[PairLabel] = []
+    for n, (ps, (pid, a, b, size, label)) in enumerate(zip(found, labelled, strict=True), 1):
+        if (pid, a, b, size) != (f"D{n:03d}", ps.a, ps.b, ps.size):
+            raise StalePassagesError(f"passage {n} differs from the labelled file")
+        if label not in LABELS:
+            raise StalePassagesError(f"passage {pid} has no label")
+        for i, j in ps.links:
+            side_a = Side.of(a, i, docs[a].sentences[i])
+            rows.append(PairLabel(side_a, Side.of(b, j, docs[b].sentences[j]), label, pid))
+    return rows
+
+
 def render_pairs(r: Run) -> str:
     """Every pair with text, for the owner to label. Git-ignored file; never logged."""
     out = ["# Cặp câu của so chéo (CÓ CHỮ, không commit)\n\n"]
@@ -462,7 +510,18 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser.add_argument("--ids", type=Path, default=Path("eval/out/sample_ids.tsv"))
     parser.add_argument("--cache", type=Path, default=Path("storage/cache/index"))
     parser.add_argument("--out", type=Path, default=Path("eval/out"))
+    parser.add_argument(
+        "--labels-from",
+        type=Path,
+        help="labelled passages file: move its labels onto sentence pairs (--labels)",
+    )
+    parser.add_argument("--labels", type=Path, default=DEFAULT_PATH)
     args = parser.parse_args(argv)
+    labelled = (
+        read_passage_labels(args.labels_from.read_text(encoding="utf-8"))
+        if args.labels_from
+        else None
+    )
     try:
         files = sample_files(args.samples, args.ids)
     except UnknownSamplesError as exc:
@@ -470,6 +529,11 @@ def main(argv: Sequence[str] | None = None) -> int:
         return EXIT_UNKNOWN_SAMPLES
     settings = Settings()
     r = run(files, settings, args.cache)
+    if labelled is not None:
+        rows = labels_from_passages(label_passages(r.pairs), labelled, r.docs)
+        write_labels(args.labels, rows, PIPELINE_VERSION)
+        log.info("labels_written", passages=len(labelled), pairs=len(rows))
+        return EXIT_OK
     args.out.mkdir(parents=True, exist_ok=True)
     (args.out / "cross_check.md").write_text(render(r, settings), encoding="utf-8")
     (args.out / "cross_check_pairs.md").write_text(render_pairs(r), encoding="utf-8")
