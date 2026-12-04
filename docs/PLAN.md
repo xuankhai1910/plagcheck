@@ -229,7 +229,7 @@ M1 không chờ mẫu (Q4, Q5). Khi có mẫu: chạy lại `make spike` và `ma
   - Fingerprint; thống kê vùng và cổng. Thuần, không I/O.
   - Câu < `min_sentence_tokens` vẫn được fingerprint (đoạn chép có thể chạy qua câu ngắn) nhưng không được chấm điểm.
   - Test: mọi `pos` rơi vào token của một câu được so; trang của câu khớp `Word`; không câu nào ngoài `body` (và `caption` khi bật).
-- [ ] **3. `retrieval.py`.**
+- [x] **3. `retrieval.py`.**
   - Protocol `CandidateRetriever`:
     - `candidates(fingerprints, exclude) -> list[Candidate]`, mỗi `Candidate` gồm mã tài liệu, số hash chung phân biệt, các cặp `(pos check, pos nguồn)`;
     - `sentence_df(sent_hash, exclude)`;
