@@ -276,6 +276,8 @@ M1 không chờ mẫu (Q4, Q5). Khi có mẫu: chạy lại `make spike` và `ma
     - thời gian từng bước.
   - `--json PATH` ghi cùng nội dung dạng JSON.
   - FILE nằm trong CORPUS thì tự loại khỏi kho (theo sha256), có in ghi chú.
+  - Lệnh chạy trong container, nên FILE và CORPUS phải nằm dưới thư mục repo (ví dụ `data/samples/`, `data/check/`).
+    Đường dẫn ngoài repo thì `make check` dừng và in hướng dẫn, không tự mount thêm.
   - Test: CliRunner trên fixture; mã ẩn danh; không in tên file mẫu; file check không vào cache.
   - **Mốc 1: chạy `make check` trên mẫu thật, gửi chủ dự án kết quả đầu tiên trước khi làm tiếp.**
 - [ ] **8. So chéo 25 mẫu: `make cross-check`** (`eval/cross_check.py`).
@@ -301,6 +303,8 @@ M1 không chờ mẫu (Q4, Q5). Khi có mẫu: chạy lại `make spike` và `ma
   - Check từng tài liệu tổng hợp với kho; so với truth theo câu ≥ 8 token.
   - Ghi `docs/findings/eval-v0.md`:
     - recall theo từng kiểu;
+    - precision theo từng kiểu: trong các tài liệu của kiểu X, tỷ lệ câu bị báo trùng đúng là câu chép, đúng nguồn.
+      Mỗi tài liệu tổng hợp chỉ có một kiểu chép, nên số này xác định rõ;
     - precision chung;
     - tỷ lệ báo oan trên câu gốc;
     - tỷ lệ đúng nguồn, đúng trang nguồn;
@@ -359,7 +363,7 @@ Ngưỡng ghi TẠM là đoán, chưa có dữ liệu. Ngưỡng nào sai hướ
 | 5 | Recall **chép rồi sửa vài từ** (sửa ≤ 25% âm tiết) | ≥ 85% (TẠM) | task 10 |
 | 6 | Recall **trộn 2–3 nguồn**; tỷ lệ gán đúng nguồn | ≥ 90%; ≥ 95% (TẠM) | task 10 |
 | 7 | Recall **viết lại ý** | chỉ báo số, không chặn (v1 không bắt paraphrase) | task 10 |
-| 8 | Precision chung (câu báo trùng đúng là câu chép, đúng nguồn) | ≥ 95% (TẠM) | task 10 |
+| 8 | Precision theo kiểu: chép nguyên đoạn / sửa vài từ / trộn nguồn (viết lại ý: chỉ báo số); và precision chung | ≥ 98% / ≥ 95% / ≥ 95%; chung ≥ 95% (TẠM) | task 10 |
 | 9 | Báo oan trên câu gốc của bộ tổng hợp (câu không chép mà bị báo) | ≤ 1% (TẠM) | task 10 |
 | 10 | Báo oan khi so chéo 25 mẫu, sau bộ lọc: trung vị `word_coverage` mỗi mẫu; số cặp mẫu > 5% mà chủ dự án không gắn nhãn "trùng thật" | < 1%; 0 (TẠM) | task 8, 13 |
 | 11 | Trang đúng: câu báo trùng có trang nguồn khớp truth | ≥ 98% (TẠM) | task 10 |
@@ -385,6 +389,15 @@ Mọi ngưỡng của M2 giữ TẠM. Đo lại ở M3 (benchmark kho giả 1k/1
   - Đề xuất (TẠM): M2 chỉ đếm `pages_unreadable`, không thêm điều kiện từ chối.
   - Nếu muốn từ chối (ví dụ > 50% trang có chữ bị loại → `UNREADABLE_TEXT`), cần chốt ngưỡng.
   - `pages_unreadable` (và `code_detection`) là trường mới của `summary` / report: chỉ thêm, chốt ở M4 như `pages_without_text`.
+- **M2-Q5: luật code theo nội dung có chạy trên đường pdfplumber không?**
+  - Vấn đề: S20 (pdfplumber, đồ án web có code HTML) không có dòng nào được luật font gán `code` (findings/zones.md mục 2).
+    S20 có 12 trang hợp lệ < 80% và 5,6% hư từ.
+  - Theo kế hoạch hiện tại, task 11 chỉ chạy khi không có tên font, nên code của S20 vẫn là `body`.
+    Task 12 xét trang trên dòng không phải `code`, nên các trang HTML của S20 nhiều khả năng bị đếm "không đọc được".
+    Như vậy tiêu chí 14 (0 trang bị loại oan) sẽ trượt.
+  - Hướng xử lý: chạy luật nội dung cả trên pdfplumber, hoặc chỉ khi luật font không tìm được dòng nào,
+    hoặc lấy hợp của hai luật. Điều kiện hồi quy: khoảng trang đã xác nhận của S31–S33 không đổi, kể cả vùng `code` theo font của S32.
+  - Chưa tự quyết, vì việc này đổi vùng của đường pdfplumber mà chủ dự án vừa duyệt.
 - **M2-Q4: xử lý câu khuôn mẫu** (chờ số của task 8, hỏi lại kèm số). Các hướng:
   - (a) giữ `sentence_df` khớp chính xác, hạ ngưỡng cho kho nhỏ (ví dụ `max(3, 10%·N)`);
   - (b) thêm vùng cho phần `LỜI CAM ĐOAN` / `LỜI CẢM ƠN` / `DANH MỤC CHỮ VIẾT TẮT` (chỉ thống kê, không so);
