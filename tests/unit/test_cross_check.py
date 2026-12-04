@@ -18,13 +18,12 @@ from eval.cross_check import (
     kind,
     known_label,
     label_passages,
-    merge_labels,
     render,
     render_pairs,
     render_passages,
     scores,
 )
-from eval.pair_labels import CHEP, KHUON, PairLabel, PairLabels, Side
+from eval.pair_labels import CHEP, KHUON, PairLabel, PairLabels, Side, merge_labels
 from plagcheck.config import Settings
 from plagcheck.engine.models import IndexedDocument, IndexedSentence, Match, MatchLabel
 from tests.fixtures.indexed import make_doc

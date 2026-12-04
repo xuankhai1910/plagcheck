@@ -9,7 +9,7 @@ IN_DOCKER = $(COMPOSE) run --rm --build tools
 
 CORPUS ?= data/samples
 
-.PHONY: install lint fmt type test test-docker test-int check char-scan cross-check cross-check-labels plag-set eval-plag up down migrate fixtures spike gate-check zone-ranges
+.PHONY: install lint fmt type test test-docker test-int check char-scan cross-check cross-check-labels plag-set eval-plag eval-plag-labels up down migrate fixtures spike gate-check zone-ranges
 
 install:
 	$(UV) sync
@@ -96,6 +96,10 @@ plag-set:
 # Precision / recall on the synthetic set (M2 task 10): eval/out/eval_plag.md.
 eval-plag:
 	$(IN_DOCKER) python -m eval.eval_plagiarism
+
+# Owner labels of a filled eval/out/eval_plag_unlabelled.md added to eval/labels/ (ids only).
+eval-plag-labels:
+	$(IN_DOCKER) python -m eval.eval_plagiarism --labels-from eval/out/eval_plag_unlabelled.md
 
 up:
 	$(COMPOSE) up -d --wait postgres redis

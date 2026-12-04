@@ -37,6 +37,7 @@ from eval.pair_labels import (
     PairLabel,
     PairLabels,
     Side,
+    merge_labels,
     read_labels,
     write_labels,
 )
@@ -516,18 +517,6 @@ def labels_from_passages(
             side_a = Side.of(a, i, docs[a].sentences[i])
             rows.append(PairLabel(side_a, Side.of(b, j, docs[b].sentences[j]), label, pid))
     return rows
-
-
-def _key(r: PairLabel) -> frozenset[tuple[str, int, int]]:
-    return frozenset({(r.a.doc_id, r.a.first, r.a.last), (r.b.doc_id, r.b.first, r.b.last)})
-
-
-def merge_labels(old: PairLabels, new: Sequence[PairLabel]) -> list[PairLabel]:
-    """New rows, then the old rows of sentence pairs the new ones do not cover (pairs of an
-    earlier run that this one no longer matches keep their labels). A new label wins."""
-    covered = {_key(r) for r in new}
-    kept = [r for r in old.rows if _key(r) not in covered]
-    return list(dict.fromkeys(new)) + kept
 
 
 def render_pairs(r: Run) -> str:

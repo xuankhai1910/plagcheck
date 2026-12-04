@@ -96,3 +96,24 @@ Tiêu chí 8 và 9 tính trên mọi câu gốc thì **không đạt**. Cột "k
   - Đề xuất: giữ tính trên mọi câu gốc; đo lại sau task 13 (lọc khuôn mẫu: 26/38 báo oan hiện tại).
   - 12 "câu thường" còn lại tính theo nhãn của chủ dự án: câu nằm trong đoạn được gắn `chep` thì không tính là báo oan.
 - Câu chép bị gộp với dòng không có dấu kết câu (4/5 câu sót): sửa ở M2 hay để sau? Hướng có thể là cắt câu hoặc so cửa sổ con trong câu dài. Chưa sửa, trừ khi được yêu cầu.
+
+## 5. Cập nhật 2026-12-04: tính câu gốc theo nhãn của chủ dự án
+
+Chủ dự án đã duyệt cách tính (DECISIONS 2026-12-04, CHỐT):
+- Mẫu số của tiêu chí 9 là mọi câu gốc.
+- Câu gốc bị báo được tra nhãn theo cặp câu (câu của mẫu giữ ngoài ↔ câu nguồn của match chiếm nhiều token nhất): `chep` là bắt đúng (tính vào precision), `khuon` là báo oan.
+- Cặp chưa có nhãn tạm tính là báo oan và được liệt kê ở `eval/out/eval_plag_unlabelled.md` (có chữ, không commit) để chủ dự án gắn, rồi chuyển vào `eval/labels/` bằng `make eval-plag-labels`.
+
+Kết quả (vẫn m2.4, chưa có bộ lọc của task 13):
+
+| | Số |
+|---|---|
+| Câu gốc | 489 (`common` 42) |
+| Câu gốc bị báo | 38 |
+| Nhãn `chep` (bắt đúng) | 7, đều ở P06 (chữ gốc S25) |
+| Báo oan | **31 = 6,3%** (`khuon` 29, chưa có nhãn 2) |
+| Báo oan theo loại | bước use-case 14, tiêu đề 11, câu thường 6 |
+| Báo oan theo tài liệu | P02 7, P05 10, P06 10, P08 4 |
+
+- Precision của chép nguyên đoạn / sửa vài từ / trộn nguồn không đổi (85,4 / 100 / 91,3%), vì 7 câu `chep` nằm ở P06 (viết lại ý). Precision kiểu viết lại ý: 47,1% → 60,8%.
+- Tiêu chí 8 và 9 vẫn **không đạt**. Đo lại sau task 13 (lọc khuôn mẫu theo cấu trúc: 25/31 báo oan là bước use-case hoặc tiêu đề).

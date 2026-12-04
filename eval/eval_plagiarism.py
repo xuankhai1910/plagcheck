@@ -17,7 +17,12 @@ Definitions (DECISIONS 2026-12-04, TẠM), over truth sentences of >= ``min_sent
   reported   a check sentence with at least one owned token; labelled by the truth sentence of
              most of its aligned tokens; correct when that is a copied sentence and the owner of
              most of its owned tokens is one of its sources
-  false alarm  a reported check sentence labelled original (rate over original sentences)
+  original   a reported check sentence labelled original is looked up in the owner's labels
+             (eval/labels/, DECISIONS 2026-12-04): the pair (held-out sentence, source sentence
+             of the match owning most of its tokens) labelled ``chep`` is a correct catch (the
+             held-out sample really shares that text with the corpus); ``khuon`` or no label
+             is a false alarm (rate over all original sentences); unlabelled ones are listed
+             for the owner in ``eval/out/eval_plag_unlabelled.md`` (WITH TEXT, git-ignored)
   coverage   engine word_coverage minus the share of eligible words that come from copied
              sentences (the engine counts LCS offsets only, so edits read low by design)
 Counts by document id only in ``eval/out/eval_plag.md``; logs carry counts. Docker image only.
@@ -27,6 +32,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import re
 import statistics
 import sys
 from collections import Counter, defaultdict
@@ -42,11 +48,23 @@ from eval.make_plagiarism import (
     ORIGINAL,
     SEED,
     DocSpec,
+    SpecSentence,
     Split,
     align,
     build_specs,
     extract,
     load_samples,
+)
+from eval.pair_labels import (
+    CHEP,
+    DEFAULT_PATH,
+    LABELS,
+    PairLabel,
+    PairLabels,
+    Side,
+    merge_labels,
+    read_labels,
+    write_labels,
 )
 from plagcheck.config import Settings
 from plagcheck.engine.models import Match
@@ -78,6 +96,8 @@ class DocResult:
     correct: int = 0
     false_alarms: int = 0
     false_alarms_common: int = 0
+    caught_originals: int = 0  # reported originals whose pair is labelled chep (correct)
+    unlabelled: list[tuple[tuple[str, int], tuple[str, int]]] = field(default_factory=list)
     unlabelled_reported: int = 0
     engine_coverage: float = 0.0
     truth_coverage: float = 0.0
@@ -100,8 +120,25 @@ def owners(matches: Sequence[Match], common: Sequence[int]) -> dict[tuple[int, i
     return owner
 
 
+def original_label(
+    s: SpecSentence, top: Match, labels: PairLabels, split: Split
+) -> tuple[str | None, tuple[tuple[str, int], tuple[str, int]]]:
+    """Owner label of (held-out sentence of original ``s``, source sentence of ``top``)."""
+    assert s.held is not None
+    held_id, i = s.held
+    source = (top.source_id, top.source_sentence)
+    held = split.held[held_id].sentences[i]
+    src = split.corpus[top.source_id].sentences[top.source_sentence]
+    return labels.label_of(held_id, held, top.source_id, src), ((held_id, i), source)
+
+
 def evaluate(
-    spec: DocSpec, truth: dict[str, object], pdf: Path, split: Split, settings: Settings
+    spec: DocSpec,
+    truth: dict[str, object],
+    pdf: Path,
+    split: Split,
+    settings: Settings,
+    labels: PairLabels | None = None,
 ) -> DocResult:
     if truth["pipeline_version"] != PIPELINE_VERSION or truth["token_sha256"] != spec.token_hash():
         raise StaleSetError(spec.doc_id)
@@ -124,6 +161,7 @@ def evaluate(
     rows = truth["sentences"]
     assert isinstance(rows, list)
     out = DocResult(spec.doc_id, spec.copy_type)
+    labels = labels or PairLabels([], PIPELINE_VERSION)
 
     def page_of(m: Match) -> int:
         return split.corpus[m.source_id].sentences[m.source_sentence].page
@@ -177,9 +215,9 @@ def evaluate(
     copied_tokens = 0
     for si in sorted(eligible):
         size = len(ex.doc.sentences[si].tokens)
-        labels = Counter(back[(si, k)][0] for k in range(size) if (si, k) in back)
-        if labels:
-            truth_n = labels.most_common(1)[0][0]
+        votes = Counter(back[(si, k)][0] for k in range(size) if (si, k) in back)
+        if votes:
+            truth_n = votes.most_common(1)[0][0]
             truth_s = sentences[truth_n]
             copied_tokens += sum(
                 1
@@ -190,10 +228,18 @@ def evaluate(
         if not mine:
             continue
         out.reported += 1
-        if not labels:
+        if not votes:
             out.unlabelled_reported += 1
             continue
         if truth_s.kind == ORIGINAL:
+            top_match = Counter(mine).most_common(1)[0][0]
+            label, pair = original_label(truth_s, top_match, labels, split)
+            if label == CHEP:
+                out.caught_originals += 1
+                out.correct += 1
+                continue
+            if label is None:
+                out.unlabelled.append(pair)
             out.false_alarms += 1
             out.false_alarms_common += truth_s.common
             out.false_alarm_kinds[truth_s.original_kind or "?"] += 1
@@ -211,12 +257,6 @@ def evaluate(
 
 def _pct(num: int, den: int) -> str:
     return f"{100 * num / den:.1f}% ({num}/{den})" if den else "-"
-
-
-def _clean(rs: Sequence[DocResult]) -> str:
-    """Precision without the false alarms on common originals."""
-    reported = sum(r.reported - r.false_alarms_common for r in rs)
-    return _pct(sum(r.correct for r in rs), reported)
 
 
 def render(results: Sequence[DocResult]) -> str:
@@ -250,23 +290,26 @@ def render(results: Sequence[DocResult]) -> str:
         f"\nPrecision chung (trừ viết lại ý): "
         f"{_pct(total(measured, 'correct'), total(measured, 'reported'))}; "
         f"cả 4 kiểu: {_pct(total(results, 'correct'), total(results, 'reported'))}. "
-        f"Câu báo không ánh xạ được về truth: {total(results, 'unlabelled_reported')}.\n\n"
-        "Precision **không tính câu gốc `common`** (câu của mẫu giữ ngoài vốn khớp kho):\n\n"
-        "| Kiểu | Precision |\n|---|---|\n"
-        + "".join(f"| {t} | {_clean(by_type.get(t, []))} |\n" for t in COPY_TYPES)
-        + f"| chung (trừ viết lại ý) | {_clean(measured)} |\n"
+        f"Câu báo không ánh xạ được về truth: {total(results, 'unlabelled_reported')}. "
+        "Câu báo là câu gốc mà cặp câu có nhãn `chep` được tính đúng.\n"
     )
     originals, commons = total(results, "originals"), total(results, "common_originals")
     fa, fa_common = total(results, "false_alarms"), total(results, "false_alarms_common")
     kinds: Counter[str] = Counter()
     for r in results:
         kinds.update(r.false_alarm_kinds)
+    caught = total(results, "caught_originals")
+    unlabelled = sum(len(r.unlabelled) for r in results)
     out.append(
-        "\n### Báo oan trên câu gốc\n\n"
-        f"- Tất cả câu gốc: {_pct(fa, originals)}.\n"
-        f"- Không tính câu gốc `common` (khớp kho theo so chéo): "
-        f"{_pct(fa - fa_common, originals - commons)}; câu `common`: {_pct(fa_common, commons)}.\n"
-        f"- Theo loại câu gốc: {', '.join(f'{k} {v}' for k, v in kinds.most_common()) or '-'}.\n"
+        "\n### Câu gốc bị báo (mẫu số: mọi câu gốc)\n\n"
+        f"- Câu gốc: {originals}, trong đó `common` {commons}.\n"
+        f"- Bị báo: {fa + caught}. Nhãn `chep` (bắt đúng): {caught}; "
+        f"báo oan: {fa} (`khuon` {fa - unlabelled}, chưa có nhãn {unlabelled}).\n"
+        f"- **Báo oan trên câu gốc: {_pct(fa, originals)}**; nếu mọi câu chưa nhãn là `chep`: "
+        f"{_pct(fa - unlabelled, originals)}.\n"
+        f"- Báo oan trên câu `common`: {fa_common}; trên câu không `common`: {fa - fa_common}.\n"
+        f"- Báo oan theo loại câu gốc: "
+        f"{', '.join(f'{k} {v}' for k, v in kinds.most_common()) or '-'}.\n"
     )
     out.append(
         "\n### Theo tài liệu\n\n| Tài liệu | Kiểu | Recall | Precision | Báo oan "
@@ -297,6 +340,53 @@ def render(results: Sequence[DocResult]) -> str:
     return "".join(out)
 
 
+def unlabelled_pairs(
+    results: Sequence[DocResult],
+) -> list[tuple[tuple[str, int], tuple[str, int]]]:
+    """Distinct unlabelled (held-out sentence, source sentence) pairs, in a stable order."""
+    return sorted({pair for r in results for pair in r.unlabelled})
+
+
+def render_unlabelled(results: Sequence[DocResult], split: Split) -> str:
+    """Pairs to label, WITH TEXT: git-ignored file, never logged."""
+    pairs = unlabelled_pairs(results)
+    out = [
+        "# Câu gốc bị báo mà cặp câu chưa có nhãn (CÓ CHỮ, không commit)\n\n",
+        f"{len(pairs)} cặp: câu của mẫu giữ ngoài → câu nguồn trong kho. Nhãn `chep` / `khuon` "
+        "như so chéo; chuyển vào eval/labels/ bằng `make eval-plag-labels`.\n\n",
+    ]
+    for n, ((h, i), (d, j)) in enumerate(pairs, start=1):
+        held, src = split.held[h].sentences[i], split.corpus[d].sentences[j]
+        out.append(
+            f"## U{n:02d} · {h} #{i} tr. {held.page} → {d} #{j} tr. {src.page}\n\n"
+            "nhãn (chep / khuon): ____\n\n"
+            f"- {h}: {held.text}\n- {d}: {src.text}\n\n"
+        )
+    return "".join(out)
+
+
+_UNLABELLED_HEAD = re.compile(r"^## (U\d+) · (S\d+) #(\d+) tr\. \d+ → (S\d+) #(\d+)")
+_LABEL_CELL = re.compile(r"^nhãn \(chep / khuon\): *(\S*) *$")
+
+
+def labels_from_unlabelled(text: str, split: Split) -> list[PairLabel]:
+    """Rows of a filled ``eval_plag_unlabelled.md``; empty cells are skipped."""
+    rows: list[PairLabel] = []
+    head: re.Match[str] | None = None
+    for line in text.splitlines():
+        if m := _UNLABELLED_HEAD.match(line):
+            head = m
+        elif head and (cell := _LABEL_CELL.match(line)):
+            if cell[1] in LABELS:
+                h, i, d, j = head[2], int(head[3]), head[4], int(head[5])
+                a = Side.of(h, i, split.held[h].sentences[i])
+                rows.append(
+                    PairLabel(a, Side.of(d, j, split.corpus[d].sentences[j]), cell[1], head[1])
+                )
+            head = None
+    return rows
+
+
 def main(argv: Sequence[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="precision / recall on the synthetic set")
     parser.add_argument("--samples", type=Path, default=Path("data/samples"))
@@ -304,6 +394,10 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser.add_argument("--cache", type=Path, default=Path("storage/cache/index"))
     parser.add_argument("--set", type=Path, default=Path("eval/datasets/plag"))
     parser.add_argument("--out", type=Path, default=Path("eval/out"))
+    parser.add_argument("--labels", type=Path, default=DEFAULT_PATH)
+    parser.add_argument(
+        "--labels-from", type=Path, help="filled eval_plag_unlabelled.md: add its labels"
+    )
     args = parser.parse_args(argv)
     try:
         files = sample_files(args.samples, args.ids)
@@ -312,11 +406,20 @@ def main(argv: Sequence[str] | None = None) -> int:
         return EXIT_UNKNOWN_SAMPLES
     settings = Settings()
     split = load_samples(files, settings, args.cache)
+    labels = read_labels(args.labels) if args.labels.exists() else PairLabels([], PIPELINE_VERSION)
+    if labels.version != PIPELINE_VERSION:
+        log.warning("labels_from_other_version", labels=labels.version, now=PIPELINE_VERSION)
+    if args.labels_from:
+        new = labels_from_unlabelled(args.labels_from.read_text(encoding="utf-8"), split)
+        rows = merge_labels(labels, new)
+        write_labels(args.labels, rows, labels.version or PIPELINE_VERSION)
+        log.info("labels_written", added=len(new), pairs=len(rows))
+        return EXIT_OK
     results = []
     for spec in build_specs(split, settings):
         truth = json.loads((args.set / f"{spec.doc_id}.truth.json").read_text(encoding="utf-8"))
         try:
-            r = evaluate(spec, truth, args.set / f"{spec.doc_id}.pdf", split, settings)
+            r = evaluate(spec, truth, args.set / f"{spec.doc_id}.pdf", split, settings, labels)
         except StaleSetError as exc:
             log.error("plag_set_stale", doc=str(exc), hint="make plag-set")
             return EXIT_STALE
@@ -330,9 +433,14 @@ def main(argv: Sequence[str] | None = None) -> int:
             reported=r.reported,
             correct=r.correct,
             false_alarms=r.false_alarms,
+            caught_originals=r.caught_originals,
+            unlabelled=len(r.unlabelled),
         )
     args.out.mkdir(parents=True, exist_ok=True)
     (args.out / "eval_plag.md").write_text(render(results), encoding="utf-8")
+    (args.out / "eval_plag_unlabelled.md").write_text(
+        render_unlabelled(results, split), encoding="utf-8"
+    )
     log.info("eval_plag_done", documents=len(results))
     return EXIT_OK
 
