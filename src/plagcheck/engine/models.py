@@ -391,3 +391,36 @@ class IndexedDocument:
         object.__setattr__(self, "sentence_at", at)
         if any(fp.pos not in at for fp in self.fingerprints):
             raise ValueError("every fingerprint starts on a token of a matched sentence")
+
+
+class MatchLabel(StrEnum):
+    VERBATIM = "verbatim"  # sim >= align.sim_verbatim
+    NEAR_VERBATIM = "near_verbatim"  # sim >= align.sim_near_verbatim
+
+
+@dataclass(frozen=True, slots=True)
+class Match:
+    """A check sentence and its best sentence in one corpus document.
+
+    Sentences are indices into ``IndexedDocument.sentences``; ``matched`` are the offsets of the
+    check sentence's tokens inside the LCS (the words to highlight).
+    """
+
+    check_sentence: int
+    source_id: str
+    source_sentence: int
+    sim: float
+    label: MatchLabel
+    matched: tuple[int, ...]
+
+
+@dataclass(frozen=True, slots=True)
+class Passage:
+    """Consecutive matches with one source document (ARCHITECTURE.md §4.3)."""
+
+    source_id: str
+    matches: tuple[Match, ...]
+
+    def __post_init__(self) -> None:
+        if not self.matches or any(m.source_id != self.source_id for m in self.matches):
+            raise ValueError("a passage has matches of its own source only")

@@ -238,7 +238,7 @@ M1 không chờ mẫu (Q4, Q5). Khi có mẫu: chạy lại `make spike` và `ma
   - Lọc hash có `df > max(5, 1%·N)`, giữ ứng viên ≥ 3 hash chung, lấy top-K. Đã có trong `config.py`.
   - `exclude` vừa bỏ ứng viên vừa trừ DF (leave-one-out).
   - Test: lọc DF ở biên; top-K ổn định khi bằng điểm (xếp theo mã); tương đương leave-one-out; retriever bất biến.
-- [ ] **4. `align.py`.**
+- [x] **4. `align.py`.**
   - Cặp neo `(câu check, câu nguồn)` từ cặp `pos`, thêm câu lân cận ±2.
   - Sim = `rapidfuzz.distance.Indel.normalized_similarity` trên dãy token.
   - Token khớp lấy từ `Indel.opcodes` (để highlight).
