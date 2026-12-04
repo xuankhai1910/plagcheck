@@ -26,6 +26,7 @@ Không câu nào bị gắn `common`: với 24 tài liệu, chưa câu nào có 
 2. **Tiêu đề mục có đánh số.** Ví dụ S31 ↔ S05, S30 ↔ S11 / S15 / S08, S07 ↔ S17: tiêu đề chương/mục ngắn (5–7 chữ, cùng chủ đề phân tích/thiết kế hệ thống).
    Số mục (`2.2.1.3.`) thành token `<num>` nên tiêu đề 7 chữ đủ ngưỡng 8 token. Đây là báo oan.
 3. **Mục lục lọt vào `body` ở phía nguồn.** S30 khớp với các dòng mục lục có dấu chấm dẫn của S11 (trang 3). Luật mục lục chưa bắt được mục lục của S11.
+   Đã sửa 2026-12-04 (`PIPELINE_VERSION` m2.3): số trang dính dấu chấm dẫn, xem `cross-check.md` mục 4. Số đo trong file này là trước bản sửa.
 4. **Câu theo mẫu đặc tả use case.** S12 ↔ S02 / S13 / S15 / S16 / S25 / S27 có sim 0,70–0,82: câu ngắn 8–12 token theo khuôn đặc tả (tên ca sử dụng, bước đăng nhập).
    Ở câu ngắn, khác 1–2 từ vẫn đạt 0,70. Báo oan, hoặc ít nhất là "kiến thức phổ biến".
 5. **Lời cảm ơn.** S07 ↔ S14 / S17: một câu cảm ơn 8 token giống hệt. `sentence_df` = 2 < 5 nên vẫn được tính.

@@ -1,0 +1,394 @@
+"""Cross-check of the samples (``make cross-check``, PLAN M2 task 8): leave-one-out.
+
+Every sample that passes the gate is checked against all the others: the retriever holds all of
+them and each check excludes the document itself (candidates and DF). Every match is then put in
+buckets (boilerplate kind, sentence DF, match DF, length, label) and the scores are
+recomputed under several filters, so the owner can choose how to drop boilerplate (M2-Q4).
+
+Outputs in ``--out`` (git-ignored):
+  cross_check.md        counts and ratios by sample id only: pasted into docs/findings
+  cross_check_pairs.md  every matched sentence pair WITH TEXT, for the owner to label; never
+                        committed, never logged
+Logs carry counts only (AGENTS.md §6). Docker image only (poppler, for uncached samples).
+"""
+
+from __future__ import annotations
+
+import argparse
+import re
+import statistics
+import sys
+import time
+import unicodedata
+from collections import Counter, defaultdict
+from collections.abc import Callable, Sequence
+from dataclasses import dataclass
+from pathlib import Path
+
+import structlog
+
+from eval.gate_check import EXIT_UNKNOWN_SAMPLES, UnknownSamplesError, sample_files
+from plagcheck.config import Settings
+from plagcheck.engine.align import merge_passages
+from plagcheck.engine.models import (
+    CheckStats,
+    IndexedDocument,
+    IndexedSentence,
+    Match,
+    PlagcheckError,
+)
+from plagcheck.engine.pipeline import check_document, index_corpus_file, matched_zones
+from plagcheck.engine.retrieval import InMemoryRetriever
+from plagcheck.engine.scoring import score
+
+log = structlog.get_logger()
+EXIT_OK = 0
+
+# ----------------------------------------------------------------------------- sentence kinds
+
+_NUMBERED = re.compile(r"^\s*(?:\d+(?:\s*\.\s*\d+)*\s*\.?|[IVX]+\s*\.)\s*\S")
+_CHAPTER = re.compile(r"^\s*(?:chương|phần|chapter|part)\b", re.IGNORECASE)
+_LEADERS = re.compile(r"(?:\.\s*){4,}|…{2,}")
+_FINAL = (".", "?", "!", ";", ":")
+# A step or field of a use-case table: "3. Hệ thống hiển thị …", "Admin chọn …", "Tác nhân: …".
+_USE_CASE_STEP = re.compile(
+    r"^\s*(?:\d+[a-z]?\s*[.)]\s*)?(?:hệ thống|admin|quản trị viên|người dùng|người sử dụng"
+    r"|khách hàng|nhân viên|actor|tác nhân)\s+(?:sẽ\s+)?(?:hiển thị|hiện|kiểm tra|chọn|nhập|yêu cầu"
+    r"|xác nhận|lưu|thông báo|cập nhật|nhấn|click|gửi|đăng nhập|đăng ký|tìm kiếm|xóa|xoá|sửa"
+    r"|thêm|điền|truy cập)(?!\w)",
+    re.IGNORECASE,
+)
+_USE_CASE_WORDS = re.compile(
+    r"use[- ]?case|trạng thái của hệ thống|luồng sự kiện|điều kiện (?:trước|sau|tiên quyết)",
+    re.IGNORECASE,
+)
+_THANKS = re.compile(r"cảm ơn|cám ơn|cam đoan", re.IGNORECASE)
+USE_CASE_MAX_TOKENS = 25
+
+TOC, HEADING, USE_CASE, THANKS, PLAIN = (
+    "mục lục",
+    "tiêu đề",
+    "bước use-case",
+    "cảm ơn / cam đoan",
+    "câu thường",
+)
+KINDS = (TOC, HEADING, USE_CASE, THANKS, PLAIN)
+BOILERPLATE = frozenset({TOC, HEADING, USE_CASE, THANKS})
+
+
+def _letters(text: str) -> str:
+    return "".join(ch for ch in text if ch.isalpha())
+
+
+def _nfc(text: str) -> str:
+    return unicodedata.normalize("NFC", text)
+
+
+def is_toc_like(s: IndexedSentence) -> bool:
+    """A table-of-contents line that reached the matched zone (dot leaders)."""
+    return bool(_LEADERS.search(s.text))
+
+
+def is_use_case_step(s: IndexedSentence) -> bool:
+    """A step of a use-case specification: short, starts with the actor or the system and a
+    step verb, optionally numbered."""
+    return len(s.tokens) <= USE_CASE_MAX_TOKENS and bool(_USE_CASE_STEP.match(_nfc(s.text)))
+
+
+def is_use_case_field(s: IndexedSentence) -> bool:
+    """A short sentence naming a use-case field (use-case, flow of events, pre/post-condition)."""
+    return len(s.tokens) <= USE_CASE_MAX_TOKENS and bool(_USE_CASE_WORDS.search(_nfc(s.text)))
+
+
+def is_heading_like(s: IndexedSentence, max_tokens: int = 20) -> bool:
+    """A section title: numbered, ``Chương …`` or all capitals, short, no final punctuation."""
+    text = _nfc(s.text).strip()
+    if len(s.tokens) > max_tokens or text.endswith(_FINAL):
+        return False
+    letters = _letters(text)
+    caps = len(letters) >= 2 and letters.isupper()
+    return bool(_NUMBERED.match(text) or _CHAPTER.match(text) or caps)
+
+
+def kind(check: IndexedSentence, source: IndexedSentence) -> str:
+    """Boilerplate kind of a matched pair, first that applies: table-of-contents line (either
+    side), acknowledgement / declaration phrase, use-case step, heading (either side), use-case
+    field, plain."""
+    if is_toc_like(check) or is_toc_like(source):
+        return TOC
+    if _THANKS.search(_nfc(check.text)):
+        return THANKS
+    if is_use_case_step(check):
+        return USE_CASE
+    if is_heading_like(check) or is_heading_like(source):
+        return HEADING
+    if is_use_case_field(check):
+        return USE_CASE
+    return PLAIN
+
+
+# ----------------------------------------------------------------------------- run
+
+
+@dataclass(frozen=True, slots=True)
+class Pair:
+    """One match with what the filters need."""
+
+    check_id: str
+    match: Match
+    kind: str
+    sentence_df: int  # other corpus documents holding the same sentence after normalization
+    match_df: int  # other corpus documents with a sentence matching it (sim >= near-verbatim)
+    length: int  # tokens of the check sentence
+
+
+Filter = Callable[[Pair], bool]  # True: the match is kept
+
+
+def _sentence_df_below(t: int) -> Filter:
+    return lambda p: p.sentence_df < t
+
+
+def _match_df_below(t: int) -> Filter:
+    return lambda p: p.match_df < t
+
+
+def _not_kind(*kinds: str) -> Filter:
+    return lambda p: p.kind not in kinds
+
+
+def _all(*filters: Filter) -> Filter:
+    return lambda p: all(f(p) for f in filters)
+
+
+_NO_BOILERPLATE = _not_kind(*BOILERPLATE)
+VARIANTS: dict[str, Filter] = {
+    "không lọc": lambda p: True,
+    "df câu ≥ 5 (hiện tại)": _sentence_df_below(5),
+    "df câu ≥ 3": _sentence_df_below(3),
+    "df câu ≥ 2": _sentence_df_below(2),
+    "df khớp ≥ 5": _match_df_below(5),
+    "df khớp ≥ 3": _match_df_below(3),
+    "df khớp ≥ 2": _match_df_below(2),
+    "mục lục + tiêu đề": _not_kind(TOC, HEADING),
+    "bước use-case": _not_kind(USE_CASE),
+    "cảm ơn / cam đoan": _not_kind(THANKS),
+    "khuôn mẫu (4 loại trên)": _NO_BOILERPLATE,
+    "khuôn mẫu + df khớp ≥ 5": _all(_NO_BOILERPLATE, _match_df_below(5)),
+    "khuôn mẫu + df khớp ≥ 3": _all(_NO_BOILERPLATE, _match_df_below(3)),
+    "khuôn mẫu + df khớp ≥ 2": _all(_NO_BOILERPLATE, _match_df_below(2)),
+}
+
+
+@dataclass(slots=True)
+class Run:
+    docs: dict[str, IndexedDocument]
+    rejected: dict[str, str]
+    pairs: list[Pair]
+    seconds: dict[str, float]
+
+
+def run(files: dict[str, Path], settings: Settings, cache: Path | None) -> Run:
+    start = time.perf_counter()
+    docs: dict[str, IndexedDocument] = {}
+    rejected: dict[str, str] = {}
+    for doc_id in sorted(files, key=lambda i: int(i[1:])):
+        try:
+            docs[doc_id] = index_corpus_file(files[doc_id], doc_id, settings, cache)
+        except PlagcheckError as exc:  # rejected by the gate
+            rejected[doc_id] = exc.error_code.value
+    index_seconds = time.perf_counter() - start
+    start = time.perf_counter()
+    pairs = cross_pairs(docs, settings)
+    check_seconds = time.perf_counter() - start
+    return Run(docs, rejected, pairs, {"index": index_seconds, "checks": check_seconds})
+
+
+def cross_pairs(docs: dict[str, IndexedDocument], settings: Settings) -> list[Pair]:
+    """Every match of every document checked against all the others (leave-one-out)."""
+    retriever = InMemoryRetriever(docs.values(), settings.retrieval)
+    pairs: list[Pair] = []
+    for doc_id, doc in docs.items():
+        exclude = frozenset({doc_id})
+        result = check_document(doc, retriever, settings, exclude)
+        sources: defaultdict[int, set[str]] = defaultdict(set)
+        for m in result.matches:
+            sources[m.check_sentence].add(m.source_id)
+        for m in result.matches:
+            q = doc.sentences[m.check_sentence]
+            src = retriever.document(m.source_id).sentences[m.source_sentence]
+            pairs.append(
+                Pair(
+                    check_id=doc_id,
+                    match=m,
+                    kind=kind(q, src),
+                    sentence_df=retriever.sentence_df(q.sent_hash, exclude),
+                    match_df=len(sources[m.check_sentence]),
+                    length=len(q.tokens),
+                )
+            )
+    return pairs
+
+
+def scores(r: Run, keep: Filter, settings: Settings) -> dict[str, CheckStats]:
+    by_doc: defaultdict[str, list[Match]] = defaultdict(list)
+    for p in r.pairs:
+        if keep(p):
+            by_doc[p.check_id].append(p.match)
+    zones = matched_zones(settings)
+    out = {}
+    for doc_id, doc in r.docs.items():
+        matches = by_doc.get(doc_id, [])
+        out[doc_id] = score(
+            doc, matches, merge_passages(matches, settings.align), (), zones, settings
+        )
+    return out
+
+
+# ----------------------------------------------------------------------------- output
+
+
+def _pct(x: float) -> str:
+    return f"{100 * x:.2f}%"
+
+
+def _length_bin(n: int) -> str:
+    return "8-10" if n <= 10 else "11-15" if n <= 15 else "16-25" if n <= 25 else "> 25"
+
+
+def _df_bin(n: int) -> str:
+    return str(n) if n < 3 else "3-4" if n < 5 else "≥ 5"
+
+
+def render(r: Run, settings: Settings) -> str:
+    out = [
+        f"{len(r.docs)} mẫu qua cổng, so chéo leave-one-out "
+        f"(mỗi mẫu với {len(r.docs) - 1} mẫu còn lại). "
+        f"Bị cổng từ chối: {', '.join(f'{i} {c}' for i, c in r.rejected.items()) or '-'}.\n",
+        f"Thời gian: dựng chỉ mục {r.seconds['index']:.1f} s, {len(r.docs)} lần check "
+        f"{r.seconds['checks']:.2f} s.\n\n",
+        "### Bộ lọc: tỷ lệ trùng của từng mẫu\n\n",
+        "`df câu` = số tài liệu kho khác (không tính chính mẫu) có câu giống hệt sau chuẩn hóa "
+        "(đúng như `sentence_df` của engine); `df khớp` = số tài liệu kho khác có câu khớp với "
+        "câu bài (sim ≥ 0.70), không bị tiêu đề dính vào đầu câu làm lệch; `≥ t` = bỏ các câu "
+        "đó (khỏi tử số, vẫn ở mẫu số). Loại khuôn mẫu, theo thứ tự ưu tiên (mục lục, cảm ơn, bước "
+        "use-case, tiêu đề, trường use-case): `mục lục` = câu bài hoặc câu nguồn có dấu chấm "
+        "dẫn; `cảm ơn / cam đoan` = câu bài chứa cụm đó; "
+        "`bước use-case` = câu bài ≤ 25 token bắt đầu bằng (số thứ tự +) Hệ thống / Admin / "
+        "Người dùng / Khách hàng / Nhân viên / Tác nhân… + động từ của bước (hiển thị, kiểm tra, "
+        "chọn, nhập, yêu cầu, lưu…), hoặc chứa use-case / luồng sự kiện / "
+        "điều kiện trước-sau; `tiêu đề` = câu bài hoặc câu nguồn ≤ 20 token, đánh số / "
+        "`Chương` / toàn chữ hoa, không dấu kết câu. `Từ trùng` = tổng từ trùng của mọi mẫu. "
+        "`Cặp mẫu` = cặp (bài, nguồn) theo phần của nguồn đó.\n\n",
+        "| Bộ lọc | Cặp câu | Từ trùng | Trung vị | Trung bình | Lớn nhất | Mẫu > 2% | Mẫu > 5% "
+        "| Cặp mẫu > 2% | Cặp mẫu > 5% |\n",
+        "|---|---|---|---|---|---|---|---|---|---|\n",
+    ]
+    tables: dict[str, dict[str, CheckStats]] = {}
+    for name, keep in VARIANTS.items():
+        st = scores(r, keep, settings)
+        tables[name] = st
+        cov = [s.word_coverage for s in st.values()]
+        pair_shares = [src.coverage for s in st.values() for src in s.sources]
+        out.append(
+            f"| {name} | {sum(1 for p in r.pairs if keep(p))} "
+            f"| {sum(x.matched_words for x in st.values())} | {_pct(statistics.median(cov))} "
+            f"| {_pct(statistics.mean(cov))} | {_pct(max(cov))} | {sum(c > 0.02 for c in cov)} "
+            f"| {sum(c > 0.05 for c in cov)} | {sum(x > 0.02 for x in pair_shares)} "
+            f"| {sum(x > 0.05 for x in pair_shares)} |\n"
+        )
+
+    columns = (
+        "df câu ≥ 5 (hiện tại)",
+        "khuôn mẫu (4 loại trên)",
+        "khuôn mẫu + df khớp ≥ 5",
+        "khuôn mẫu + df khớp ≥ 3",
+        "khuôn mẫu + df khớp ≥ 2",
+    )
+    out.append("\n### Tỷ lệ trùng theo mẫu\n\n")
+    out.append(
+        "| Mẫu | Từ hợp lệ | Không lọc | Hiện tại (df câu ≥ 5) | Khuôn mẫu | + df khớp ≥ 5 "
+        "| + df khớp ≥ 3 | + df khớp ≥ 2 | Nguồn > 1% (khuôn mẫu) |\n"
+    )
+    out.append("|---|---|---|---|---|---|---|---|---|\n")
+    for doc_id in r.docs:
+        base = tables["không lọc"][doc_id]
+        top = ", ".join(
+            f"{s.source_id} {_pct(s.coverage)}"
+            for s in tables["khuôn mẫu (4 loại trên)"][doc_id].sources
+            if s.coverage > 0.01
+        )
+        cells = " | ".join(_pct(tables[c][doc_id].word_coverage) for c in columns)
+        out.append(
+            f"| {doc_id} | {base.eligible_words} | {_pct(base.word_coverage)} | {cells} "
+            f"| {top or '-'} |\n"
+        )
+
+    def counts(title: str, key: Callable[[Pair], str], order: Sequence[str]) -> None:
+        c: Counter[str] = Counter(key(p) for p in r.pairs)
+        out.append(f"\n**{title}** (mọi cặp câu, không lọc)\n\n| | Cặp câu |\n|---|---|\n")
+        for k in order:
+            if c[k]:
+                out.append(f"| {k} | {c[k]} |\n")
+
+    counts("Theo nhãn", lambda p: p.match.label.value, ["verbatim", "near_verbatim"])
+    counts(
+        "Theo độ dài câu bài (token)",
+        lambda p: _length_bin(p.length),
+        ["8-10", "11-15", "16-25", "> 25"],
+    )
+    counts("Theo `df câu`", lambda p: _df_bin(p.sentence_df), ["0", "1", "2", "3-4", "≥ 5"])
+    counts("Theo `df khớp`", lambda p: _df_bin(p.match_df), ["1", "2", "3-4", "≥ 5"])
+    counts("Theo loại khuôn mẫu", lambda p: p.kind, KINDS)
+    return "".join(out)
+
+
+def render_pairs(r: Run) -> str:
+    """Every pair with text, for the owner to label. Git-ignored file; never logged."""
+    out = ["# Cặp câu của so chéo (CÓ CHỮ, không commit)\n\n"]
+    out.append(
+        "Cột nhãn để chủ dự án điền: cam đoan / cảm ơn / viết tắt / code / tiêu đề / "
+        "phổ biến / trùng thật.\n\n"
+    )
+    for p in sorted(r.pairs, key=lambda p: (int(p.check_id[1:]), p.match.check_sentence)):
+        m = p.match
+        q = r.docs[p.check_id].sentences[m.check_sentence]
+        s = r.docs[m.source_id].sentences[m.source_sentence]
+        tags = [m.label.value, p.kind, f"df câu {p.sentence_df}", f"df khớp {p.match_df}"]
+        tags.append(f"{p.length} tok")
+        out.append(
+            f"- **{p.check_id} tr. {q.page} ↔ {m.source_id} tr. {s.page}** · {m.sim:.2f} · "
+            f"{', '.join(tags)} · nhãn: ____\n  - Bài: {q.text}\n  - Nguồn: {s.text}\n"
+        )
+    return "".join(out)
+
+
+def main(argv: Sequence[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(description="leave-one-out cross-check of the samples")
+    parser.add_argument("--samples", type=Path, default=Path("data/samples"))
+    parser.add_argument("--ids", type=Path, default=Path("eval/out/sample_ids.tsv"))
+    parser.add_argument("--cache", type=Path, default=Path("storage/cache/index"))
+    parser.add_argument("--out", type=Path, default=Path("eval/out"))
+    args = parser.parse_args(argv)
+    try:
+        files = sample_files(args.samples, args.ids)
+    except UnknownSamplesError as exc:
+        log.error("samples_without_id", count=exc.count)
+        return EXIT_UNKNOWN_SAMPLES
+    settings = Settings()
+    r = run(files, settings, args.cache)
+    args.out.mkdir(parents=True, exist_ok=True)
+    (args.out / "cross_check.md").write_text(render(r, settings), encoding="utf-8")
+    (args.out / "cross_check_pairs.md").write_text(render_pairs(r), encoding="utf-8")
+    log.info(
+        "cross_check_done",
+        samples=len(r.docs),
+        rejected=len(r.rejected),
+        pairs=len(r.pairs),
+        seconds={k: round(v, 2) for k, v in r.seconds.items()},
+    )
+    return EXIT_OK
+
+
+if __name__ == "__main__":
+    sys.exit(main())

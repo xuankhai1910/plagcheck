@@ -282,7 +282,7 @@ M1 không chờ mẫu (Q4, Q5). Khi có mẫu: chạy lại `make spike` và `ma
   - **Mốc 1: chạy `make check` trên mẫu thật, gửi chủ dự án kết quả đầu tiên trước khi làm tiếp.**
     Đã chạy 2026-12-04 trên S07, S12, S20, S30, S31, S33: `docs/findings/check-local.md`. **Chủ dự án duyệt mốc 1 (2026-12-04).**
   - Sau mốc 1: `ƣ`/`Ƣ` → `ư`/`Ư` ở chuẩn hóa và cổng (bảng chung), `make char-scan` (findings/extraction.md mục 11).
-- [ ] **8. So chéo 25 mẫu: `make cross-check`** (`eval/cross_check.py`).
+- [x] **8. So chéo 25 mẫu: `make cross-check`** (`eval/cross_check.py`).
   - Leave-one-out cho từng mẫu. Ghi `eval/out/cross_check.md`, chỉ số, được dán vào findings:
     - ma trận `word_coverage` theo cặp mẫu;
     - phân bố coverage của từng mẫu;
@@ -290,6 +290,8 @@ M1 không chờ mẫu (Q4, Q5). Khi có mẫu: chạy lại `make spike` và `ma
     - số câu bị bộ lọc `sentence_df` gỡ.
   - Ghi riêng `eval/out/cross_check_pairs.md` có chữ (git-ignored), để chủ dự án gắn nhãn từng cặp: cam đoan, cảm ơn, danh mục viết tắt, code boilerplate, kiến thức phổ biến, trùng thật.
   - Kết quả: `docs/findings/cross-check.md`.
+  - Đã chạy 2026-12-04: 501 cặp câu, bộ lọc hiện tại (`sentence_df` ≥ 5) không gỡ câu nào; số cho ngưỡng 2/3/5 (`df câu`, `df khớp`) và lọc tiêu đề / use-case / cảm ơn ở findings mục 3.
+  - Mục lục của S11: sửa `zones.py` (số trang dính dấu chấm dẫn), `PIPELINE_VERSION` m2.3; diff vùng ở findings mục 4.
 - [ ] **9. Bộ đạo văn tổng hợp: `make plag-set`** (`eval/make_plagiarism.py`).
   - Lấy câu `body` ≥ 8 token từ chỉ mục của các mẫu, dựng 8 tài liệu (2 tài liệu mỗi kiểu):
     1. **Chép nguyên đoạn**: 3–8 câu liên tiếp của 1 mẫu.

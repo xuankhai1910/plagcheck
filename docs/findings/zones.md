@@ -144,6 +144,8 @@ Mục lục của S20 còn dấu chấm dẫn nhưng không có số trang. Dòn
 và 17 dòng mục lục thành `body`. Sửa: dòng có dấu chấm dẫn được tính là dòng mục lục (cùng với dòng kết thúc bằng số trang),
 và dòng mục lục không bao giờ là tiêu đề. S20: mục lục 18 dòng (trước 1); S25: 69 dòng (trước 22).
 
+**Cập nhật 2026-12-04 (m2.3):** mục lục có số trang dính dấu chấm dẫn được nhận ra; vùng của S09, S11, S12, S21, S25 đổi (S25: 70 dòng mục lục). Bảng vùng trong file này là trước bản sửa; diff ở `cross-check.md` mục 4.
+
 ## 6. Lỗi tìm ra khi viết test
 
 Lớp ký tự `[.:{dấu gạch}]` trong regex caption, phụ lục và số trang thành `[.:-–—]`. Ở đó `:-–` là một dải ký tự từ `:` đến `–` (U+2013),
