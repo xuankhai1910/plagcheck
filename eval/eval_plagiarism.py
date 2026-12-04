@@ -4,7 +4,9 @@ Every PDF of ``make plag-set`` is checked like a submitted document (``extract``
 the cache) against the 22-sample corpus; the retriever state must not change. The document's
 text is regenerated from the indexed samples and the seed, checked against the truth's
 pipeline version and token hash, then aligned token by token with the re-extracted document
-(segmentation may merge or split sentences).
+(segmentation may merge or split sentences). The set also depends on matching (shared and
+common sentences choose the sources): it is rebuilt with the truth's ``generator_align``, so
+an alignment change is measured on the same PDFs.
 
 Definitions (DECISIONS 2026-12-04, TẠM), over truth sentences of >= ``min_sentence_tokens``:
   owner      each check token belongs to its best counted match (highest sim, then source id),
@@ -15,8 +17,9 @@ Definitions (DECISIONS 2026-12-04, TẠM), over truth sentences of >= ``min_sent
              source page, or at a sentence identical to its source (a sample may repeat a
              passage: S27)
   reported   a check sentence with at least one owned token; labelled by the truth sentence of
-             most of its aligned tokens; correct when that is a copied sentence and the owner of
-             most of its owned tokens is one of its sources
+             most of its owned (highlighted) tokens, or of all its tokens when none is aligned
+             (a window match highlights only part of a merged sentence); correct when that is a
+             copied sentence and the owner of most of its owned tokens is one of its sources
   original   a reported check sentence labelled original is looked up in the owner's labels
              (eval/labels/, DECISIONS 2026-12-04): the pair (held-out sentence, source sentence
              of the match owning most of its tokens) labelled ``chep`` is a correct catch (the
@@ -66,7 +69,7 @@ from eval.pair_labels import (
     read_labels,
     write_labels,
 )
-from plagcheck.config import Settings
+from plagcheck.config import AlignSettings, Settings
 from plagcheck.engine.models import Match
 from plagcheck.engine.pipeline import PIPELINE_VERSION, check_document
 from plagcheck.engine.retrieval import InMemoryRetriever
@@ -216,6 +219,10 @@ def evaluate(
     for si in sorted(eligible):
         size = len(ex.doc.sentences[si].tokens)
         votes = Counter(back[(si, k)][0] for k in range(size) if (si, k) in back)
+        reported_votes = Counter(
+            back[(si, k)][0] for k in range(size) if (si, k) in back and (si, k) in owner
+        )
+        votes = reported_votes or votes  # the reported (highlighted) words decide
         if votes:
             truth_n = votes.most_common(1)[0][0]
             truth_s = sentences[truth_n]
@@ -405,7 +412,18 @@ def main(argv: Sequence[str] | None = None) -> int:
         log.error("samples_without_id", count=exc.count)
         return EXIT_UNKNOWN_SAMPLES
     settings = Settings()
-    split = load_samples(files, settings, args.cache)
+    truths = {
+        p.name.removesuffix(".truth.json"): json.loads(p.read_text(encoding="utf-8"))
+        for p in sorted(args.set.glob("*.truth.json"))
+    }
+    generator = {json.dumps(t.get("generator_align"), sort_keys=True) for t in truths.values()}
+    if len(generator) != 1 or None in (t.get("generator_align") for t in truths.values()):
+        log.error("plag_set_stale", reason="generator_align", hint="make plag-set")
+        return EXIT_STALE
+    align = AlignSettings(**json.loads(generator.pop()))
+    split = load_samples(files, settings.model_copy(update={"align": align}), args.cache)
+    if align != settings.align:
+        log.info("plag_set_built_with_other_align", note="same PDFs, current align measured")
     labels = read_labels(args.labels) if args.labels.exists() else PairLabels([], PIPELINE_VERSION)
     if labels.version != PIPELINE_VERSION:
         log.warning("labels_from_other_version", labels=labels.version, now=PIPELINE_VERSION)
@@ -416,8 +434,8 @@ def main(argv: Sequence[str] | None = None) -> int:
         log.info("labels_written", added=len(new), pairs=len(rows))
         return EXIT_OK
     results = []
-    for spec in build_specs(split, settings):
-        truth = json.loads((args.set / f"{spec.doc_id}.truth.json").read_text(encoding="utf-8"))
+    for spec in build_specs(split, settings.model_copy(update={"align": align})):
+        truth = truths[spec.doc_id]
         try:
             r = evaluate(spec, truth, args.set / f"{spec.doc_id}.pdf", split, settings, labels)
         except StaleSetError as exc:

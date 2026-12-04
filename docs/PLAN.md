@@ -315,7 +315,13 @@ M1 không chờ mẫu (Q4, Q5). Khi có mẫu: chạy lại `make spike` và `ma
     - tỷ lệ đúng nguồn, đúng trang nguồn;
     - sai số `word_coverage` so với truth.
   - Mốc 2: báo số đo đầu tiên (task 8 + 10) cho chủ dự án.
-    Đã chạy 2026-12-04: `docs/findings/eval-v0.md`. Recall nguyên đoạn 100%, sửa vài từ 98,0%, trộn nguồn 91,3% (đúng nguồn 100%), viết lại ý 54,5%; báo oan 0/447 câu gốc không `common`, 38/42 câu `common`. **Chờ chủ dự án duyệt mốc 2.**
+    Đã chạy 2026-12-04: `docs/findings/eval-v0.md`. Recall nguyên đoạn 100%, sửa vài từ 98,0%, trộn nguồn 91,3% (đúng nguồn 100%), viết lại ý 54,5%; báo oan 38/489 câu gốc. **Mốc 2 đã duyệt (2026-12-04).**
+- [x] **10a. Việc sau mốc 2** (chủ dự án yêu cầu khi duyệt mốc 2).
+  - [x] Nhãn so chéo chuyển sang cặp câu: `eval/labels/cross_check_labels.tsv` (353 cặp).
+  - [x] Nối đoạn chỉ xét phía bài kiểm tra.
+  - [x] Tiêu chí 8, 9 tính theo nhãn: câu gốc bị báo có cặp `chep` là bắt đúng; mẫu số là mọi câu gốc.
+  - [x] Câu bị gộp: so cửa sổ con của câu dài (`docs/findings/windows.md`).
+  - [ ] Tách tiêu đề có số mục dính chữ (`1.1.2.Tại …`) ở bước cắt câu.
 - [ ] **11. Nhận diện code theo nội dung** (backlog điểm 3 của M1, DECISIONS 2026-12-04).
   - Luật `zones._code_by_content` chạy khi không có tên font (`code_detection: content`).
   - Đặc trưng mỗi dòng:

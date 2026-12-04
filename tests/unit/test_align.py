@@ -12,6 +12,7 @@ from plagcheck.engine.align import (
     label,
     matched_offsets,
     merge_passages,
+    score_pair,
     similarity,
 )
 from plagcheck.engine.models import Match, MatchLabel
@@ -95,6 +96,52 @@ def test_neighbours_find_an_edited_sentence_next_to_a_copied_one() -> None:
     assert matches[0].label is MatchLabel.VERBATIM and matches[0].sim == 1.0
     assert matches[1].label is MatchLabel.NEAR_VERBATIM
     assert matches[1].matched == tuple(i for i in range(14) if i not in (1, 4, 7, 10))
+
+
+def test_a_heading_glued_onto_a_copied_sentence_is_matched_by_a_window() -> None:
+    rng = random.Random(4)
+    src = _sentences(rng, 6, length=24)  # long enough to share 3 fingerprints
+    heading = [rng.choice(VOCAB) for _ in range(26)]
+    check = [*_sentences(rng, 2), heading + src[3], *_sentences(rng, 2)]  # 50 tokens
+    assert similarity(check[2], src[3]) < AS.sim_near_verbatim  # whole sentences: 0.65
+    (m,) = _align(check, src)
+    assert (m.check_sentence, m.source_sentence, m.sim) == (2, 3, 1.0)
+    assert m.matched == tuple(range(26, 50))  # the heading is neither highlighted nor counted
+
+
+def test_a_short_check_sentence_inside_a_long_source_sentence() -> None:
+    rng = random.Random(5)
+    src = _sentences(rng, 6)
+    copied = [rng.choice(VOCAB) for _ in range(30)]
+    src[2] = [rng.choice(VOCAB) for _ in range(24)] + copied + [rng.choice(VOCAB) for _ in range(6)]
+    check = [*_sentences(rng, 2), copied, *_sentences(rng, 2)]
+    assert similarity(copied, src[2]) < AS.sim_near_verbatim  # whole sentences: 0.67
+    (m,) = _align(check, src)
+    assert (m.check_sentence, m.source_sentence, m.sim) == (2, 2, 1.0)
+    assert m.matched == tuple(range(30))
+
+
+def test_windows_need_a_shared_fingerprint_a_long_enough_short_side_and_ordered_tokens() -> None:
+    rng = random.Random(6)
+    copied = [rng.choice(VOCAB) for _ in range(AS.window_min_tokens)]
+    long = [rng.choice(VOCAB) for _ in range(20)] + copied + [rng.choice(VOCAB) for _ in range(20)]
+    assert score_pair(long, copied, AS) is None  # no shared fingerprint: no window
+    assert score_pair(long, copied, AS, [(5, 0)]) is None  # the fingerprint is elsewhere
+    scored = score_pair(long, copied, AS, [(22, 2)])
+    assert scored is not None and scored.sim == 1.0
+    assert scored.check_span == (20, 32) and scored.source_span == (0, len(copied))
+    short = copied[:-1]  # one token under window_min_tokens
+    assert score_pair([*long[:20], *short, *long[32:]], short, AS, [(22, 2)]) is None
+    scattered = []
+    for t in copied:  # the copied tokens in order, three unrelated tokens between each
+        scattered += [t, *(rng.choice(VOCAB) for _ in range(3))]
+    assert score_pair(scattered, copied, AS, [(0, 0)]) is None
+    near = copied[:]
+    near[4] = "x"
+    scored = score_pair(near, copied, AS)  # similar lengths: the whole sentences are compared
+    assert (
+        scored is not None and scored.check_span == (0, 12) and scored.sim == pytest.approx(11 / 12)
+    )
 
 
 def test_short_check_sentences_are_not_scored() -> None:

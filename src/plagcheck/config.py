@@ -232,6 +232,25 @@ class AlignSettings(_Group):
     anchor_neighbors: int = Field(2, ge=0, description="Also try +-N sentences around anchors.")
     merge_max_gap_sentences: int = Field(1, ge=0, description="Merge when source gap <= this.")
     min_sentence_tokens: PositiveInt = Field(8, description="Shorter check sentences are skipped.")
+    window_length_ratio: float = Field(
+        1.5,
+        ge=1,
+        description="Also compare windows of the longer sentence when it is >= this times the "
+        "shorter one (a heading or a line glued onto a copied sentence). TẠM.",
+    )
+    window_min_tokens: PositiveInt = Field(
+        12,
+        description="Windows only when the shorter sentence has >= this many tokens (a shared "
+        "run of 12 always holds a fingerprint: k=5, w=8). TẠM.",
+    )
+    window_slack_tokens: int = Field(
+        2, ge=0, description="Window lengths: shorter sentence length +- this. TẠM."
+    )
+    window_needs_fingerprint: bool = Field(
+        True,
+        description="Only windows holding a fingerprint shared by the two sentences (on both "
+        "sides) are scored. TẠM.",
+    )
 
     @model_validator(mode="after")
     def _ordered(self) -> Self:

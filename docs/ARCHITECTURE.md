@@ -135,6 +135,7 @@ Với mỗi ứng viên: đổi các cặp vị trí hash chung thành cặp câ
 - ≥ 0.90 → **nguyên văn**; 0.70–0.90 → **gần nguyên văn**; < 0.70 → bỏ (v1).
 - Câu check < 8 âm tiết không xét (Coopy dùng < 7 từ).
 - Các từ nằm trong đoạn khớp của LCS là từ được highlight.
+- **Cửa sổ con (M2, 2026-12-04):** khi một câu dài ≥ 1,5 lần câu kia (thường do tiêu đề hay dòng không có dấu kết câu dính vào câu chép, ở bài check hoặc ở nguồn), câu dài được chấm thêm bằng cửa sổ tốt nhất có độ dài bằng câu ngắn (±2 âm tiết). Chỉ xét cửa sổ khi câu ngắn ≥ 12 âm tiết và cửa sổ chứa một fingerprint chung của hai câu. sim của cặp là max(cả câu, cửa sổ). Chỉ các từ trong LCS của cửa sổ được highlight và được tính. Vẫn một match cho mỗi (câu check, tài liệu nguồn). Tham số ở `AlignSettings` (TẠM).
 - Câu check liền nhau khớp với câu nguồn liền nhau (cách ≤ 1 câu) → gộp thành một **đoạn trùng**.
 
 Ví dụ đã chạy thật với công thức trên (3 cặp đầu lấy từ report Coopy):

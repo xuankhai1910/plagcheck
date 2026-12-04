@@ -577,6 +577,8 @@ def truth_of(
         "held_out": spec.held_id,
         "seed": SEED,
         "pipeline_version": PIPELINE_VERSION,
+        # the set depends on matching too (shared / common sentences): eval rebuilds it with these
+        "generator_align": settings.align.model_dump(),
         "token_sha256": spec.token_hash(),
         "sentences": [
             {

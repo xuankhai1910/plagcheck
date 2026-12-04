@@ -6,12 +6,22 @@ document and in the source. Pairs ``(check + a, source + b)`` for ``a, b`` in ``
 each anchor are scored, so a sentence edited too much to share a fingerprint is still found next
 to a copied one. Score: ``2 * LCS / (|a| + |b|)`` over the token sequences. Each check sentence
 keeps its best source sentence per document (ties: the earlier source sentence).
+
+Windows: when one sentence is much longer than the other (``window_length_ratio``), a heading or
+a line without final punctuation was probably glued onto a copied sentence on one side. The
+longer sentence is then also scored by its best window of the shorter one's length (+-
+``window_slack_tokens``), and only the window's LCS tokens are matched (highlighted, counted).
+With ``window_needs_fingerprint`` a window must hold the start of a fingerprint shared by the
+two sentences: a copied run of >= 12 tokens always has one, scattered common syllables do not.
+Still one match per check sentence and source document: a long check sentence holding two copied
+source sentences gets one of them.
 """
 
 from __future__ import annotations
 
 from collections import defaultdict
 from collections.abc import Iterable, Sequence
+from dataclasses import dataclass
 
 from rapidfuzz.distance import Indel
 
@@ -32,6 +42,72 @@ def matched_offsets(a: Sequence[str], b: Sequence[str]) -> tuple[int, ...]:
         if op.tag == "equal":
             offsets.extend(range(op.src_start, op.src_end))
     return tuple(offsets)
+
+
+@dataclass(frozen=True, slots=True)
+class Scored:
+    """Similarity of two sentences, over the spans ``[start, end)`` of each that were compared."""
+
+    sim: float
+    check_span: tuple[int, int]
+    source_span: tuple[int, int]
+
+
+def _best_window(
+    short: Sequence[str], long: Sequence[str], sizes: range, seeds: Sequence[int] | None
+) -> tuple[float, int, int]:
+    """(sim, start, end) of the window of ``long`` most similar to ``short``, among windows
+    holding one of the ``seeds`` offsets (any window when None); ties: the shorter window, then
+    the earlier one. (-1, 0, 0) when no window qualifies."""
+    best = (-1.0, 0, 0)
+    for size in sizes:
+        for start in range(len(long) - size + 1):
+            if seeds is not None and not any(start <= o < start + size for o in seeds):
+                continue
+            sim = similarity(short, long[start : start + size])
+            if sim > best[0]:
+                best = (sim, start, start + size)
+    return best
+
+
+def score_pair(
+    q: Sequence[str],
+    s: Sequence[str],
+    settings: AlignSettings,
+    seeds: Sequence[tuple[int, int]] = (),
+) -> Scored | None:
+    """Best of the whole-sentence score and, when one side is much longer, the score of its best
+    window; None when neither can reach ``sim_near_verbatim``. ``seeds``: (q offset, s offset) of
+    the fingerprints the two sentences share."""
+    floor = settings.sim_near_verbatim
+    short, long = sorted((len(q), len(s)))
+    whole_possible = 2 * short / (short + long) >= floor
+    windows = long >= settings.window_length_ratio * short and short >= settings.window_min_tokens
+    if settings.window_needs_fingerprint and not seeds:
+        windows = False
+    if not whole_possible and not windows:
+        return None  # lengths alone keep the score under the floor
+    sim = similarity(q, s)
+    best = Scored(sim, (0, len(q)), (0, len(s)))
+    if windows:
+        lcs = sim * (len(q) + len(s)) / 2
+        smallest = max(1, short - settings.window_slack_tokens)
+        if 2 * lcs / (short + smallest) >= floor:  # an upper bound of every window's score
+            sizes = range(smallest, min(long, short + settings.window_slack_tokens) + 1)
+            need = settings.window_needs_fingerprint
+            if len(q) >= len(s):
+                w_sim, start, end = _best_window(
+                    s, q, sizes, [a for a, _ in seeds] if need else None
+                )
+                window = Scored(w_sim, (start, end), (0, len(s)))
+            else:
+                w_sim, start, end = _best_window(
+                    q, s, sizes, [b for _, b in seeds] if need else None
+                )
+                window = Scored(w_sim, (0, len(q)), (start, end))
+            if w_sim > sim:
+                best = window
+    return best if best.sim >= floor else None
 
 
 def label(sim: float, settings: AlignSettings) -> MatchLabel | None:
@@ -56,6 +132,19 @@ def anchor_pairs(
     return out
 
 
+def fingerprint_offsets(
+    check: IndexedDocument, source: IndexedDocument, pairs: Iterable[tuple[int, int]]
+) -> dict[tuple[int, int], list[tuple[int, int]]]:
+    """Shared fingerprints per sentence pair: (check offset, source offset) in the sentences."""
+    out: defaultdict[tuple[int, int], list[tuple[int, int]]] = defaultdict(list)
+    for q, s in pairs:
+        qi, si = check.sentence_at[q], source.sentence_at[s]
+        qo = check.sentences[qi].positions.index(q)
+        so = source.sentences[si].positions.index(s)
+        out[(qi, si)].append((qo, so))
+    return out
+
+
 def align_candidate(
     check: IndexedDocument,
     source: IndexedDocument,
@@ -63,28 +152,27 @@ def align_candidate(
     settings: AlignSettings,
 ) -> list[Match]:
     """Matches of ``check`` with one candidate document, in check sentence order."""
-    best: dict[int, tuple[float, int]] = {}
-    floor = settings.sim_near_verbatim
+    best: dict[int, tuple[Scored, int]] = {}
+    seeds = fingerprint_offsets(check, source, candidate.pairs)
     for qi, si in anchor_pairs(check, source, candidate.pairs, settings.anchor_neighbors):
         q = check.sentences[qi].tokens
         if len(q) < settings.min_sentence_tokens:
             continue
-        s = source.sentences[si].tokens
-        if 2 * min(len(q), len(s)) / (len(q) + len(s)) < floor:
-            continue  # lengths alone keep the score under the floor
-        sim = similarity(q, s)
-        if sim < floor:
+        scored = score_pair(q, source.sentences[si].tokens, settings, seeds.get((qi, si), ()))
+        if scored is None:
             continue
         current = best.get(qi)
-        if current is None or (sim, -si) > (current[0], -current[1]):
-            best[qi] = (sim, si)
+        if current is None or (scored.sim, -si) > (current[0].sim, -current[1]):
+            best[qi] = (scored, si)
     matches = []
     for qi in sorted(best):
-        sim, si = best[qi]
-        kind = label(sim, settings)
+        scored, si = best[qi]
+        kind = label(scored.sim, settings)
         assert kind is not None
-        offsets = matched_offsets(check.sentences[qi].tokens, source.sentences[si].tokens)
-        matches.append(Match(qi, source.doc_id, si, sim, kind, offsets))
+        (qa, qb), (sa, sb) = scored.check_span, scored.source_span
+        q, s = check.sentences[qi].tokens, source.sentences[si].tokens
+        offsets = tuple(qa + k for k in matched_offsets(q[qa:qb], s[sa:sb]))
+        matches.append(Match(qi, source.doc_id, si, scored.sim, kind, offsets))
     return matches
 
 
