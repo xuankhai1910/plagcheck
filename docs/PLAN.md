@@ -176,7 +176,7 @@ M1 không chờ mẫu (Q4, Q5). Khi có mẫu: chạy lại `make spike` và `ma
 
 ## M2 — So trùng end-to-end + eval (tuần 4–5)
 
-**Trạng thái: kế hoạch, chờ chủ dự án duyệt (2026-12-04). Chưa có code M2.**
+**Trạng thái: kế hoạch đã duyệt 2026-12-04, đang làm.** Trả lời M2-Q1–Q5 ở DECISIONS 2026-12-04 và cuối mục này.
 
 - Nguồn: ARCHITECTURE 3.8–3.10, 4.1–4.6, 5.2 (lỗ hổng P1); DECISIONS 2026-12-04; findings/zones.md, findings/extraction.md 9.8.
 - Mục tiêu: chạy được so trùng trên tài liệu thật càng sớm càng tốt. Ưu tiên số 1 là lệnh `make check` (task 1–7).
@@ -320,7 +320,10 @@ M1 không chờ mẫu (Q4, Q5). Khi có mẫu: chạy lại `make spike` và `ma
     - thụt lề so với lề trái của thân bài;
     - tỷ lệ âm tiết tiếng Việt thấp.
   - Làm mượt theo khối: dòng kẹp giữa hai dòng code là code.
-  - Ngưỡng trong `Settings.zones` (TẠM). Đường pdfplumber giữ luật font, không đổi.
+  - Ngưỡng trong `Settings.zones` (TẠM). Chạy trên cả hai đường (M2-Q5): pdfplumber lấy hợp luật font và luật nội dung.
+  - Sau task: chạy lại `make zone-ranges`, `make gate-check`; báo diff dòng/từ theo vùng trên S20, S31, S32, S33 so với bản đã duyệt
+    và dòng nào chuyển từ vùng nào sang `code`. Có dòng chuyển sang `code` không phải từ `body`, hoặc `body` → `code`
+    > 5% số dòng body của một mẫu → **dừng, báo chủ dự án trước task 12**.
   - Test và tiêu chí:
     - `code_heavy` ở đường pdftotext ≥ 95% dòng đúng nhãn so với **nguyên truth** (hiện 46,7%);
     - 8 fixture có chữ còn lại vẫn ≥ 95% so với nguyên truth ở cả hai đường;
@@ -376,7 +379,15 @@ Ngưỡng ghi TẠM là đoán, chưa có dữ liệu. Ngưỡng nào sai hướ
 Giới hạn của số đo: kho 25 mẫu là mẫu viewer, không phải PDF gốc. Với N = 25, `max(5, 1%·N)` = 5, nên ngưỡng DF chưa được thử ở quy mô thật.
 Mọi ngưỡng của M2 giữ TẠM. Đo lại ở M3 (benchmark kho giả 1k/10k) và M7 (PDF thật).
 
-### Câu hỏi cho chủ dự án
+### Câu hỏi cho chủ dự án (đã trả lời 2026-12-04, chi tiết ở DECISIONS)
+
+- M2-Q1: đồng ý giữ S15, S17, S25 ngoài kho. Câu "không chép" khớp với kho gắn nhãn `common`, báo số riêng; báo cả hai số (có / không có câu `common`).
+- M2-Q2: đồng ý; findings ghi PDF tổng hợp sạch hơn PDF thật, chỉ đo khâu so trùng.
+- M2-Q3: đồng ý; chỉ đếm và loại trang, chưa từ chối cả tài liệu.
+- M2-Q4: hỏi lại kèm số đo so chéo.
+- M2-Q5: luật code theo nội dung chạy cả hai đường; pdfplumber lấy hợp với luật font.
+
+Câu hỏi gốc:
 
 - **M2-Q1: chữ gốc cho bộ đạo văn tổng hợp.** Phần "không chép" phải là chữ không có trong kho, nếu không thì không đo được báo oan.
   - Đề xuất (TẠM): giữ ngoài 3 mẫu viewer nhiều chữ (S15, S17, S25), chỉ dùng làm chữ gốc; 3 PDF gốc S31–S33 vẫn ở trong kho.
