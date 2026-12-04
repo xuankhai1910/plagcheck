@@ -3,9 +3,31 @@
 from __future__ import annotations
 
 import os
+from collections.abc import Callable
 from pathlib import Path
 
 import pytest
+
+# Numbers a test reports without asserting on them (counts and ratios only, never text).
+_TRACKED = pytest.StashKey[list[str]]()
+
+
+def pytest_configure(config: pytest.Config) -> None:
+    config.stash[_TRACKED] = []
+
+
+@pytest.fixture
+def track(request: pytest.FixtureRequest) -> Callable[[str], None]:
+    """Record a tracking number; printed in the terminal summary, never pass/fail."""
+    return request.config.stash[_TRACKED].append
+
+
+def pytest_terminal_summary(terminalreporter: pytest.TerminalReporter) -> None:
+    lines = terminalreporter.config.stash.get(_TRACKED, [])
+    if lines:
+        terminalreporter.section("tracking numbers (not pass/fail)")
+        for line in sorted(lines):
+            terminalreporter.write_line(line)
 
 
 def pytest_collection_modifyitems(config: pytest.Config, items: list[pytest.Item]) -> None:

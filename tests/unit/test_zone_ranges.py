@@ -40,6 +40,12 @@ def test_render_lists_ranges_speed_and_rejections() -> None:
     assert "2.0 trang/s" in table
 
 
+def test_render_flags_code_detection_off_on_pdftotext() -> None:
+    off = SampleZones("S30", "OK", pages=1, extractor="pdftotext", code_rule_disabled=True)
+    off.seconds.update({"extract_gate": 1.0, "zones": 0.0, "normalize": 0.0, "segment": 0.0})
+    assert "**S30** (1 trang, pdftotext, `code_detection: off`)" in render([off])
+
+
 def _samples(tmp_path: Path, names: list[str]) -> tuple[Path, Path]:
     ids_file = tmp_path / "sample_ids.tsv"
     ids_file.write_text(

@@ -34,7 +34,13 @@ import structlog
 from eval.extract_spike import load_sample_ids, sample_pdfs
 from plagcheck.config import Settings
 from plagcheck.engine.extract.quality import extract_checked
-from plagcheck.engine.models import ErrorCode, Extractor, PlagcheckError, QualityReport
+from plagcheck.engine.models import (
+    CodeDetection,
+    ErrorCode,
+    Extractor,
+    PlagcheckError,
+    QualityReport,
+)
 from tests.fixtures.make_pdfs import build_all
 
 log = structlog.get_logger()
@@ -81,6 +87,13 @@ class Outcome:
     low_valid_pages: int | None
     other_raw_valid: float | None  # the extraction not kept, when pdftotext ran
     seconds: float
+
+    @property
+    def code_detection(self) -> str:
+        """``off`` on the pdftotext path (no font names: code lines are body); ``-`` if rejected."""
+        if self.extractor == ANY:
+            return ANY
+        return CodeDetection.of(Extractor(self.extractor)).value
 
 
 @dataclass(frozen=True, slots=True)
@@ -250,9 +263,9 @@ def _expected_text(want: Expected | None) -> str:
 
 
 TABLE_HEADER = (
-    "| ID | Bắt buộc | Mong đợi | Verdict | Lý do | Nhánh | Extractor (bản kia: thô) | Thô | D/L "
-    "| Có dấu/L | Hợp lệ/D | Dính/L | Hư từ/L | Trang | Trang không chữ | Trang hợp lệ < 80% | s "
-    "| Kết quả |\n" + "|---" * 18 + "|\n"
+    "| ID | Bắt buộc | Mong đợi | Verdict | Lý do | Nhánh | Extractor (bản kia: thô) "
+    "| code_detection | Thô | D/L | Có dấu/L | Hợp lệ/D | Dính/L | Hư từ/L | Trang "
+    "| Trang không chữ | Trang hợp lệ < 80% | s | Kết quả |\n" + "|---" * 19 + "|\n"
 )
 
 
@@ -265,7 +278,7 @@ def render(rows: Sequence[Row]) -> str:
             doc_id = got.doc_id if got else (want.doc_id if want else "?")
             required = "có" if want and want.required else ""
             if got is None:
-                cells = ["missing"] + ["-"] * 13
+                cells = ["missing"] + ["-"] * 14
             else:
                 r = got.ratios
                 extractor = got.extractor
@@ -276,6 +289,7 @@ def render(rows: Sequence[Row]) -> str:
                     got.reason,
                     got.branch,
                     extractor,
+                    got.code_detection,
                     _pct(r.get("raw_valid")),
                     _pct(r.get("denominator")),
                     _pct(r.get("accented")),
@@ -307,6 +321,7 @@ def _log_row(row: Row) -> None:
             reason=got.reason,
             branch=got.branch,
             extractor=got.extractor,
+            code_detection=got.code_detection,
             pages=got.pages,
             pages_without_text=got.pages_without_text,
             low_valid_pages=got.low_valid_pages,

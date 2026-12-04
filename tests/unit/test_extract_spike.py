@@ -25,7 +25,6 @@ from eval.extract_spike import (
     analyse,
     ascii_nonword_kind,
     assign_sample_ids,
-    choose_extraction,
     dice,
     fixture_runs,
     garbage_gates,
@@ -308,13 +307,6 @@ def test_spike_gates_are_the_engine_gates() -> None:
     assert (shown.raw_valid, shown.valid_share) == (engine.raw_valid, engine.valid_share)
     assert readable(stats_of(ENGLISH), QUALITY, "pdftotext").extractor == "pdftotext"
 
-    chosen = choose_extraction(stats_of(mixed), stats_of(VIETNAMESE), QUALITY)
-    assert (chosen.verdict, chosen.extractor) == ("OK", "pdftotext")
-    assert chosen.other_raw_valid == pytest.approx(120 / 620)
-    not_weak = choose_extraction(stats_of(VIETNAMESE), stats_of(TCVN3), QUALITY)
-    assert (not_weak.extractor, not_weak.other_raw_valid) == ("pdfplumber", None)
-    assert choose_extraction(stats_of(mixed), None, QUALITY).extractor == "pdfplumber"
-
 
 def _doc(pages: int, near_empty: int, scan_like: int, tokens: list[str]) -> DocResult:
     stats = stats_of(tokens)
@@ -326,6 +318,18 @@ def _doc(pages: int, near_empty: int, scan_like: int, tokens: list[str]) -> DocR
     doc = DocResult("S99", "sample", 1000, "test", None, plumber, poppler)
     doc.variants["text_flow"] = VariantResult(stats.tokens, None, None, None, stats)
     return doc
+
+
+def test_spike_gate_never_switches_to_pdftotext() -> None:
+    """DECISIONS 2026-12-04: no pdftotext in the spike's gate; ``make gate-check`` is canonical."""
+    doc = _doc(10, 0, 0, TCVN3 + VIETNAMESE[:120])
+    doc.poppler.stats = stats_of(VIETNAMESE)  # pdftotext would pass: the spike does not look
+    result = gate(doc, SETTINGS)
+    assert (result.verdict, result.extractor, result.other_raw_valid) == (
+        "UNREADABLE_TEXT",
+        "pdfplumber",
+        None,
+    )
 
 
 @pytest.mark.parametrize(

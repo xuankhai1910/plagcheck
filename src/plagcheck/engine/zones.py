@@ -16,7 +16,7 @@ Rules, by priority (a line keeps the first label it gets):
 4. ``references`` / ``appendix``: from the last references heading and the first appendix
    heading (whole-line headings, not table-of-contents entries) to the next region or the end.
 5. ``code``: most characters in a monospace font. pdftotext gives no font names, so the rule is
-   off for that extractor (``ZoneStats.code_rule_disabled``).
+   off for that extractor (``ZoneStats.code_rule_disabled``, ``code_detection`` = ``off``).
 6. ``caption``: ``Hình 2.1:``, ``Bảng 3.``, ``Figure 4 -``... with a separator, or without one
    when the line is centred and narrower than a full line; centred lines right below continue it.
 7. ``body``: the rest.
@@ -33,7 +33,7 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 
 from plagcheck.config import ZoneSettings
-from plagcheck.engine.models import ExtractionResult, Line, Page, Zone
+from plagcheck.engine.models import CodeDetection, ExtractionResult, Line, Page, Zone
 
 _DASHES = "-" + chr(0x2013) + chr(0x2014)  # hyphen-minus, en dash, em dash
 _DASH_CLASS = re.escape(_DASHES)  # inside [...]: a bare "-" would make a range
@@ -96,6 +96,11 @@ class ZoneStats:
     lines: dict[Zone, int]
     words: dict[Zone, int]
     code_rule_disabled: bool
+
+    @property
+    def code_detection(self) -> CodeDetection:
+        """``off`` on the pdftotext path: reports must say code lines were matched as body."""
+        return CodeDetection.OFF if self.code_rule_disabled else CodeDetection.FONT
 
 
 @dataclass(frozen=True, slots=True)

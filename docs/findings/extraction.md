@@ -516,6 +516,8 @@ Nhận xét:
     `D` / `L` (ví dụ dấu chấm dẫn của mục lục thành chữ). Bảng đầy đủ ở phụ lục, mục cuối.
   - Số trang có tỷ lệ hợp lệ < 80% (stats của Q1, điểm 7) cũng không thấy trang rác ASCII, cùng lý do.
   - Đây là ca "một phần font hỏng", chưa gặp trên 33 mẫu thật. Sửa nó là thay đổi thuật toán lõi: chờ chủ dự án quyết (báo cáo M1).
+  - **Đã quyết 2026-12-04:** không sửa trong M1 (rác lọt cổng chỉ gây bỏ sót, không gây báo trùng oan). M2 làm cổng theo trang:
+    trang trượt ngưỡng bị loại khỏi so trùng và được đếm vào kết quả; thêm fixture trộn trang rác với trang tốt.
 
 ### 9.9 Fixture của cổng chất lượng (M1 task 6), đo bằng cổng của engine
 
@@ -602,6 +604,8 @@ Bbox của từ gộp là hợp của các bbox, nên highlight vẫn phủ đ�
 
 Ngày chạy: 2026-12-03, Docker image (poppler 25.03), sau khi gộp mảnh từ của pdftotext (9.10).
 Script: `eval/gate_check.py`; mong đợi: `eval/expected_gates.tsv` (commit, chỉ có mã mẫu); bảng dưới lấy từ `eval/out/gate_check.md`.
+
+2026-12-04: spike bỏ đường pdftotext khỏi phần mô phỏng cổng (chủ dự án); verdict và extractor chuẩn là số của mục này (`make gate-check`), mục 9.8 và phụ lục là số lịch sử.
 
 **Từ M1, số của mục này là số của engine và là số chuẩn.** Mục 9.8 là mô phỏng bằng spike. Spike đọc pdftotext ở chế độ chữ thường,
 không phải `-bbox-layout` như engine. Hai nguồn khác nhau ở mẫu giữ pdftotext: S30 có thô 83,8% trong spike, 87,9% trong engine.

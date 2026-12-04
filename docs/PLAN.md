@@ -12,7 +12,7 @@ Nguyên tắc: engine + eval trước, service sau. Mỗi milestone kết thúc 
 
 ## M1 — Trích xuất, phân vùng, chuẩn hóa (tuần 2–3)
 
-**Trạng thái: kế hoạch đã duyệt có điều kiện (2026-12-03), đang làm.** Q1–Q6 đã có trả lời (cuối mục này).
+**Trạng thái: xong, chủ dự án duyệt 2026-12-04** (DECISIONS 2026-12-04). Q1–Q6 đã có trả lời (cuối mục này).
 
 - Nguồn: ARCHITECTURE 3.5–3.7 và 5.2; `docs/findings/extraction.md` mục 8–9.
 - Mỗi task là một commit, chạy `make lint type test` trước khi commit; task cần poppler thì chạy thêm `make test-docker`.
@@ -64,6 +64,7 @@ Nguyên tắc: engine + eval trước, service sau. Mỗi milestone kết thúc 
   header/footer (chuỗi lặp cùng vị trí y, gồm cả dòng watermark có URL/email như S25), caption,
   tài liệu tham khảo, phụ lục, code (font monospace).
   - Tài liệu đi đường pdftotext không có tên font, nên luật `code` tắt và stats ghi `code_rule_disabled`.
+    Kết quả của tài liệu đó mang cờ `code_detection: off` (DECISIONS 2026-12-04).
   - Test chạy cả hai đường. Số đo: `docs/findings/zones.md`.
 - [x] **10. Đo trên mẫu thật.**
   - Target `make gate-check` (trong Docker) chạy cổng của engine trên `data/samples/` và fixture tổng hợp,
@@ -123,11 +124,13 @@ và findings ghi tỷ lệ hư từ đo được trên `garbage_english`: lề s
    - S01, S22 → SCANNED_PDF (`image_pages`); S04, S19, S23, S29 → SCANNED_PDF (`no_text_layer`).
    - S26 → TOO_LARGE.
    - Chủ dự án nói "với 30 mẫu viewer, chỉ S20/S28/S30 bắt buộc". 7 mẫu scan/quá lớn ở trên cũng là mẫu viewer
-     nhưng nằm trong D-c, nên vẫn để bắt buộc (DECISIONS, TẠM). Chủ dự án gạch đi nếu không muốn chặn.
+     nhưng nằm trong D-c. Chủ dự án giữ cả 7 làm bắt buộc, làm test hồi quy cho việc từ chối (CHỐT 2026-12-04).
    - Mẫu viewer còn lại (S02, S03, S05–S18, S21, S24, S25, S27): in số, không chặn. Mô phỏng P1 cho OK hết (findings 9.8).
 4. Phân vùng:
    - Trên fixture: ≥ 95% số dòng đúng nhãn truth, và 100% dòng mục lục/danh mục hình **không** bị gán `body`.
-   - Trên S31/S32/S33: chủ dự án xem bảng khoảng trang của từng vùng và xác nhận bằng mắt.
+   - Trên S31/S32/S33: chủ dự án xem bảng khoảng trang của từng vùng và xác nhận bằng mắt. **Đã xác nhận 2026-12-04**
+     (S32 không có mục tài liệu tham khảo).
+   - Đường pdftotext: tính truth `code` → `body`; tỷ lệ so với nguyên truth in làm số theo dõi (CHỐT 2026-12-04).
 5. Normalize/segment: có test cho `hoà/hòa`, `thuỷ/thủy`, `ﬁ`, gạch nối, NFD, PUA, `(cid:N)`, `<num>`, viết tắt.
    Với mọi token của fixture, truy ngược được về `Word` gốc có bbox nằm trong trang.
 6. Log không chứa nội dung văn bản: test bắt log khi chạy fixture và kiểm không có token chữ nào.
@@ -149,7 +152,7 @@ M1 không chờ mẫu (Q4, Q5). Khi có mẫu: chạy lại `make spike` và `ma
 | pdftotext cần hơn ≥ 2 điểm tỷ lệ thô khi cả hai bản cùng qua/cùng trượt (Q6) | Q5 |
 | Luật header/footer với Word (header khác nhau theo section, trang đầu chương không có header) | Q5 |
 | `extraction.pdftotext_join_gap` = 0,1: gộp mảnh từ của `pdftotext -bbox-layout` (đo trên S30, S06, S31; findings 9.10) | Thêm PDF phải chạy pdftotext dự phòng (như S30), và Q5 |
-| `zones.edge_band` = 0,10 (đo vị trí số trang trên 25 mẫu; S07 có số trang cách mép 10–12% vẫn lọt) | Q5, thêm PDF gốc của nhiều khoa |
+| `zones.edge_band` = 0,10 (đo vị trí số trang trên 25 mẫu; S07 có số trang cách mép 10–12% vẫn lọt, chủ dự án chấp nhận 2026-12-04) | Q5, thêm PDF gốc của nhiều khoa |
 | Watermark URL/email: cùng y ± 1% chiều cao, trên ≥ 50% số trang (chỉ S25 có watermark thật) | PDF tải từ các trang tài liệu khác, watermark chỉ trên một số trang |
 | Ngưỡng vùng chưa đo: `max_cover_pages` 5, `toc_entry_page_share` 0,5, `appendix_min_page_share` 0,5, `code_font_share` 0,5, caption (lệch tâm 5%, rộng ≤ 85%), `heading_max_words` 12 | Q5, thêm PDF gốc như S31–S33 |
 | Danh mục chữ viết tắt, lời cảm ơn, lời cam đoan vẫn là `body` | Không chờ mẫu: chờ số đo của M2 (`sentence_df`) |

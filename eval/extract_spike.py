@@ -408,23 +408,12 @@ def readable(stats: TextStats, quality: QualitySettings, extractor: str) -> Gate
     return GateResult.of(engine_gate.judge(stats.counts, Extractor(extractor), quality))
 
 
-def choose_extraction(
-    plumber: TextStats, poppler: TextStats | None, quality: QualitySettings
-) -> GateResult:
-    """ARCHITECTURE 5.2 steps 4-5 (Q6) with the engine's functions: pdftotext is looked at only
-    when pdfplumber's raw ratio is low or words are glued."""
-    first = engine_gate.judge(plumber.counts, Extractor.PDFPLUMBER, quality)
-    second = None
-    if poppler is not None and engine_gate.needs_fallback(first, quality):
-        second = engine_gate.judge(poppler.counts, Extractor.PDFTOTEXT, quality)
-    return GateResult.of(*engine_gate.choose_extraction(first, second, quality))
-
-
 def gate(doc: DocResult, settings: Settings) -> GateResult:
-    """ARCHITECTURE 5.2 as approved after M1 Q1/Q6, from the spike's measurements of ``doc``.
+    """ARCHITECTURE 5.2 steps 1, 2 and 5 on the spike's pdfplumber measurements of ``doc``.
 
-    The spike reads pdftotext as plain text; the engine's ``extract_checked`` uses
-    ``-bbox-layout``: same words, plus coordinates.
+    No pdftotext fallback (step 4): the spike reads pdftotext as plain text, the engine as
+    ``-bbox-layout``, and the two differ on documents that keep pdftotext (S30). The engine's
+    verdicts, extractor choice included, are those of ``make gate-check`` (DECISIONS 2026-12-04).
     """
     q, r = settings.quality, doc.plumber
     if doc.size_bytes > settings.limits.max_file_bytes or r.pages > settings.limits.max_pages:
@@ -437,8 +426,7 @@ def gate(doc: DocResult, settings: Settings) -> GateResult:
     primary = r.stats
     if settings.extraction.use_text_flow and "text_flow" in doc.variants:
         primary = doc.variants["text_flow"].stats
-    poppler = doc.poppler.stats if doc.poppler.error is None else None
-    return choose_extraction(primary, poppler, q)
+    return readable(primary, q, Extractor.PDFPLUMBER.value)
 
 
 def _producer(pdf: Path, password: str) -> str:
@@ -662,10 +650,9 @@ def _gate_rows(docs: Sequence[DocResult]) -> list[str]:
         "expected",
         "scan-like / near-empty pages",
         "verdict, first rules",
-        "verdict, ARCHITECTURE 5.2",
+        "verdict, ARCHITECTURE 5.2 (pdfplumber only)",
         "branch",
-        "extractor kept",
-        "raw valid kept / other",
+        "raw valid",
         "glued",
         "D / L",
         "accented / L",
@@ -679,9 +666,6 @@ def _gate_rows(docs: Sequence[DocResult]) -> list[str]:
         if g is None:
             continue
         pages = p.pages or 1
-        raw = _pct(g.raw_valid)
-        if g.other_raw_valid is not None:
-            raw += f" / {_pct(g.other_raw_valid)}"
         rows.append(
             [
                 d.doc_id,
@@ -690,21 +674,20 @@ def _gate_rows(docs: Sequence[DocResult]) -> list[str]:
                 d.verdict_strict,
                 _shown(g),
                 g.branch or "-",
-                g.extractor or "-",
-                raw if g.extractor else "-",
+                _pct(g.raw_valid),
                 _pct(g.glued_share),
                 _pct(g.denominator_share),
                 _pct(g.accented_share),
                 _pct(g.valid_share),
                 _pct(g.function_word_share),
-                (p.stats.cid_tokens if g.extractor != "pdftotext" else d.poppler.stats.cid_tokens),
+                p.stats.cid_tokens,
             ]
         )
     return _table(header, rows)
 
 
 def _ascii_rows(docs: Sequence[DocResult]) -> list[str]:
-    """What the ASCII non-syllable tokens are, on the extraction kept (descriptive only)."""
+    """What the ASCII non-syllable tokens are, on pdfplumber's extraction (descriptive only)."""
     kinds = ["no_vowel", "inner_punct", "symbol", "too_long"]
     header = [
         "ID",
@@ -716,7 +699,7 @@ def _ascii_rows(docs: Sequence[DocResult]) -> list[str]:
     for d in docs:
         if d.gates is None or d.gates.extractor is None:
             continue
-        s = d.poppler.stats if d.gates.extractor == "pdftotext" else _kept_plumber(d)
+        s = _kept_plumber(d)
         other = s.kinds.get(TokenKind.ASCII_OTHER.value, 0)
 
         def share(n: int, total: int) -> str:
@@ -862,11 +845,13 @@ def render_tables(
         "",
         *_verdict_counts(samples),
         "",
-        "### Quality gates of ARCHITECTURE 5.2 (Q1/Q6), simulated",
+        "### Quality gates of ARCHITECTURE 5.2 (Q1/Q6), simulated on pdfplumber only",
+        "",
+        "No pdftotext fallback here: the engine's verdicts are those of `make gate-check`.",
         "",
         *_gate_rows([*samples, *synthetic]),
         "",
-        "### ASCII non-syllable tokens on the kept extraction",
+        "### ASCII non-syllable tokens on pdfplumber's extraction",
         "",
         *_ascii_rows([*samples, *synthetic]),
         "",

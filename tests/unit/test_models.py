@@ -9,6 +9,7 @@ import pytest
 from plagcheck.engine.models import (
     BBox,
     Branch,
+    CodeDetection,
     ErrorCode,
     ExtractionResult,
     Extractor,
@@ -100,6 +101,7 @@ def test_extraction_result_flattens_in_reading_order() -> None:
     assert len(result.lines) == 3
     assert result.pages_without_text == 2
     assert result.code_rule_disabled  # pdftotext has no font names
+    assert result.code_detection is CodeDetection.OFF
 
 
 def test_text_quality_ratios_use_the_documented_denominators() -> None:

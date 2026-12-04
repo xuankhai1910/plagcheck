@@ -304,6 +304,7 @@ def test_gate_logs_numbers_but_no_text(monkeypatch: pytest.MonkeyPatch) -> None:
     (entry,) = [e for e in logs if e["event"] == "quality_gate"]
     assert entry["kept_extractor"] == "pdftotext" and entry["other_failure"] == "low_syllable_ratio"
     assert entry["kept_valid"] == 1.0 and entry["error_code"] is None
+    assert entry["code_detection"] == "off"  # DECISIONS 2026-12-04
     dumped = json.dumps(logs, ensure_ascii=False, default=str)
     assert not any(t in dumped for t in {*VIETNAMESE, *TCVN3, "secret-name"})
 

@@ -26,6 +26,7 @@ from plagcheck.config import QualitySettings, Settings
 from plagcheck.engine.extract import plumber, poppler
 from plagcheck.engine.models import (
     Branch,
+    CodeDetection,
     ErrorCode,
     ExtractionResult,
     Extractor,
@@ -318,6 +319,8 @@ def _log_report(report: QualityReport, error_code: ErrorCode | None, reason: str
         fields[f"{name}_low_valid_pages"] = quality.low_valid_pages
         for ratio, value in quality.ratios().items():
             fields[f"{name}_{ratio}"] = None if value is None else round(value, 4)
+    if report.kept is not None:
+        fields["code_detection"] = CodeDetection.of(report.kept.extractor).value
     log.info("quality_gate", **fields)
 
 

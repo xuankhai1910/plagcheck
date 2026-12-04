@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import json
 import unicodedata
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from pathlib import Path
 from typing import Any
 
@@ -14,6 +14,7 @@ from plagcheck.config import Settings
 from plagcheck.engine.extract import plumber, poppler
 from plagcheck.engine.models import (
     BBox,
+    CodeDetection,
     ExtractionResult,
     Extractor,
     Line,
@@ -371,6 +372,8 @@ def test_monospace_lines_are_code_on_pdfplumber_only() -> None:
     off = label_zones(_result([rows], Extractor.PDFTOTEXT), ZS)
     assert off.zones[3] is Zone.BODY
     assert off.stats.code_rule_disabled is True
+    assert labels.stats.code_detection is CodeDetection.FONT
+    assert off.stats.code_detection is CodeDetection.OFF
 
 
 def test_a_line_with_few_monospace_words_is_body() -> None:
@@ -460,12 +463,22 @@ def _key(text: str) -> str:
     return " ".join(unicodedata.normalize("NFC", text).replace(chr(0xFB01), "fi").split())
 
 
-def _check_against_truth(pdf: Path, result: ExtractionResult) -> None:
+def _check_against_truth(
+    pdf: Path, result: ExtractionResult, track: Callable[[str], None] | None = None
+) -> None:
     truth: dict[str, Any] = json.loads(pdf.with_suffix(".truth.json").read_text(encoding="utf-8"))
     by_line = {(t["page"], _key(t["text"])): Zone(t["zone"]) for t in truth["lines"]}
     labels = label_zones(result, ZS)
     expected = [by_line[(line.page, _key(line.text))] for line in result.lines]
-    if labels.stats.code_rule_disabled:  # pdftotext: code lines are body (DECISIONS)
+    if labels.stats.code_detection is CodeDetection.OFF:
+        # pdftotext: code lines are body (DECISIONS 2026-12-04). The ratio against the raw truth
+        # is a tracking number for content-based code detection (M2), not a pass bar.
+        raw = sum(a is b for a, b in zip(labels.zones, expected, strict=True))
+        if track is not None:
+            track(
+                f"zones vs raw truth, pdftotext, {pdf.stem}: {raw / len(expected):.1%} "
+                f"({raw}/{len(expected)} lines)"
+            )
         expected = [Zone.BODY if z is Zone.CODE else z for z in expected]
     right = sum(a is b for a, b in zip(labels.zones, expected, strict=True))
     assert right / len(expected) >= MIN_ACCURACY, (pdf.name, right, len(expected))
@@ -487,8 +500,10 @@ def test_fixture_zones_with_pdfplumber(synthetic_pdfs: dict[str, Path], name: st
 
 @pytest.mark.docker
 @pytest.mark.parametrize("name", TEXT_FIXTURES)
-def test_fixture_zones_with_pdftotext(synthetic_pdfs: dict[str, Path], name: str) -> None:
+def test_fixture_zones_with_pdftotext(
+    synthetic_pdfs: dict[str, Path], name: str, track: Callable[[str], None]
+) -> None:
     pdf = synthetic_pdfs[name]
     pages = poppler.extract(pdf, SETTINGS)
     assert pages is not None
-    _check_against_truth(pdf, _raw(pages, Extractor.PDFTOTEXT))
+    _check_against_truth(pdf, _raw(pages, Extractor.PDFTOTEXT), track)

@@ -143,7 +143,7 @@ def render(samples: Sequence[SampleZones]) -> str:
 
     out.append("\n### Khoảng trang của từng vùng\n")
     for s in done:
-        code_note = ", luật `code` tắt" if s.code_rule_disabled else ""
+        code_note = ", `code_detection: off`" if s.code_rule_disabled else ""
         out.append(f"\n**{s.doc_id}** ({s.pages} trang, {s.extractor}{code_note})\n\n")
         out.append("| Vùng | Dòng | Từ | Trang |\n|---|---|---|---|\n")
         for zone in Zone:

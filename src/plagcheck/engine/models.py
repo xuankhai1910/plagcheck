@@ -33,6 +33,21 @@ class Extractor(StrEnum):
     PDFTOTEXT = "pdftotext"
 
 
+class CodeDetection(StrEnum):
+    """How the ``code`` zone was found (reports say which, DECISIONS 2026-12-04).
+
+    ``font``: monospace font names (pdfplumber). ``off``: no font names (pdftotext), code lines are
+    ``body``.
+    """
+
+    FONT = "font"
+    OFF = "off"
+
+    @classmethod
+    def of(cls, extractor: Extractor) -> CodeDetection:
+        return cls.OFF if extractor is Extractor.PDFTOTEXT else cls.FONT
+
+
 class Branch(StrEnum):
     """Step 5 of the quality gate (ARCHITECTURE.md §5.2)."""
 
@@ -281,6 +296,10 @@ class ExtractionResult:
     def code_rule_disabled(self) -> bool:
         """pdftotext gives no font names, so the monospace rule of the code zone is off."""
         return self.extractor is Extractor.PDFTOTEXT
+
+    @property
+    def code_detection(self) -> CodeDetection:
+        return CodeDetection.of(self.extractor)
 
 
 @dataclass(frozen=True, slots=True)

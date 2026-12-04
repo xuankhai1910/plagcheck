@@ -27,7 +27,10 @@ trên bản trích xuất thô.
 | ascii_garbage | 49 | 100% | 100% | 100% |
 
 Đường pdftotext không có tên font nên luật `code` tắt (ARCHITECTURE 3.6). Dòng code thành `body` là hành vi đã định,
-nên test so với truth sau khi đổi `code` → `body` (DECISIONS).
+nên test so với truth sau khi đổi `code` → `body` (chủ dự án chấp nhận 2026-12-04, DECISIONS). Cột "so nguyên truth"
+là số theo dõi, không dùng để đạt/trượt: `make test-docker` in lại ở mục "tracking numbers (not pass/fail)".
+Kết quả của tài liệu đi đường pdftotext mang cờ `code_detection: off`. M2 làm nhận diện code theo nội dung,
+mục tiêu ≥ 95% trên `code_heavy` ở đường pdftotext.
 
 ## 2. Khoảng trang trên mẫu thật (chủ dự án xác nhận bằng mắt)
 
@@ -59,7 +62,9 @@ nên test so với truth sau khi đổi `code` → `body` (DECISIONS).
 | references | - | - |
 
 S32 không có dòng nào chứa `THAM KHẢO`, `REFERENCES` hay `BIBLIOGRAPHY`, nên không có vùng `references`.
-Cần chủ dự án xem tài liệu có mục tài liệu tham khảo không (có thể là ảnh, hoặc không có).
+Chủ dự án xem tài liệu (2026-12-04): S32 không có mục tài liệu tham khảo, kết quả đúng.
+
+**Chủ dự án xác nhận bằng mắt khoảng trang của S31, S32, S33 (2026-12-04): đúng. Tiêu chí 4 của PLAN M1 đạt.**
 
 **S33** (51 trang, pdfplumber)
 
@@ -79,7 +84,7 @@ Cần chủ dự án xem tài liệu có mục tài liệu tham khảo không (c
 |---|---|---|---|---|---|---|---|---|---|
 | S20 (118 tr.) | pdfplumber | 1–2 | 3 (18 dòng) | - | 3–118 (116 dòng) | - | 118 | - | - |
 | S25 (88 tr.) | pdfplumber | - | 2–3 (69 dòng) | - | 1–88 (264 dòng) | - | 88 | - | - |
-| S30 (81 tr.) | pdftotext | - | 1 (1 dòng) | 48 (1 dòng) | 1–81 (248 dòng) | 31 (1 dòng) | 49–50 | 51–81 | tắt |
+| S30 (81 tr.) | pdftotext | - | 1 (1 dòng) | 48 (1 dòng) | 1–81 (248 dòng) | 31 (1 dòng) | 49–50 | 51–81 | `code_detection: off` |
 
 - S30: trang 1 chỉ có tiêu đề `MỤC LỤC` và footer, trang 48 chỉ có một tiêu đề `DANH MỤC HÌNH…`: các dòng mục lục
   không có trong lớp chữ của bản này.
@@ -148,8 +153,8 @@ Caption trên mẫu thật giảm: S31 từ 67 xuống 44 dòng, S33 từ 100 xu
 
 ## 7. Câu hỏi mở / để sau
 
-- S32 không có vùng `references` (mục 2): chủ dự án xem tài liệu.
-- S07: khoảng 32 số trang cách mép 10–12% vẫn là `body` (mục 3).
+- ~~S32 không có vùng `references`~~: đóng 2026-12-04, tài liệu không có mục này.
+- ~~S07: khoảng 32 số trang cách mép 10–12% vẫn là `body` (mục 3)~~: chủ dự án chấp nhận 2026-12-04, giữ `edge_band` = 0,10.
 - Danh mục chữ viết tắt, lời cảm ơn, lời cam đoan vẫn là `body` (DECISIONS, TẠM). Các câu này giống nhau giữa nhiều đồ án;
   bộ lọc `sentence_df` của M2 sẽ cho biết có cần vùng riêng không.
 - Luật caption chỉ gắn nhãn dòng chưa có nhãn, nên caption trong phụ lục là `appendix`.
