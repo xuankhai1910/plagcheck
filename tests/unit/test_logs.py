@@ -13,12 +13,16 @@ from pathlib import Path
 import pytest
 import structlog
 from structlog.testing import capture_logs
+from typer.testing import CliRunner
 
+from plagcheck.cli import app
 from plagcheck.config import Settings
 from plagcheck.engine.extract import poppler
 from plagcheck.engine.extract.quality import extract_checked
 from plagcheck.engine.models import ExtractionResult, Extractor, PlagcheckError, QualityReport
 from plagcheck.engine.normalize import normalize
+from plagcheck.engine.pipeline import check_document, index_pdf
+from plagcheck.engine.retrieval import InMemoryRetriever
 from plagcheck.engine.segment import segment
 from plagcheck.engine.zones import label_zones
 
@@ -75,6 +79,25 @@ def test_the_pipeline_logs_no_text(
     pdf = synthetic_pdfs["word_style"]
     with _all_logs(caplog) as logged:
         _pipeline(extract_checked(pdf, SETTINGS))
+    _assert_no_words(logged, _fixture_words(pdf))
+
+
+def test_the_check_path_logs_no_text(
+    synthetic_pdfs: dict[str, Path], caplog: pytest.LogCaptureFixture, tmp_path: Path
+) -> None:
+    """M2: indexing, retrieval, alignment, scoring and the CLI log counts only."""
+    pdf, check = synthetic_pdfs["word_style"], synthetic_pdfs["latex_style"]
+    corpus = tmp_path / "corpus"
+    corpus.mkdir()
+    (corpus / "a.pdf").write_bytes(pdf.read_bytes())
+    args = ["check-local", str(check), "--corpus", str(corpus), "--no-cache"]
+    args += ["--new-ids", str(tmp_path / "ids.tsv")]
+    with _all_logs(caplog) as logged:
+        retriever = InMemoryRetriever([index_pdf(pdf, "S01", SETTINGS)], SETTINGS.retrieval)
+        result = check_document(index_pdf(check, "Q", SETTINGS), retriever, SETTINGS)
+        assert CliRunner().invoke(app, args).exit_code == 0
+    assert result.matches  # text was matched, and still not logged
+    assert {"check_done", "check_local_done"} <= set(logged)
     _assert_no_words(logged, _fixture_words(pdf))
 
 

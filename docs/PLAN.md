@@ -266,7 +266,7 @@ M1 không chờ mẫu (Q4, Q5). Khi có mẫu: chạy lại `make spike` và `ma
     - retriever không đổi sau check;
     - log không có chữ;
     - cache tự làm mới khi đổi k/w.
-- [ ] **7. CLI `check-local` + `make check FILE=… CORPUS=…`** (Typer, chạy trong Docker vì cần poppler).
+- [x] **7. CLI `check-local` + `make check FILE=… CORPUS=…`** (Typer, chạy trong Docker vì cần poppler).
   - In ra:
     - mã tài liệu check;
     - `word_coverage`, `sentence_ratio`, mức cảnh báo, % theo nguồn;

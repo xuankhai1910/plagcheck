@@ -7,6 +7,8 @@ COMPOSE ?= docker compose
 # Run a command in the dev image (poppler, Noto fonts, WeasyPrint libs) with the repo mounted.
 IN_DOCKER = $(COMPOSE) run --rm --build tools
 
+CORPUS ?= data/samples
+
 .PHONY: install lint fmt type test test-docker test-int check up down migrate fixtures spike gate-check zone-ranges
 
 install:
@@ -36,7 +38,16 @@ test-docker:
 test-int:
 	$(UV) run pytest -m integration
 
+# Without FILE: lint + type + test. With FILE: check FILE against the PDFs of CORPUS in the dev
+# image (poppler), e.g. make check FILE=data/check/bai.pdf CORPUS=data/samples. Both paths must
+# be inside the repository (the container sees the repo only). Prints matched sentences (text) on
+# stdout; logs (counts only) go to stderr. Corpus index cache: storage/cache/index (git-ignored).
+ifdef FILE
+check:
+	$(IN_DOCKER) python -m plagcheck.cli check-local "$(FILE)" --corpus "$(CORPUS)" $(ARGS)
+else
 check: lint type test
+endif
 
 # Synthetic Vietnamese PDFs + truth JSON into tests/fixtures/out (git-ignored).
 fixtures:
