@@ -366,7 +366,8 @@ M1 không chờ mẫu (Q4, Q5). Khi có mẫu: chạy lại `make spike` và `ma
     - `make gate-check` vẫn xanh.
   - Trường mới `pages_unreadable`: chỉ thêm, đưa vào contract ở M4 (câu hỏi M2-Q3).
 - [ ] **13. Chỉnh bộ lọc câu phổ biến** theo số của task 8.
-  - Số đo theo nhãn chủ dự án (2026-12-07): `docs/findings/common-filter.md`. **Chờ chủ dự án chọn phương án và cách đọc tiêu chí 10.**
+  - Số đo theo nhãn chủ dự án (2026-12-07): `docs/findings/common-filter.md`. Chủ dự án duyệt: tiêu chí 10 theo báo oan (ĐẠT 0,75%), bộ lọc khuôn mẫu vào engine kèm lấp lỗ.
+  - Đã cài (m2.9, `engine/boilerplate.py`); số đo 4 cấu hình: findings mục 4. **Điều kiện dừng kích hoạt:** lấp lỗ cứu 3/14, còn 11 cặp `chep` bị bỏ (> 5). Chờ chủ dự án.
   - Xem câu nào gây khớp giả: cam đoan, cảm ơn, danh mục viết tắt, code boilerplate.
   - Đề xuất cách xử lý **kèm số đo**, chờ chủ dự án chọn, vì đây là thuật toán lõi (câu hỏi M2-Q4).
   - Làm theo phương án được chọn, chạy lại task 8 và 10 để chắc bộ lọc không làm tụt recall.
@@ -393,7 +394,7 @@ Ngưỡng ghi TẠM là đoán, chưa có dữ liệu. Ngưỡng nào sai hướ
 | 7 | Recall **viết lại ý** | chỉ báo số, không chặn (v1 không bắt paraphrase) | task 10 |
 | 8 | Precision theo kiểu: chép nguyên đoạn / sửa vài từ / trộn nguồn (viết lại ý: chỉ báo số); và precision chung | ≥ 98% / ≥ 95% / ≥ 95%; chung ≥ 95% (TẠM) | task 10 |
 | 9 | Báo oan trên câu gốc của bộ tổng hợp (câu không chép mà bị báo) | ≤ 1% (TẠM) | task 10 |
-| 10 | Báo oan khi so chéo 25 mẫu, sau bộ lọc: trung vị `word_coverage` mỗi mẫu; số cặp mẫu > 5% mà chủ dự án không gắn nhãn "trùng thật" | < 1%; 0 (TẠM) | task 8, 13 |
+| 10 | Báo oan khi so chéo 25 mẫu, sau bộ lọc: trung vị theo mẫu của tỷ lệ trùng **chỉ tính cặp câu không có nhãn `chep`** (trùng `chep` là bắt đúng, không tính; DECISIONS 2026-12-07); số cặp mẫu > 5% mà phần `chep` < một nửa | < 1%; 0 (TẠM) | task 8, 13: `make cross-check`, mục "Bộ lọc theo nhãn chủ dự án" |
 | 11 | Trang đúng: câu báo trùng có trang nguồn khớp truth | ≥ 98% (TẠM) | task 10 |
 | 12 | Tổng % theo nguồn = % tổng | bằng nhau tuyệt đối (test) | task 5 |
 | 13 | Nhận diện code theo nội dung: `code_heavy` đường pdftotext so với nguyên truth | ≥ 95% (chủ dự án đặt) | task 11 |
@@ -452,6 +453,7 @@ Câu hỏi gốc:
 - [ ] Ingest: lưu câu, fingerprint, cập nhật `hash_df` / `sentence_df`; xóa tài liệu giảm DF
 - [ ] `pipeline_version`; CLI `import-folder`, `reindex --all`, `stats`, `delete-document`
 - [ ] Benchmark thời gian truy xuất với kho giả 1k / 10k tài liệu
+- [ ] Ở kho 1k / 10k: đo lại xem bộ lọc `sentence_df` có tự xử lý được câu khuôn mẫu không; nếu được, cân nhắc tắt nhóm use-case của `Settings.boilerplate` để khỏi bảo trì danh sách cụm từ (chủ dự án, 2026-12-07)
 
 ## M4 — API + worker (tuần 8–9)
 - [ ] FastAPI theo contract `ARCHITECTURE.md` mục 8; auth `X-API-Key`; upload stream xuống đĩa; magic bytes, dung lượng, số trang, mật khẩu

@@ -52,6 +52,7 @@ from eval.pair_labels import (
 )
 from plagcheck.config import Settings
 from plagcheck.engine.align import merge_passages
+from plagcheck.engine.boilerplate import boilerplate_matches
 from plagcheck.engine.models import (
     CheckStats,
     IndexedDocument,
@@ -169,6 +170,8 @@ class Pair:
     sentence_df: int  # other corpus documents holding the same sentence after normalization
     match_df: int  # other corpus documents with a sentence matching it (sim >= near-verbatim)
     length: int  # tokens of the check sentence
+    # names of ENGINE_CONFIGS under which the engine leaves this match out as boilerplate
+    engine_boilerplate: frozenset[str] = frozenset()
 
 
 Filter = Callable[[Pair], bool]  # True: the match is kept
@@ -190,6 +193,23 @@ def _all(*filters: Filter) -> Filter:
     return lambda p: all(f(p) for f in filters)
 
 
+def _engine(settings: Settings, **switches: bool) -> Settings:
+    return settings.model_copy(
+        update={"boilerplate": settings.boilerplate.model_copy(update=switches)}
+    )
+
+
+# Engine boilerplate filter (engine/boilerplate.py) under each configuration of task 13.
+ENGINE_CONFIGS: dict[str, Callable[[Settings], Settings]] = {
+    "engine: khuôn mẫu": lambda s: _engine(s, gap_fill=False),
+    "engine: khuôn mẫu + lấp lỗ": lambda s: _engine(s, gap_fill=True),
+}
+
+
+def _engine_keeps(name: str) -> Filter:
+    return lambda p: name not in p.engine_boilerplate
+
+
 _NO_BOILERPLATE = _not_kind(*BOILERPLATE)
 VARIANTS: dict[str, Filter] = {
     "không lọc": lambda p: True,
@@ -206,6 +226,7 @@ VARIANTS: dict[str, Filter] = {
     "khuôn mẫu + df khớp ≥ 5": _all(_NO_BOILERPLATE, _match_df_below(5)),
     "khuôn mẫu + df khớp ≥ 3": _all(_NO_BOILERPLATE, _match_df_below(3)),
     "khuôn mẫu + df khớp ≥ 2": _all(_NO_BOILERPLATE, _match_df_below(2)),
+    **{name: _engine_keeps(name) for name in ENGINE_CONFIGS},
 }
 
 
@@ -240,6 +261,13 @@ def cross_pairs(docs: dict[str, IndexedDocument], settings: Settings) -> list[Pa
     for doc_id, doc in docs.items():
         exclude = frozenset({doc_id})
         result = check_document(doc, retriever, settings, exclude)
+        common = set(result.stats.common_sentences)
+        flagged = {
+            name: boilerplate_matches(
+                doc, result.matches, retriever.document, common, make(settings)
+            )
+            for name, make in ENGINE_CONFIGS.items()
+        }
         sources: defaultdict[int, set[str]] = defaultdict(set)
         for m in result.matches:
             sources[m.check_sentence].add(m.source_id)
@@ -254,6 +282,11 @@ def cross_pairs(docs: dict[str, IndexedDocument], settings: Settings) -> list[Pa
                     sentence_df=retriever.sentence_df(q.sent_hash, exclude),
                     match_df=len(sources[m.check_sentence]),
                     length=len(q.tokens),
+                    engine_boilerplate=frozenset(
+                        name
+                        for name, keys in flagged.items()
+                        if (m.check_sentence, m.source_id) in keys
+                    ),
                 )
             )
     return pairs
