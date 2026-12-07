@@ -1,5 +1,5 @@
 # Nhãn nháp của agent cho so chéo, chờ chủ dự án duyệt (không có chữ của mẫu)
-# pipeline_version	m2.7
+# pipeline_version	m2.8
 passage	de_xuat	do_chac	ly_do	a	a_sentence	a_first	a_last	b	b_sentence	b_first	b_last
 D002	chep	cao	Đoạn giới thiệu PHP 17 câu liên tiếp giống gần nguyên văn, thuộc cụm S10/S20/S21 đã gắn chep.	S20	13	562	576	S10	17	471	486
 D002	chep	cao	Đoạn giới thiệu PHP 17 câu liên tiếp giống gần nguyên văn, thuộc cụm S10/S20/S21 đã gắn chep.	S20	14	577	606	S10	18	487	548

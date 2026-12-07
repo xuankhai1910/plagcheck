@@ -617,7 +617,8 @@ def _check_against_truth(
 ) -> None:
     truth: dict[str, Any] = json.loads(pdf.with_suffix(".truth.json").read_text(encoding="utf-8"))
     by_line = {(t["page"], _key(t["text"])): Zone(t["zone"]) for t in truth["lines"]}
-    labels = label_zones(result, ZS)
+    # Structure only: the per-page gate (tested below) would relabel the garbage fixtures.
+    labels = label_zones(result, ZS, SETTINGS.quality.model_copy(update={"page_gate": False}))
     expected = [by_line[(line.page, _key(line.text))] for line in result.lines]
     raw = sum(a is b for a, b in zip(labels.zones, expected, strict=True))
     if track is not None:
@@ -657,3 +658,65 @@ def test_fixture_zones_with_pdftotext(
     pages = poppler.extract(pdf, SETTINGS)
     assert pages is not None
     _check_against_truth(pdf, _raw(pages, Extractor.PDFTOTEXT), track)
+
+
+# ----------------------------------------------------------------------------- per-page gate
+
+GARBAGE_LINE = "Xqz trbk uzk plw mno qyt vvb hhk jjr ttq zzk wqp"
+
+
+def test_an_unreadable_page_loses_its_body_lines_only() -> None:
+    header: list[Row] = [(HEADER, 30)]
+    garbage: list[Row] = [(GARBAGE_LINE, 200), (GARBAGE_LINE, 220)]
+    result = _result([header + _body_page(), header + garbage, header + _body_page()])
+    labels = label_zones(result, ZS, SETTINGS.quality)
+    assert labels.stats.unreadable_pages == (2,)
+    got = {(line.page, z) for line, z in zip(result.lines, labels.zones, strict=True)}
+    assert (2, Zone.UNREADABLE) in got
+    assert (2, Zone.BODY) not in got
+    assert (2, Zone.HEADER_FOOTER) in got  # the running header is not judged nor relabelled
+    assert {z for p, z in got if p != 2} == {Zone.BODY, Zone.HEADER_FOOTER}
+
+
+def test_the_page_gate_can_be_turned_off() -> None:
+    result = _result([_body_page(), [(GARBAGE_LINE, 200), (GARBAGE_LINE, 220)]])
+    off = SETTINGS.quality.model_copy(update={"page_gate": False})
+    labels = label_zones(result, ZS, off)
+    assert labels.stats.unreadable_pages == ()
+    assert Zone.UNREADABLE not in labels.zones
+
+
+def _garbage_split(pdf: Path, result: ExtractionResult) -> tuple[set[int], set[int], set[int]]:
+    """Criterion 14 on words: (garbage pages, pages with a matched word, pages with an
+    unreadable word)."""
+    truth: dict[str, Any] = json.loads(pdf.with_suffix(".truth.json").read_text(encoding="utf-8"))
+    labels = label_zones(result, ZS, SETTINGS.quality)
+    matched, unreadable = set(), set()
+    for line, zone in zip(result.lines, labels.zones, strict=True):
+        if zone in (Zone.BODY, Zone.CAPTION):
+            matched.add(line.page)
+        if zone is Zone.UNREADABLE:
+            unreadable.add(line.page)
+    assert labels.stats.unreadable_pages == tuple(sorted(unreadable))
+    return set(truth["garbage_pages"]), matched, unreadable
+
+
+def _assert_criterion_14(pdf: Path, result: ExtractionResult) -> None:
+    garbage, matched, unreadable = _garbage_split(pdf, result)
+    assert garbage and not garbage & matched  # every garbage word is out of the matched zones
+    assert unreadable <= garbage  # no good page loses a word
+    good = set(range(1, len(result.pages) + 1)) - garbage
+    assert good <= matched
+
+
+def test_mixed_garbage_with_pdfplumber(synthetic_pdfs: dict[str, Path]) -> None:
+    pdf = synthetic_pdfs["mixed_garbage"]
+    _assert_criterion_14(pdf, _raw(plumber.extract(pdf, SETTINGS), Extractor.PDFPLUMBER))
+
+
+@pytest.mark.docker
+def test_mixed_garbage_with_pdftotext(synthetic_pdfs: dict[str, Path]) -> None:
+    pdf = synthetic_pdfs["mixed_garbage"]
+    pages = poppler.extract(pdf, SETTINGS)
+    assert pages is not None
+    _assert_criterion_14(pdf, _raw(pages, Extractor.PDFTOTEXT))

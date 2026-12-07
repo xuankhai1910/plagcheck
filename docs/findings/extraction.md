@@ -51,6 +51,7 @@ nên khác mục 4. Bảng của lần M0 nằm trong file này ở commit `eefb
   - Với `use_text_flow=True`, tỷ lệ dính của S06 (1,9%) và S24 (1,8%) sát ngưỡng 2%.
 - **Hạn chế của P1 (mục 9.8):** rác ASCII trộn với một phần chữ tiếng Việt đúng có thể lọt nhánh `vi`
   (mô phỏng: rác "mỗi glyph → một chữ ASCII ngẫu nhiên" khi giữ nguyên 30% token đầu thì OK). Chưa gặp trên mẫu thật; chờ chủ dự án quyết.
+  Xử lý bằng cổng theo trang ở M2 task 12 (m2.8): findings/page-gate.md.
 
 ## 2. Môi trường và dữ liệu
 

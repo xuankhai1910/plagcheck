@@ -211,3 +211,12 @@ def test_generation_is_deterministic(tmp_path: Path) -> None:
     second = build_all(tmp_path / "b")
     for name in BUILDERS:
         assert first[name].read_bytes() == second[name].read_bytes(), name
+
+
+def test_mixed_garbage_composition(synthetic_pdfs: dict[str, Path]) -> None:
+    t = truth(synthetic_pdfs["mixed_garbage"])
+    assert t["garbage_pages"] == [2, 5, 7, 9] and t["page_count"] == 10
+    variants = {(line["page"], line["variant"]) for line in t["lines"]}
+    garbage = {p for p, v in variants if v in ("garbage", "garbage_printable")}
+    assert garbage == set(t["garbage_pages"])
+    assert {"garbage", "garbage_printable"} <= {v for _, v in variants}

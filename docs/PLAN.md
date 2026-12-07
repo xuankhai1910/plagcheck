@@ -353,7 +353,8 @@ M1 không chờ mẫu (Q4, Q5). Khi có mẫu: chạy lại `make spike` và `ma
     - 100% dòng mục lục không thành `body` hay `code`.
   - S30: in số dòng đổi nhãn và khoảng trang, chủ dự án xem bằng mắt.
   - Cột so với nguyên truth chuyển từ số theo dõi thành tiêu chí đạt/trượt cho `code_heavy`.
-- [ ] **12. Cổng theo trang** (backlog điểm 4, findings/extraction.md 9.8).
+- [x] **12. Cổng theo trang** (backlog điểm 4, findings/extraction.md 9.8). Kết quả: findings/page-gate.md.
+  - **Đổi so với kế hoạch (chờ chủ dự án duyệt):** P1 theo trang loại oan 99 trang đọc được; engine dùng luật trang riêng (DECISIONS 2026-12-07). Vùng mới `unreadable`.
   - Sau cổng toàn tài liệu và sau phân vùng, xét từng trang không gần trống trên token của dòng **không phải `code`** (dòng code giống rác ASCII; vì vậy task 11 phải xong trước).
   - Mỗi trang đi luật P1 như cổng toàn tài liệu: chọn nhánh `vi` / `other` theo tỷ lệ của trang.
   - Trang trượt bị loại khỏi so trùng (không fingerprint, không tính `eligible_words`). Số trang này ghi vào `pages_unreadable` của kết quả, log và output của `make check`.
@@ -395,7 +396,7 @@ Ngưỡng ghi TẠM là đoán, chưa có dữ liệu. Ngưỡng nào sai hướ
 | 11 | Trang đúng: câu báo trùng có trang nguồn khớp truth | ≥ 98% (TẠM) | task 10 |
 | 12 | Tổng % theo nguồn = % tổng | bằng nhau tuyệt đối (test) | task 5 |
 | 13 | Nhận diện code theo nội dung: `code_heavy` đường pdftotext so với nguyên truth | ≥ 95% (chủ dự án đặt) | task 11 |
-| 14 | Cổng theo trang: `mixed_garbage` loại 100% trang rác, 0 trang tốt; 25 mẫu OK có 0 trang bị loại oan (chủ dự án xem) | bắt buộc | task 12 |
+| 14 | Cổng theo trang: `mixed_garbage` loại 100% trang rác, 0 trang tốt; 25 mẫu OK có 0 trang bị loại oan (chủ dự án xem) | bắt buộc | task 12: `mixed_garbage` đạt ở cả hai đường (đo trên từ); mẫu: 26 trang HTML của S20 bị loại, chờ chủ dự án xem (findings/page-gate.md mục 4) |
 | 15 | Tốc độ: các bước sau trích xuất (fingerprint → scoring) của 1 lần check với kho 25 | ≤ 2 s / tài liệu (TẠM); trích xuất chỉ đo (M1: ~25 trang/s) | task 14 |
 | 16 | Tốc độ: dựng chỉ mục từ cache nóng cho 25 mẫu | ≤ 5 s (TẠM) | task 14 |
 

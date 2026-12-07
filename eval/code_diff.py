@@ -2,6 +2,7 @@
 
 Every sample that passes the gate is extracted once and labelled twice: with the content rule
 and the prose guard off (the zones approved before task 11), and with the current settings.
+The per-page gate (task 12) is off in both runs: it has its own report (``make page-gate``).
 Counts only (AGENTS.md §6): changed lines per (from zone, to zone), their page ranges, and the
 share of body lines that become code.
 
@@ -111,6 +112,7 @@ def run(files: dict[str, Path], settings: Settings) -> list[SampleDiff]:
     approved = settings.zones.model_copy(
         update={"code_content_rule": False, "code_prose_guard": False}
     )
+    quality = settings.quality.model_copy(update={"page_gate": False})
     out = []
     for doc_id in sorted(files, key=lambda i: int(i[1:])):
         try:
@@ -118,8 +120,8 @@ def run(files: dict[str, Path], settings: Settings) -> list[SampleDiff]:
         except PlagcheckError as exc:
             out.append(SampleDiff(doc_id, verdict=exc.error_code.value))
             continue
-        before = label_zones(result, approved, settings.quality).zones
-        after = label_zones(result, settings.zones, settings.quality).zones
+        before = label_zones(result, approved, quality).zones
+        after = label_zones(result, settings.zones, quality).zones
         d = diff_zones(doc_id, result.lines, before, after, settings)
         d.extractor = result.extractor.value
         out.append(d)

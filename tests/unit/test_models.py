@@ -176,4 +176,5 @@ def test_enums_match_the_api_contract() -> None:
         "references",
         "appendix",
         "code",
+        "unreadable",  # M2 task 12, additive; the contract is settled at M4 (M2-Q3)
     }

@@ -109,6 +109,24 @@ class QualitySettings(_Group):
         description="Glued tokens / L above this: re-extract with pdftotext; in the Vietnamese "
         "branch also -> UNREADABLE_TEXT. TẠM.",
     )
+    page_gate: bool = Field(
+        True,
+        description="Per-page gate (PLAN M2 task 12): body/caption lines of an unreadable page "
+        "become zone unreadable and are not matched.",
+    )
+    page_min_letters: PositiveInt = Field(
+        10,
+        description="Per-page gate: a page with fewer letter tokens (outside code and "
+        "header/footer lines) is not judged. TẠM.",
+    )
+    page_min_raw_valid_ratio: Ratio = Field(
+        0.50,
+        ge=0,
+        le=1,
+        description="Per-page gate: a page is readable when valid / L reaches this (unaccented "
+        "Vietnamese), when accented / L reaches min_accented_syllable_ratio or when function "
+        "words / L reach min_function_word_ratio. TẠM.",
+    )
     extractor_switch_min_gain: Ratio = Field(
         0.02,
         ge=0,

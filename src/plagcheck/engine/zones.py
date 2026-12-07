@@ -43,7 +43,7 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 
 from plagcheck.config import QualitySettings, ZoneSettings
-from plagcheck.engine.extract.quality import is_vietnamese_prose
+from plagcheck.engine.extract.quality import TokenCounts, is_vietnamese_prose, page_readable
 from plagcheck.engine.models import CodeDetection, ExtractionResult, Line, Page, Zone
 
 _DASHES = "-" + chr(0x2013) + chr(0x2014)  # hyphen-minus, en dash, em dash
@@ -132,6 +132,7 @@ class ZoneStats:
     words: dict[Zone, int]
     code_rule_disabled: bool  # the font rule (pdftotext: no font names)
     content_rule: bool = True
+    unreadable_pages: tuple[int, ...] = ()  # pages whose body/caption became unreadable
 
     @property
     def code_detection(self) -> CodeDetection:
@@ -506,6 +507,35 @@ def _captions(
             previous = None
 
 
+# ----------------------------------------------------------------------------- per-page gate
+
+_NOT_JUDGED = frozenset({Zone.CODE, Zone.HEADER_FOOTER})  # code looks like garbage; a running
+# header would add accented syllables to every garbage page
+_MATCHED = frozenset({None, Zone.BODY, Zone.CAPTION})  # None: body once labelling ends
+
+
+def _unreadable_pages(
+    lines: Sequence[Line], labels: list[Zone | None], quality: QualitySettings
+) -> tuple[int, ...]:
+    """Last step (PLAN M2 task 12): judge each page on the words of its lines that are not code
+    or header/footer; body and caption lines of a page that fails become ``unreadable``. Pages
+    without a body or caption line are not judged: nothing of them is matched."""
+    words: dict[int, list[str]] = defaultdict(list)
+    matched: dict[int, list[int]] = defaultdict(list)
+    for i, line in enumerate(lines):
+        if labels[i] not in _NOT_JUDGED:
+            words[line.page].extend(w.text for w in line.words)
+        if labels[i] in _MATCHED:
+            matched[line.page].append(i)
+    failed = tuple(
+        page for page in sorted(matched) if not page_readable(TokenCounts.of(words[page]), quality)
+    )
+    for page in failed:
+        for i in matched[page]:
+            labels[i] = Zone.UNREADABLE
+    return failed
+
+
 # ----------------------------------------------------------------------------- entry point
 
 
@@ -528,12 +558,14 @@ def label_zones(
     _lists(lines, labels, settings)
     _regions(lines, labels, len(result.pages), settings)
     code_rule_disabled = result.code_rule_disabled
-    prose = _prose(lines, labels, settings, quality or QualitySettings())
+    quality = quality or QualitySettings()
+    prose = _prose(lines, labels, settings, quality)
     if not code_rule_disabled:
         _code(lines, labels, prose, settings)
     if settings.code_content_rule:
         _code_by_content(lines, labels, pages, prose, settings)
     _captions(lines, labels, pages, settings)
+    unreadable = _unreadable_pages(lines, labels, quality) if quality.page_gate else ()
 
     zones = tuple(z if z is not None else Zone.BODY for z in labels)
     line_counts: Counter[Zone] = Counter(zones)
@@ -545,6 +577,7 @@ def label_zones(
         words={z: word_counts[z] for z in Zone},
         code_rule_disabled=code_rule_disabled,
         content_rule=settings.code_content_rule,
+        unreadable_pages=unreadable,
     )
     return ZoneLabels(zones, stats)
 

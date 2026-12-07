@@ -72,6 +72,7 @@ class Zone(StrEnum):
     REFERENCES = "references"
     APPENDIX = "appendix"
     CODE = "code"
+    UNREADABLE = "unreadable"  # body/caption of a page that fails the per-page gate
 
 
 # ----------------------------------------------------------------------------- layout
@@ -370,6 +371,7 @@ class DocumentStats:
     code_detection: CodeDetection
     tokens: int
     tokens_by_zone: dict[Zone, int]
+    pages_unreadable: int = 0  # pages that failed the per-page gate (zone unreadable)
 
 
 @dataclass(frozen=True, slots=True)

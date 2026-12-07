@@ -9,7 +9,7 @@ IN_DOCKER = $(COMPOSE) run --rm --build tools
 
 CORPUS ?= data/samples
 
-.PHONY: install lint fmt type test test-docker test-int check char-scan cross-check cross-check-labels plag-set eval-plag eval-plag-labels up down migrate fixtures spike gate-check zone-ranges code-diff
+.PHONY: install lint fmt type test test-docker test-int check char-scan cross-check cross-check-labels plag-set eval-plag eval-plag-labels up down migrate fixtures spike gate-check zone-ranges code-diff page-gate
 
 install:
 	$(UV) sync
@@ -81,6 +81,10 @@ char-scan:
 # eval/out/code_diff.md. Exit 4 when the stop rule of PLAN task 11 fires.
 code-diff:
 	$(IN_DOCKER) python -m eval.code_diff
+
+# Per-page gate (M2 task 12): pages each rule would exclude, garbage pages of the fixtures.
+page-gate:
+	$(IN_DOCKER) python -m eval.page_gate
 
 # Leave-one-out cross-check of the samples that pass the gate (M2 task 8): counts in
 # eval/out/cross_check.md, sentence pairs WITH TEXT in eval/out/cross_check_pairs.md and passages

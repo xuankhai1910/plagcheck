@@ -9,12 +9,14 @@ import pytest
 from plagcheck.config import QualitySettings
 from plagcheck.engine.extract.quality import (
     ENGLISH_FUNCTION_WORDS,
+    TokenCounts,
     TokenKind,
     classify,
     is_accented_syllable,
     is_function_word,
     is_syllable,
     is_vietnamese_prose,
+    page_readable,
     split_glued,
 )
 
@@ -101,3 +103,22 @@ def test_accented_syllable() -> None:
 )
 def test_is_vietnamese_prose(text: str, prose: bool) -> None:
     assert is_vietnamese_prose(text.split(), QualitySettings(), 8) is prose
+
+
+UNACCENTED = "he thong quan ly thu vien giup sinh vien tra cuu va muon sach tai truong"
+GARBAGE = "Xqz trbk uzk plw mno qyt vvb hhk jjr ttq zzk wqp"
+
+
+@pytest.mark.parametrize(
+    ("text", "readable"),
+    [
+        ("Hệ thống quản lý thư viện giúp sinh viên tra cứu và mượn sách", True),  # accented
+        (UNACCENTED, True),  # raw valid / L high, no accent (S25 p78-81)
+        ("The library opens at eight in the morning every day of the week", True),  # English
+        ("thểnhầm thốngquản lýthư việngiúp sinhviên tracứu vàmượn sách", True),  # glued (S06)
+        (GARBAGE, False),
+        ("Xqz trbk uzk", True),  # fewer letter tokens than page_min_letters: not judged
+    ],
+)
+def test_page_readable(text: str, readable: bool) -> None:
+    assert page_readable(TokenCounts.of(text.split()), QualitySettings()) is readable

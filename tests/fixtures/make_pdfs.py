@@ -179,6 +179,7 @@ class Truth:
     notes: str = ""
     expected_reason: str | None = None  # PlagcheckError.reason of the quality gate
     pages_without_text: int | None = None  # near-empty pages, when the gate gets that far
+    garbage_pages: list[int] = field(default_factory=list)  # pages a per-page gate must drop
 
     def write(self, path: Path) -> None:
         path.write_text(json.dumps(asdict(self), ensure_ascii=False, indent=1), encoding="utf-8")
@@ -779,6 +780,62 @@ def build_ascii_garbage(path: Path, fonts: dict[str, str]) -> Truth:
     return _write(path, truth, _garbled_chapters(glyph_garbage(_chapter_texts())))
 
 
+# Seed of the glyph -> printable map of mixed_garbage (its own map: not eval/ascii_garbage.py).
+PRINTABLE_SEED = 11
+_PRINTABLE = string.ascii_letters + string.digits + string.punctuation
+
+
+def glyph_printable(texts: Sequence[str], seed: int = PRINTABLE_SEED) -> Callable[[str], str]:
+    """A broken font whose every glyph extracts as a random printable ASCII character (letter,
+    digit or punctuation): the second case that slips through the whole-document gate (9.8)."""
+    rng = random.Random(seed)
+    alphabet = sorted({c for t in texts for c in unicodedata.normalize("NFC", t.lower())})
+    to_printable = {c: rng.choice(_PRINTABLE) for c in alphabet if not c.isspace()}
+
+    def garble(text: str) -> str:
+        return "".join(to_printable.get(c, c) for c in unicodedata.normalize("NFC", text.lower()))
+
+    return garble
+
+
+# One page per letter: T = chapter paragraphs (as _paged), L = one paragraph through the letter
+# map, P = one paragraph through the printable map. Good pages hold most of the tokens, so the
+# whole-document gate passes and only a per-page gate can drop the garbage.
+MIXED_GARBAGE_LAYOUT = "TLTTPTLTPT"
+
+
+def build_mixed_garbage(path: Path, fonts: dict[str, str]) -> Truth:
+    truth = Truth(
+        path.stem,
+        "word",
+        None,
+        fonts,
+        pages_without_text=0,
+        notes="good chapter pages between garbage pages (glyph -> ASCII letter, -> printable)",
+    )
+    texts = _chapter_texts()
+    maps = {
+        "L": ("garbage", glyph_garbage(texts)),
+        "P": ("garbage_printable", glyph_printable(texts)),
+    }
+    w = Writer(_canvas(path), "word", truth, decorate=False)
+    paras = iter(CHAPTER_PARAS)
+    counts = iter(PARAS_PER_TEXT_PAGE)
+    garbled = iter(CHAPTER_PARAS[::-1])  # other paragraphs than the good page next to it
+    for i, kind in enumerate(MIXED_GARBAGE_LAYOUT):
+        if i:
+            w.break_page()
+        if kind == "T":
+            for _ in range(next(counts)):
+                w.block(next(paras))
+        else:
+            variant, garble = maps[kind]
+            w.block(Para(garble(next(garbled).text), variant=variant))
+            truth.garbage_pages.append(w.page)
+    truth.page_count = w.finish()
+    return truth
+
+
 ENGLISH_ABSTRACT = (
     "This thesis presents a web application for managing the library of a university faculty. "
     "The system stores books, readers and loans in a relational database and is built with "
@@ -978,6 +1035,7 @@ BUILDERS: dict[str, Builder] = {
     "legacy_tcvn3": build_legacy_tcvn3,
     "ascii_garbage": build_ascii_garbage,
     "garbage_english": build_garbage_english,
+    "mixed_garbage": build_mixed_garbage,
     "english": build_english,
     "code_heavy": build_code_heavy,
     "encrypted": build_encrypted,

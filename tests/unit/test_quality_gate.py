@@ -417,4 +417,4 @@ def test_every_text_fixture_gets_its_verdict_from_either_extractor(
         for pages, extractor in ((plumber_pages, PLUMBER), (poppler_pages, PDFTOTEXT)):
             assert measure(pages, extractor, QUALITY).failure == failure, (name, extractor)
         checked.append(name)
-    assert len(checked) == 11  # 14 fixtures minus 3 without a text layer
+    assert len(checked) == 12  # 15 fixtures minus 3 without a text layer

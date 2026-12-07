@@ -48,7 +48,8 @@ log = structlog.get_logger(__name__)
 # m2.2: ƣ -> ư; m2.3: glued TOC page numbers; m2.4: ð -> đ; m2.5: glued section numbers;
 # m2.6: code by content
 # m2.7: a front-matter heading starts with a capital (no sample changes zone)
-PIPELINE_VERSION = "m2.7"
+# m2.8: per-page gate (zone unreadable)
+PIPELINE_VERSION = "m2.8"
 
 
 def matched_zones(settings: Settings) -> frozenset[Zone]:
@@ -95,7 +96,10 @@ def index_document(doc_id: str, result: ExtractionResult, settings: Settings) ->
         code_detection=labels.stats.code_detection,
         tokens=len(tokens),
         tokens_by_zone={z: by_zone[z] for z in Zone},
+        pages_unreadable=len(labels.stats.unreadable_pages),
     )
+    if labels.stats.unreadable_pages:
+        log.info("unreadable_pages", doc=doc_id, pages=list(labels.stats.unreadable_pages))
     fps = fingerprints(stream, positions, settings.fingerprint.k, settings.fingerprint.w)
     return IndexedDocument(doc_id, matched, fps, stats)
 
@@ -122,6 +126,7 @@ def document_to_dict(doc: IndexedDocument) -> dict[str, Any]:
             "code_detection": st.code_detection.value,
             "tokens": st.tokens,
             "tokens_by_zone": {z.value: n for z, n in st.tokens_by_zone.items()},
+            "pages_unreadable": st.pages_unreadable,
         },
         "sentences": [
             [list(s.positions), list(s.tokens), s.page, s.zone.value, s.sent_hash, s.text]
@@ -141,6 +146,7 @@ def document_from_dict(data: dict[str, Any], doc_id: str | None = None) -> Index
         code_detection=CodeDetection(st["code_detection"]),
         tokens=st["tokens"],
         tokens_by_zone={Zone(z): n for z, n in st["tokens_by_zone"].items()},
+        pages_unreadable=st["pages_unreadable"],
     )
     sentences = tuple(
         IndexedSentence(tuple(pos), tuple(tok), page, Zone(zone), sent_hash, text)
@@ -207,6 +213,7 @@ def check_document(
         word_coverage=round(stats.word_coverage, 4),
         sentence_ratio=round(stats.sentence_ratio, 4),
         level=stats.level.value,
+        pages_unreadable=check.stats.pages_unreadable,
         seconds={k: round(v, 3) for k, v in seconds.items()},
     )
     return result

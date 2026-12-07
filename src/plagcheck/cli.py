@@ -162,6 +162,7 @@ def to_json(
             "pages_without_text": doc.stats.pages_without_text,
             "extractor": doc.stats.extractor.value,
             "code_detection": doc.stats.code_detection.value,
+            "pages_unreadable": doc.stats.pages_unreadable,
         },
         "corpus": {
             "documents_compared": result.corpus_size,
@@ -205,7 +206,8 @@ def render(data: dict[str, Any]) -> str:
     d, c, s = data["document"], data["corpus"], data["summary"]
     out = [
         f"Bài kiểm tra: {data['check_id']} ({d['pages']} trang, {d['extractor']}, "
-        f"code_detection: {d['code_detection']}, {d['pages_without_text']} trang không có chữ)",
+        f"code_detection: {d['code_detection']}, {d['pages_without_text']} trang không có chữ, "
+        f"{d['pages_unreadable']} trang không đọc được)",
         f"Kho: {c['documents_compared']} tài liệu được so",
     ]
     if c["left_out_same_file"]:

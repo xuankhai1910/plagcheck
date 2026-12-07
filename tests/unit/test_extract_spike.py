@@ -364,3 +364,22 @@ def test_garbage_gates_reject_every_fully_garbled_transform() -> None:
     full = [r for r in results if r.intact_share == 0.0]
     assert [r.gates.verdict for r in full] == ["UNREADABLE_TEXT"] * 4
     assert "### Broken-font ASCII garbage" in render_tables([], SETTINGS, "pdftotext 0", results)
+
+
+def test_page_gate_margin_on_simulated_garbage() -> None:
+    """Task 12: chapter text through every broken-font transform of 20 seeds. Whole: never
+    readable. Pages of 60 tokens: at most 1% read as readable (findings: the English function
+    words of a repeated short garbage token are the weak signal)."""
+    from plagcheck.engine.extract.quality import TokenCounts, page_readable
+    from tests.fixtures.make_pdfs import _chapter_texts
+
+    words = " ".join(_chapter_texts()).split()
+    pages = passed = 0
+    for seed in range(1, 21):
+        for name, transform in garbage_transforms(words, seed).items():
+            garbled = [transform(w) for w in words]
+            assert not page_readable(TokenCounts.of(garbled), SETTINGS.quality), (seed, name)
+            for i in range(0, len(garbled) - 59, 60):
+                pages += 1
+                passed += page_readable(TokenCounts.of(garbled[i : i + 60]), SETTINGS.quality)
+    assert passed / pages <= 0.01, (passed, pages)

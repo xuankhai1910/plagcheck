@@ -258,6 +258,22 @@ def judge(
     )
 
 
+def page_readable(counts: TokenCounts, quality: QualitySettings) -> bool:
+    """Per-page gate (PLAN M2 task 12, TẠM): a page is readable when one signal that broken-font
+    ASCII garbage cannot reach is high enough: accented syllables (garbage <= 0.4%), English
+    function words (garbage <= 0.4%) or raw valid / L (letter garbage <= ~34%, unaccented
+    Vietnamese 67-91%). A page with fewer than ``page_min_letters`` letter tokens is readable.
+    Not step 5 per page: valid / D and the glued share fail readable pages (findings)."""
+    letters = counts.letter_tokens
+    if letters < quality.page_min_letters:
+        return True
+    return (
+        counts.accented / letters >= quality.min_accented_syllable_ratio
+        or counts.function_words / letters >= quality.min_function_word_ratio
+        or counts.valid / letters >= quality.page_min_raw_valid_ratio
+    )
+
+
 def is_vietnamese_prose(tokens: Iterable[str], quality: QualitySettings, min_tokens: int) -> bool:
     """At least ``min_tokens`` letter tokens that step 5 would pass on the Vietnamese branch,
     with the gate's own thresholds: a line of Vietnamese prose (DECISIONS 2026-12-07)."""
