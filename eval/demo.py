@@ -21,8 +21,24 @@ from pathlib import Path
 from eval.make_plagiarism import HELD_OUT
 from plagcheck.cli import check_local
 from plagcheck.config import Settings
+from plagcheck.engine.models import Level
+from plagcheck.report.model import LEVELS
 
 NL = chr(10)
+OUTPUTS = ("report.pdf", "highlight.pdf", "result.json")
+
+
+def summary_line(name: str, out: Path) -> str:
+    """``name: x,y% trùng · mức … · n đoạn · m tài liệu`` and the output paths, from result.json."""
+    result = json.loads((out / "result.json").read_text(encoding="utf-8"))
+    s = result["summary"]
+    pct = f"{100 * s['word_coverage']:.1f}".replace(".", ",")
+    lines = [
+        f"{name}: {pct}% trùng · mức {LEVELS[Level(s['level'])]} · "
+        f"{result['report_passages']} đoạn · so với {result['corpus']['documents_compared']} "
+        "tài liệu"
+    ]
+    return NL.join(lines + [f"    {out / f}" for f in OUTPUTS])
 
 
 def first_of(set_dir: Path, copy_type: str) -> Path:
@@ -54,14 +70,8 @@ def main(argv: Sequence[str] | None = None) -> int:
     for name, file in cases.items():
         out = args.out / name
         check_local(file=file, corpus=args.samples, out=out, exclude=held_out, quiet=True)
-        result = json.loads((out / "result.json").read_text(encoding="utf-8"))
-        s = result["summary"]
         shown = file.name if file.suffix == ".pdf" else str(file)
-        lines.append(
-            f"{name}: {shown} · {100 * s['word_coverage']:.1f}% ({s['level']}) · "
-            f"{result['report_passages']} đoạn · {result['corpus']['documents_compared']} tài liệu"
-        )
-        lines += [f"    {out / f}" for f in ("report.pdf", "highlight.pdf", "result.json")]
+        lines.append(summary_line(f"{name} ({shown})", out))
     sys.stdout.write(NL.join(lines) + NL)
     return 0
 

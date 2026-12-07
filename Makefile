@@ -23,7 +23,7 @@ SEED_ARG = $(if $(SEED),--seed $(SEED))
 
 CORPUS ?= data/samples
 
-.PHONY: install image quick lint fmt type test cov test-docker test-int check char-scan cross-check cross-check-labels plag-set eval-plag eval-plag-labels demo up down migrate fixtures spike gate-check zone-ranges code-diff page-gate
+.PHONY: install image quick lint fmt type test cov test-docker test-int check check-local char-scan cross-check cross-check-labels plag-set eval-plag eval-plag-labels demo up down migrate fixtures spike gate-check zone-ranges code-diff page-gate
 
 install:
 	$(UV) sync
@@ -72,18 +72,25 @@ test-docker: $(DEV_STAMP)
 test-int:
 	$(UV) run pytest -m integration
 
-# Without FILE: lint + type + test. With FILE: check FILE against the PDFs of CORPUS in the dev
-# image (poppler), e.g. make check FILE=data/check/bai.pdf CORPUS=data/samples, or FILE=S20 (the id of
-# a corpus file in eval/out/sample_ids.tsv: no file name on the command line). Both paths must
-# be inside the repository (the container sees the repo only). Prints matched sentences (text) on
-# stdout; logs (counts only) go to stderr. Quiet recipe: make must not echo FILE (it may hold a
-# student's name, AGENTS.md §2.6). Corpus index cache: storage/cache/index (git-ignored).
+# Without FILE: lint + type + test. With FILE (task for the demo UI, 2026-12-07): check FILE
+# against the 22-sample corpus of make demo (eval/check_live.py), write result.json, report.pdf
+# and highlight.pdf to storage/demo/live/<FILE without extension>/ (replaced on every run), print
+# the score, level, passages and paths. FILE: a PDF inside the repository with an ASCII name
+# (e.g. data/check/bai.pdf), or a sample id (FILE=S17). Errors: one line "LỖI <CODE>: ..." on
+# stderr, exit 2 (bad input), 3 (quality gate), 1 (internal); docs/result-schema.md.
+# Quiet recipe: make must not echo FILE (it may hold a student's name, AGENTS.md §2.6).
 ifdef FILE
 check: $(DEV_STAMP)
-	@$(COMPOSE) --progress quiet run --rm tools python -m plagcheck.cli check-local "$(FILE)" --corpus "$(CORPUS)" $(ARGS)
+	@$(COMPOSE) --progress quiet run --rm tools python -m eval.check_live "$(FILE)" $(ARGS)
 else
 check: lint type test
 endif
+
+# The former make check FILE=: check FILE against every PDF of CORPUS and print the score and
+# every matched sentence pair (text) on stdout, e.g. make check-local FILE=S20 CORPUS=data/samples.
+# Corpus index cache: storage/cache/index (git-ignored).
+check-local: $(DEV_STAMP)
+	@$(COMPOSE) --progress quiet run --rm tools python -m plagcheck.cli check-local "$(FILE)" --corpus "$(CORPUS)" $(ARGS)
 
 # Synthetic Vietnamese PDFs + truth JSON into tests/fixtures/out (git-ignored).
 fixtures:

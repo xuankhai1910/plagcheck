@@ -459,7 +459,16 @@ Chủ dự án demo thứ 4 ngày 2026-12-09: thuật toán chạy được và 
 - [x] `check-local --out <dir>`: `result.json`, `report.pdf`, `highlight.pdf`; `--exclude` bỏ mã khỏi kho; `--quiet`.
 - [x] `make demo`: 3 ca (trộn nguồn và chép nguyên đoạn của bộ tổng hợp seed 20261204, mẫu ngoài kho S25) với kho 22 mẫu, ra `storage/demo/<ca>/`.
 - [x] Chỉnh demo (chủ dự án, 2026-12-07): bảng màu 16 màu + nhóm "Nguồn khác" xám; tên file nguồn cạnh mã trong report / popup; phân tích ca (c) theo nguồn và nhãn (`eval/demo_breakdown.py`, findings/demo.md); nguyên nhân "c ần" (findings/demo.md mục 2); ghi chú TẠM đánh số mục ở ARCHITECTURE 6.1; số `[n]` ở lề highlight; `docs/DEMO.md`.
+- [x] Chuẩn bị UI demo (repo riêng bên ngoài; repo này chỉ có CLI và tài liệu, chủ dự án 2026-12-07): `make check FILE=<pdf>` so một file với kho 22 tài liệu của `make demo`, ra `storage/demo/live/<tên>/` (`eval/check_live.py`; lệnh cũ thành `make check-local`); định dạng `result.json`, thư mục output, mã thoát, bảng màu ở `docs/result-schema.md`.
 - Test: tổng % theo nguồn = % tổng; số thứ tự annotation / bookmark khớp report; bbox nằm trong trang; nội dung PDF gốc không đổi; report có đủ chữ tiếng Việt (`docker`).
+
+## Sau demo — việc đầu tiên (chủ dự án, 2026-12-07)
+
+Làm **trước** benchmark của M3.
+
+- [ ] **Sửa âm tiết bị tách khi trích xuất** ("c ần", "hi ển"; chuyển từ M7). **Lý do:** S15 bị tách 578/1567 câu (khoảng 37%; S06 161/573, S24 80/341, S17 47/596; findings/demo.md mục 2). Câu bị tách không khớp với bản viết đúng ở tài liệu khác, và bộ tổng hợp lấy câu gốc từ S15, nên mọi số recall đo trên kho thật hiện đang sai lệch; đo M3 / M7 trước khi sửa thì phải đo lại.
+  - Trích xuất (lõi): nối mảnh khi hai mảnh liền nhau trên một dòng ghép thành một âm tiết hợp lệ mà từng mảnh thì không. Đo trước / sau trên 25 mẫu (số câu có âm tiết bị tách, số âm tiết dính) và recall 5 seed; commit riêng, ngưỡng trong config (AGENTS 5.7).
+  - Bộ sinh tổng hợp: không lấy câu gốc / câu chép có âm tiết bị tách; sinh lại bộ tổng hợp 5 seed sau khi sửa, cập nhật số của demo nếu đổi.
 
 ## M3 — Kho tài liệu trên Postgres (tuần 6–7)
 - [ ] SQLAlchemy models 10 bảng + Alembic migration đầu (`documents`, `checks` có `pages_without_text`, `extractor`)
@@ -502,7 +511,7 @@ Chủ dự án demo thứ 4 ngày 2026-12-09: thuật toán chạy được và 
 - [ ] Chạy eval với PDF thật, chỉnh k / w / ngưỡng, ghi `docs/findings/eval-v1.md`
 - [ ] Luật code cho HTML / PHP (thẻ `<tr>`, `<td>`, `<?php`…): 26 trang của S20 hiện bị cổng trang loại thay vì thành `code` (findings/page-gate.md mục 4)
 - [ ] Chỉnh ngưỡng `high_exclusion` (TẠM 40%) và ngưỡng cổng theo trang
-- [ ] Âm tiết bị tách khi trích xuất ("c ần", "hi ển"): S15 578/1567 câu, S06 161, S24 80, S17 47 (findings/demo.md mục 2). Sửa ở trích xuất (nối mảnh khi ghép thành âm tiết hợp lệ, đo trước / sau trên 25 mẫu và 5 seed) và ở bộ sinh tổng hợp (không lấy câu có âm tiết bị tách); sinh lại bộ tổng hợp sau khi sửa
+- Âm tiết bị tách khi trích xuất: đã chuyển lên "Sau demo" (task đầu tiên, chủ dự án 2026-12-07)
 - [ ] Tiêu chí 9 của M2 (báo oan câu gốc ≤ 1%) đang trượt ở seed tệ nhất: 1,6% (seed 20261207, mặc định `gap_fill` = `adjacent` khối ≥ 2, chủ dự án chấp nhận 2026-12-07). Chỉnh lại bộ lọc khuôn mẫu / lấp lỗ khi có PDF thật (findings/common-filter.md mục 8)
 - [ ] Benchmark số bài/giờ/worker; đề xuất cấu hình server
 - [ ] Test PDF độc hại / treo parser; worker non-root, giới hạn RAM

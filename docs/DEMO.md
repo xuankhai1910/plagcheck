@@ -12,9 +12,36 @@ Cần Docker, `data/samples/` (25 mẫu) và bộ tổng hợp seed 20261204 (`m
 - `highlight.pdf`: PDF gốc có tô màu theo nguồn, số `[n]` ở lề, bấm vào vùng tô để xem nguồn / trang / độ giống, bookmark "Đoạn trùng n";
 - `result.json`: kết quả dạng máy đọc.
 
-Kiểm một file bất kỳ: `make check FILE=data/check/bai.pdf CORPUS=data/samples ARGS="--out storage/demo/bai"`.
-
 Kho của demo: 22 tài liệu (mẫu qua cổng chất lượng, trừ 3 mẫu để ngoài kho S15, S17, S25).
+
+## Kiểm một file bất kỳ: `make check`
+
+```
+make check FILE=data/check/bai.pdf
+make check FILE=S17          # mẫu có mã (eval/out/sample_ids.tsv): tên file không lên dòng lệnh
+```
+
+- So với **cùng kho 22 tài liệu** của `make demo`; file đem kiểm tra không vào kho.
+- Ra 3 file (`report.pdf`, `highlight.pdf`, `result.json`) trong `storage/demo/live/<tên file không đuôi>/` (`FILE=S17` → `storage/demo/live/S17/`). Chạy lại thì ghi đè; lần chạy lỗi xóa kết quả cũ của thư mục đó.
+- Thành công: in % trùng, mức, số đoạn, số tài liệu được so và đường dẫn 3 file.
+- Lỗi (không thấy file, không phải PDF, PDF scan, chữ rác, có mật khẩu…): một dòng `LỖI <MÃ>: <thông báo>` trên stderr, mã thoát khác 0, không traceback. Bảng mã: `docs/result-schema.md` mục 3.
+- Engine cần Docker (poppler, font Noto, WeasyPrint): `make check` tự chạy trong image `tools`, lần đầu tự build image.
+- File phải nằm **trong repo** (container chỉ thấy thư mục repo), đường dẫn tương đối, tên file chỉ ký tự ASCII (make trên Windows làm hỏng tên có dấu). Nên đặt dưới `data/check/` (git-ignored như mọi PDF).
+- Lệnh cũ in toàn văn từng cặp câu, so với mọi mẫu của một thư mục: `make check-local FILE=S20 CORPUS=data/samples`.
+
+**Trên Windows** (PowerShell, trong thư mục repo, Docker Desktop đang chạy):
+
+```
+make check FILE=data/check/bai.pdf
+```
+
+Không có `make` thì gọi thẳng Docker (cũng là cách lấy mã thoát thật, vì make luôn trả 2 khi lỗi):
+
+```
+docker compose run --rm tools python -m eval.check_live data/check/bai.pdf
+```
+
+Dùng dấu `/` trong đường dẫn. Định dạng `result.json`, thư mục output, mã thoát, bảng màu: `docs/result-schema.md`.
 
 ## 3 ca
 
@@ -22,7 +49,7 @@ Kho của demo: 22 tài liệu (mẫu qua cổng chất lượng, trừ 3 mẫu 
 |---|---|---|---|---|---|
 | (a) | P07: bài tổng hợp **trộn nguồn** | 32,6% | cao | 21 | Câu gốc của S15 xen với câu chép từ nhiều mẫu (2–3 mẫu mỗi đoạn, đảo thứ tự). Tìm ra 11 nguồn; vì câu bị đảo nên gần như mỗi câu chép là một đoạn |
 | (b) | P01: bài tổng hợp **chép nguyên đoạn** | 29,6% | cao | 4 | 4 đoạn chép nguyên văn từ 4 mẫu, mỗi đoạn 3–8 câu liền nhau; mỗi đoạn ra đúng một đoạn trùng |
-| (c) | S25: đồ án thật **ngoài kho** | 8,2% | trung bình | 39 | 86% phần trùng là chép thật từ S16 (đặc tả use case, chủ dự án đã gắn nhãn `chep`); 14% (1,1 điểm) là câu khuôn mẫu lọt lưới. Chi tiết: `docs/findings/demo.md` |
+| (c) | S25: đồ án thật **ngoài kho** | 8,2% | trung bình | 39 | 86% phần trùng là chép thật từ S16, phần còn lại là khuôn mẫu lọt lưới, đang tiếp tục lọc. (Chép thật: đặc tả use case, chủ dự án đã gắn nhãn `chep`; khuôn mẫu: 1,1 điểm trong 8,2%. Chi tiết: `docs/findings/demo.md`) |
 
 ## Giới hạn hiện tại
 
