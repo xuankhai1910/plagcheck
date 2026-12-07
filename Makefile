@@ -5,14 +5,44 @@ export PYTHONUTF8 := 1
 UV ?= uv
 COMPOSE ?= docker compose
 # Run a command in the dev image (poppler, Noto fonts, WeasyPrint libs) with the repo mounted.
-IN_DOCKER = $(COMPOSE) run --rm --build tools
+# The source is bind-mounted (editable install), so the image is rebuilt only when its inputs
+# change: targets that use the image depend on $(DEV_STAMP). Force a rebuild with make image.
+IN_DOCKER = $(COMPOSE) run --rm tools
+DEV_STAMP = storage/.dev-image.stamp
+STAMP = $(UV) run python -c "import pathlib, sys; p = pathlib.Path(sys.argv[1]); p.parent.mkdir(parents=True, exist_ok=True); p.touch()"
+
+# make quick T=tests/unit/test_zones.py: the tests of the module being changed (default: all unit).
+# pytest-xdist pays ~2 s to start its workers: worth it for a folder, not for one file
+# (findings/dev-speed.md). N=<workers> forces it.
+T ?= tests/unit
+N ?=
+XDIST = $(if $(N),-n $(N),$(if $(filter %.py,$(T)),,-n auto))
+# make plag-set / eval-plag SEED=20261204: one seed instead of Settings.evaluation.plag_seeds.
+SEED ?=
+SEED_ARG = $(if $(SEED),--seed $(SEED))
 
 CORPUS ?= data/samples
 
-.PHONY: install lint fmt type test test-docker test-int check char-scan cross-check cross-check-labels plag-set eval-plag eval-plag-labels up down migrate fixtures spike gate-check zone-ranges code-diff page-gate
+.PHONY: install image quick lint fmt type test cov test-docker test-int check char-scan cross-check cross-check-labels plag-set eval-plag eval-plag-labels up down migrate fixtures spike gate-check zone-ranges code-diff page-gate
 
 install:
 	$(UV) sync
+
+image:
+	$(COMPOSE) build tools
+	$(STAMP) $(DEV_STAMP)
+
+$(DEV_STAMP): Dockerfile pyproject.toml uv.lock
+	$(COMPOSE) build tools
+	$(STAMP) $(DEV_STAMP)
+
+# Every commit (AGENTS.md §5.4): lint + type + the tests of T (in parallel for a folder), stop at
+# the first failure, no coverage.
+quick:
+	$(UV) run ruff check .
+	$(UV) run ruff format --check .
+	$(UV) run mypy
+	$(UV) run pytest -x -q $(XDIST) -m "not integration and not docker" $(T)
 
 lint:
 	$(UV) run ruff check .
@@ -28,11 +58,15 @@ type:
 # Pure-Python tests: run on the Windows host. Tests needing poppler/WeasyPrint are marked
 # `docker`, tests needing postgres/redis are marked `integration`; both are excluded here.
 test:
+	$(UV) run pytest -q -n auto -m "not integration and not docker"
+
+# Coverage of the host tests: end of a milestone.
+cov:
 	$(UV) run pytest -m "not integration and not docker" --cov --cov-report=term-missing:skip-covered
 
 # Everything except `integration`, inside the dev image (includes the `docker` tests).
-test-docker:
-	$(IN_DOCKER) pytest -m "not integration" -p no:cacheprovider
+test-docker: $(DEV_STAMP)
+	$(IN_DOCKER) pytest -q -n auto -m "not integration" -p no:cacheprovider
 
 # Needs `make up` first: talks to postgres/redis published on localhost.
 test-int:
@@ -45,8 +79,8 @@ test-int:
 # stdout; logs (counts only) go to stderr. Quiet recipe: make must not echo FILE (it may hold a
 # student's name, AGENTS.md §2.6). Corpus index cache: storage/cache/index (git-ignored).
 ifdef FILE
-check:
-	@$(COMPOSE) --progress quiet run --rm --build tools python -m plagcheck.cli check-local "$(FILE)" --corpus "$(CORPUS)" $(ARGS)
+check: $(DEV_STAMP)
+	@$(COMPOSE) --progress quiet run --rm tools python -m plagcheck.cli check-local "$(FILE)" --corpus "$(CORPUS)" $(ARGS)
 else
 check: lint type test
 endif
@@ -57,61 +91,61 @@ fixtures:
 
 # Extraction spike (M0): pdfplumber vs poppler pdftotext on data/samples + synthetic fixtures.
 # Runs in the dev image only (poppler, Noto fonts). Outputs counts only into eval/out (git-ignored).
-spike:
+spike: $(DEV_STAMP)
 	$(IN_DOCKER) python tests/fixtures/make_pdfs.py tests/fixtures/out
 	$(IN_DOCKER) python -m eval.extract_spike --samples data/samples --fixtures tests/fixtures/out --out eval/out
 
 # The engine's quality gate on data/samples (ids of eval/out/sample_ids.tsv, never assigned here)
 # and on fresh fixtures, against eval/expected_gates.tsv and the truth JSON. Exit 1 if a required
 # row fails. Counts only; table in eval/out/gate_check.md. Docker image only (poppler).
-gate-check:
+gate-check: $(DEV_STAMP)
 	$(IN_DOCKER) python -m eval.gate_check
 
 # Page ranges of every zone and the speed of extraction + gate + zones + normalize + segment on
 # every sample with an id (counts only; eval/out/zone_ranges.md). Docker image only.
-zone-ranges:
+zone-ranges: $(DEV_STAMP)
 	$(IN_DOCKER) python -m eval.zone_ranges --all
 
 # Characters outside standard Vietnamese + ASCII + common punctuation on every sample that passes
 # the gate (code points and counts only; eval/out/char_scan.md). Docker image only.
-char-scan:
+char-scan: $(DEV_STAMP)
 	$(IN_DOCKER) python -m eval.char_scan
 
 # Lines that change zone when code is also found by content (M2 task 11): counts only in
 # eval/out/code_diff.md. Exit 4 when the stop rule of PLAN task 11 fires.
-code-diff:
+code-diff: $(DEV_STAMP)
 	$(IN_DOCKER) python -m eval.code_diff
 
 # Per-page gate (M2 task 12): pages each rule would exclude, garbage pages of the fixtures.
-page-gate:
+page-gate: $(DEV_STAMP)
 	$(IN_DOCKER) python -m eval.page_gate
 
 # Leave-one-out cross-check of the samples that pass the gate (M2 task 8): counts in
 # eval/out/cross_check.md, sentence pairs WITH TEXT in eval/out/cross_check_pairs.md and passages
 # to label in eval/out/cross_check_passages.md (git-ignored; empty cells first, with the agent's
 # drafts of eval/labels/cross_check_drafts.tsv).
-cross-check:
+cross-check: $(DEV_STAMP)
 	$(IN_DOCKER) python -m eval.cross_check
 
 # Owner labels of a filled passages file moved onto sentence pairs (ids and token positions only):
 # eval/labels/cross_check_labels.tsv. Refuses a passages file from another run or with empty cells.
 PASSAGES ?= eval/out/cross_check_passages.md
-cross-check-labels:
+cross-check-labels: $(DEV_STAMP)
 	$(IN_DOCKER) python -m eval.cross_check --labels-from $(PASSAGES)
 
 # Synthetic plagiarism sets (M2 task 9): one set of 8 PDFs + truth (ids only) per seed of
 # Settings.evaluation.plag_seeds, in eval/datasets/plag/<seed>/ (git-ignored, holds sample text).
 # Fails if a truth sentence is not found on its page.
-plag-set:
-	$(IN_DOCKER) python -m eval.make_plagiarism
+plag-set: $(DEV_STAMP)
+	$(IN_DOCKER) python -m eval.make_plagiarism $(SEED_ARG)
 
 # Precision / recall on every seed's set (M2 task 10): eval/out/eval_plag.md. Exit 5 when
 # criterion 6 fails (mixed recall: mean over the seeds and lowest seed, DECISIONS 2026-12-07).
-eval-plag:
-	$(IN_DOCKER) python -m eval.eval_plagiarism
+eval-plag: $(DEV_STAMP)
+	$(IN_DOCKER) python -m eval.eval_plagiarism $(SEED_ARG)
 
 # Owner labels of a filled eval/out/eval_plag_unlabelled.md added to eval/labels/ (ids only).
-eval-plag-labels:
+eval-plag-labels: $(DEV_STAMP)
 	$(IN_DOCKER) python -m eval.eval_plagiarism --labels-from eval/out/eval_plag_unlabelled.md
 
 up:

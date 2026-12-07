@@ -59,7 +59,8 @@ docs/
 
 - Python 3.12, quản lý bằng **uv** (`pyproject.toml`, `uv.lock`). Layout `src/`.
 - Lint/format: **ruff**. Type check: **mypy** (strict cho `engine/`). Test: **pytest** (+ pytest-cov).
-- Lệnh chuẩn (đặt trong `Makefile`): `make lint`, `make type`, `make test`, `make test-int` (cần Docker), `make up`, `make down`, `make migrate`.
+- Lệnh chuẩn (đặt trong `Makefile`): `make quick`, `make lint`, `make type`, `make test`, `make cov`, `make test-docker`, `make test-int` (cần Docker), `make up`, `make down`, `make migrate`.
+- Image dev (`tools`) chỉ build lại khi `Dockerfile` / `pyproject.toml` / `uv.lock` đổi (stamp `storage/.dev-image.stamp`); source được mount vào container. Ép build: `make image`.
 - Docker Compose: `api`, `worker`, `beat`, `postgres`, `redis`. Image phải có `poppler-utils` và font Noto (tiếng Việt) cho WeasyPrint.
 
 ## 5. Cách làm việc
@@ -67,10 +68,15 @@ docs/
 1. **Một milestone một lần**, theo `docs/PLAN.md`. Không nhảy sang milestone sau khi chưa được duyệt.
 2. **Đầu mỗi milestone:** đọc lại phần liên quan trong `ARCHITECTURE.md`, viết kế hoạch ngắn (file sẽ tạo/sửa, test sẽ viết, câu hỏi còn mở) rồi **dừng chờ duyệt**.
 3. **Test trước hoặc cùng lúc với code.** Mỗi module engine có unit test; mỗi lỗi tìm ra thêm một test tái hiện.
-4. **Trước khi báo xong:** `make lint type test` phải xanh. Dán kết quả rút gọn vào báo cáo. Không được nói "đã chạy" nếu chưa chạy.
+4. **Check theo tầng** (chủ dự án, 2026-12-07; thời gian đo ở `docs/findings/dev-speed.md`):
+   - Mỗi commit: `make quick T=<test của module đang sửa>` (ruff + mypy + pytest `-x -q`, không coverage; song song khi `T` là thư mục).
+   - Cuối mỗi task, trước push: `make lint type test` xanh. Task xanh thì tự push, không cần hỏi.
+   - `make test-docker`: chỉ khi task đụng trích xuất / poppler / font, và một lần cuối milestone. `make cov`: cuối milestone.
+   - Eval (`gate-check`, `code-diff`, `page-gate`, `cross-check`, `eval-plag`): chỉ chạy cái bị ảnh hưởng bởi phần đang sửa; `plag-set` / `eval-plag` với 1 seed (`SEED=20261204`). Đủ 5 seed: cuối milestone, hoặc khi đổi matching / cắt câu / fingerprint.
+   - Dán kết quả rút gọn vào báo cáo. Không được nói "đã chạy" nếu chưa chạy.
 5. **Commit nhỏ, theo task**, kiểu Conventional Commits (`feat(engine): winnowing fingerprinter`). Không commit code đang đỏ.
 6. **Cập nhật tài liệu cùng commit:** tick ô trong `docs/PLAN.md`; quyết định mới ghi vào `docs/DECISIONS.md` (ngày, quyết định, lý do); kết quả đo/thử nghiệm ghi vào `docs/findings/`.
-7. **Gặp điều mơ hồ:** nếu rẻ để đổi lại sau → chọn phương án hợp lý nhất, ghi vào `DECISIONS.md` với nhãn `TẠM`, làm tiếp. Nếu ảnh hưởng API contract, schema DB, hoặc thuật toán lõi → hỏi trước.
+7. **Gặp điều mơ hồ:** nếu rẻ để đổi lại sau → chọn phương án hợp lý nhất, ghi vào `DECISIONS.md` với nhãn `TẠM`, làm tiếp. API contract, schema DB → hỏi trước rồi mới làm. Thuật toán lõi → được làm trước rồi hỏi sau, **chỉ khi** (a) commit riêng, dễ revert; (b) có số đo trước / sau; (c) ngưỡng nằm trong `config.py`. Thiếu một trong ba → hỏi trước.
 8. **Không tối ưu sớm.** Đúng và đo được trước, nhanh sau.
 
 ## 6. Quy ước code
@@ -83,6 +89,8 @@ docs/
 - Cổng chất lượng (ARCHITECTURE mục 5.2): test phải có PDF nhiều trang hình, PDF ~40% trang trắng (cả hai phải qua), PDF chữ vẽ thành vector (`SCANNED_PDF`), font hỏng sinh rác toàn ASCII (`UNREADABLE_TEXT`), tài liệu chủ yếu tiếng Anh (phải qua).
 
 ## 7. Báo cáo cuối mỗi milestone
+
+Báo cáo (cả cuối task) tối đa ~30 dòng. Bảng số chỉ đưa khi số đổi; chi tiết để trong `docs/findings/`, báo cáo chỉ dẫn link.
 
 ```
 ## Milestone Mx — <tên>
