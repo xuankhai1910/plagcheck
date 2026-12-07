@@ -10,12 +10,30 @@ from eval.cross_check import (
     PLAIN,
     LabelPassage,
     Pair,
+    Run,
     StalePassagesError,
+    drafts_from,
     label_passages,
     labels_from_passages,
+    passage_draft,
     read_passage_labels,
+    render_passages,
+    review_order,
 )
-from eval.pair_labels import CHEP, KHUON, PairLabel, PairLabels, Side, read_labels, write_labels
+from eval.pair_labels import (
+    CHEP,
+    KHUON,
+    Draft,
+    Drafts,
+    PairLabel,
+    PairLabels,
+    Side,
+    merge_drafts,
+    read_drafts,
+    read_labels,
+    write_drafts,
+    write_labels,
+)
 from plagcheck.engine.models import Match, MatchLabel
 from tests.fixtures.indexed import make_doc
 
@@ -112,3 +130,58 @@ def test_empty_cell_keeps_pair_labels_of_a_mixed_passage() -> None:
     half = PairLabels(mixed.rows[:1], "m")
     with pytest.raises(StalePassagesError):
         labels_from_passages(found, [("D001", "S01", "S02", 2, "")], DOCS, half)
+
+
+def test_passages_are_matched_by_id_in_any_order() -> None:
+    found = [
+        LabelPassage("S01", "S02", ((0, 1), (2, 3))),
+        LabelPassage("S02", "S01", ((1, 0),)),
+    ]
+    labelled = [("D002", "S02", "S01", 1, KHUON), ("D001", "S01", "S02", 2, CHEP)]
+    rows = labels_from_passages(found, labelled, DOCS)
+    assert [(r.passage, r.label) for r in rows] == [("D001", CHEP), ("D001", CHEP), ("D002", KHUON)]
+    with pytest.raises(StalePassagesError):  # an id twice
+        labels_from_passages(found, [labelled[1], labelled[1]], DOCS)
+
+
+def test_drafts_round_trip_and_never_count_as_labels(tmp_path: Path) -> None:
+    found = [LabelPassage("S01", "S02", ((0, 1), (2, 3))), LabelPassage("S01", "S02", ((1, 2),))]
+    text = "# nháp\nD001\tchep\tthap\tĐoạn hai câu giống hệt.\nD002\tkhuon\tcao\tTiêu đề mục.\n"
+    rows = drafts_from(text, found, DOCS)
+    assert [(r.passage, r.proposal, r.confidence) for r in rows] == [
+        ("D001", CHEP, "thap"), ("D001", CHEP, "thap"), ("D002", KHUON, "cao"),
+    ]  # fmt: skip
+    path = tmp_path / "drafts.tsv"
+    write_drafts(path, rows, "m9.9")
+    drafts = read_drafts(path)
+    assert drafts.version == "m9.9" and drafts.rows == tuple(rows)
+    assert "đàn cò" not in path.read_text(encoding="utf-8")
+    first = passage_draft(found[0], DOCS, drafts)
+    assert first is not None and (first.proposal, first.confidence) == (CHEP, "thap")
+    assert passage_draft(LabelPassage("S01", "S02", ((3, 0),)), DOCS, drafts) is None
+    with pytest.raises(StalePassagesError):
+        drafts_from("D009\tchep\tcao\tx\n", found, DOCS)
+    with pytest.raises(ValueError):
+        Draft(rows[0].a, rows[0].b, CHEP, "chac", "x", "D001")  # unknown confidence
+    newer = [Draft(rows[2].a, rows[2].b, CHEP, "vua", "Đổi ý.", "D002")]
+    merged = merge_drafts(drafts, newer)
+    assert len(merged) == 3 and merged[0].proposal == CHEP
+
+
+def test_empty_cells_come_first_least_sure_first() -> None:
+    side = Side("S01", 0, 0, 3)
+    sure = Draft(side, side, KHUON, "cao", "x", "D1")
+    unsure = Draft(side, side, CHEP, "thap", "y", "D2")
+    known = ["", CHEP, "", "", ""]
+    assert review_order(known, [sure, None, unsure, None, sure]) == [3, 2, 0, 4, 1]
+
+
+def test_rendered_drafts_are_not_read_as_labels() -> None:
+    pairs = [_pair("S01", 0, "S02", 1), _pair("S01", 2, "S02", 3), _pair("S02", 0, "S01", 3)]
+    r = Run(DOCS, {}, pairs, {"index": 0.0, "checks": 0.0})
+    found = label_passages(pairs)
+    drafts = Drafts(drafts_from("D001\tchep\tvua\tHai câu liền nhau.\n", found, DOCS), "m")
+    text = render_passages(r, None, drafts)
+    assert "de_xuat: chep · do_chac: vua · ly_do: Hai câu liền nhau." in text
+    assert text.index("## D002") < text.index("## D001")  # no draft: least sure, first
+    assert [label for *_, label in read_passage_labels(text)] == ["____", "____"]

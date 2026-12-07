@@ -132,3 +132,109 @@ def read_labels(path: Path) -> PairLabels:
         b = Side(rec["b"], int(rec["b_sentence"]), int(rec["b_first"]), int(rec["b_last"]))
         rows.append(PairLabel(a, b, rec["label"], rec["passage"]))
     return PairLabels(rows, version)
+
+
+# ----------------------------------------------------------------------------- drafts
+
+DRAFTS_PATH = Path("eval/labels/cross_check_drafts.tsv")
+CONFIDENCE = ("thap", "vua", "cao")  # low first: the owner reviews the least sure ones first
+DRAFT_COLUMNS = (
+    "passage",
+    "de_xuat",
+    "do_chac",
+    "ly_do",
+    "a",
+    "a_sentence",
+    "a_first",
+    "a_last",
+    "b",
+    "b_sentence",
+    "b_first",
+    "b_last",
+)
+
+
+@dataclass(frozen=True, slots=True)
+class Draft:
+    """The agent's proposed label of a sentence pair, for the owner to review (never a label:
+    the label cell stays empty until the owner fills it). ``reason``: one short sentence of the
+    agent's own words, no text of the samples."""
+
+    a: Side
+    b: Side
+    proposal: str
+    confidence: str
+    reason: str
+    passage: str
+
+    def __post_init__(self) -> None:
+        if self.proposal not in LABELS:
+            raise ValueError(f"proposal must be one of {LABELS}")
+        if self.confidence not in CONFIDENCE:
+            raise ValueError(f"confidence must be one of {CONFIDENCE}")
+        if not self.reason or any(ch in self.reason for ch in "\t\r\n"):
+            raise ValueError("reason: one line, no tab")
+
+
+class Drafts:
+    """Unordered lookup by token overlap, like ``PairLabels``."""
+
+    def __init__(self, rows: Iterable[Draft], version: str) -> None:
+        self.rows = tuple(rows)
+        self.version = version
+        self._by_docs: defaultdict[tuple[str, str], list[Draft]] = defaultdict(list)
+        for r in self.rows:
+            self._by_docs[(r.a.doc_id, r.b.doc_id)].append(r)
+
+    def __len__(self) -> int:
+        return len(self.rows)
+
+    def draft_of(
+        self, x_id: str, x: IndexedSentence, y_id: str, y: IndexedSentence
+    ) -> Draft | None:
+        best: tuple[int, Draft] | None = None
+        for (a_id, a), (b_id, b) in (((x_id, x), (y_id, y)), ((y_id, y), (x_id, x))):
+            for r in self._by_docs.get((a_id, b_id), ()):
+                both = min(r.a.overlap(a), r.b.overlap(b))
+                if both and (best is None or both > best[0]):
+                    best = (both, r)
+        return best[1] if best else None
+
+
+def merge_drafts(old: Drafts, new: Sequence[Draft]) -> list[Draft]:
+    """New rows, then the old rows of pairs the new ones do not cover."""
+    covered = {_key_of(r.a, r.b) for r in new}
+    kept = [r for r in old.rows if _key_of(r.a, r.b) not in covered]
+    return list(dict.fromkeys(new)) + kept
+
+
+def _key_of(a: Side, b: Side) -> frozenset[tuple[str, int, int]]:
+    return frozenset({(a.doc_id, a.first, a.last), (b.doc_id, b.first, b.last)})
+
+
+def write_drafts(path: Path, rows: Iterable[Draft], version: str) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with path.open("w", encoding="utf-8", newline="") as f:
+        f.write("# Nhãn nháp của agent cho so chéo, chờ chủ dự án duyệt (không có chữ của mẫu)\n")
+        f.write(f"{_VERSION}\t{version}\n")
+        w = csv.writer(f, delimiter="\t", lineterminator="\n")
+        w.writerow(DRAFT_COLUMNS)
+        for r in rows:
+            w.writerow((r.passage, r.proposal, r.confidence, r.reason, *_cells(r.a), *_cells(r.b)))
+
+
+def read_drafts(path: Path) -> Drafts:
+    version = ""
+    rows: list[Draft] = []
+    with path.open(encoding="utf-8", newline="") as f:
+        lines = []
+        for line in f:
+            if line.startswith(_VERSION):
+                version = line.split("\t", 1)[1].strip()
+            elif not line.startswith("#"):
+                lines.append(line)
+    for rec in csv.DictReader(lines, delimiter="\t"):
+        a = Side(rec["a"], int(rec["a_sentence"]), int(rec["a_first"]), int(rec["a_last"]))
+        b = Side(rec["b"], int(rec["b_sentence"]), int(rec["b_first"]), int(rec["b_last"]))
+        rows.append(Draft(a, b, rec["de_xuat"], rec["do_chac"], rec["ly_do"], rec["passage"]))
+    return Drafts(rows, version)

@@ -83,7 +83,9 @@ code-diff:
 	$(IN_DOCKER) python -m eval.code_diff
 
 # Leave-one-out cross-check of the samples that pass the gate (M2 task 8): counts in
-# eval/out/cross_check.md, sentence pairs WITH TEXT in eval/out/cross_check_pairs.md (git-ignored).
+# eval/out/cross_check.md, sentence pairs WITH TEXT in eval/out/cross_check_pairs.md and passages
+# to label in eval/out/cross_check_passages.md (git-ignored; empty cells first, with the agent's
+# drafts of eval/labels/cross_check_drafts.tsv).
 cross-check:
 	$(IN_DOCKER) python -m eval.cross_check
 

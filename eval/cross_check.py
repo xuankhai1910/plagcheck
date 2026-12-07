@@ -32,13 +32,20 @@ import structlog
 
 from eval.gate_check import EXIT_UNKNOWN_SAMPLES, UnknownSamplesError, sample_files
 from eval.pair_labels import (
+    CONFIDENCE,
     DEFAULT_PATH,
+    DRAFTS_PATH,
     LABELS,
+    Draft,
+    Drafts,
     PairLabel,
     PairLabels,
     Side,
+    merge_drafts,
     merge_labels,
+    read_drafts,
     read_labels,
+    write_drafts,
     write_labels,
 )
 from plagcheck.config import Settings
@@ -449,17 +456,73 @@ def known_label(ps: LabelPassage, docs: dict[str, IndexedDocument], labels: Pair
     return only or ""
 
 
+def passage_draft(
+    ps: LabelPassage, docs: dict[str, IndexedDocument], drafts: Drafts
+) -> Draft | None:
+    """The draft most links of the passage have, None when none has one."""
+    a, b = docs[ps.a].sentences, docs[ps.b].sentences
+    found = [drafts.draft_of(ps.a, a[i], ps.b, b[j]) for i, j in ps.links]
+    votes = Counter((d.proposal, d.confidence, d.reason) for d in found if d is not None)
+    if not votes:
+        return None
+    proposal, confidence, reason = votes.most_common(1)[0][0]
+    return next(
+        d for d in found if d is not None and (d.proposal, d.confidence, d.reason) == (
+            proposal, confidence, reason
+        )
+    )  # fmt: skip
+
+
+def review_order(known: Sequence[str], drafts: Sequence[Draft | None]) -> list[int]:
+    """Passage indices: empty cells first, the least sure first (no draft, then thap, vua,
+    cao), then the filled ones; ties keep the passage order."""
+
+    def key(n: int) -> tuple[int, int, int]:
+        if known[n]:
+            return (1, 0, n)
+        d = drafts[n]
+        return (0, -1 if d is None else CONFIDENCE.index(d.confidence), n)
+
+    return sorted(range(len(known)), key=key)
+
+
+def drafts_from(
+    text: str, found: Sequence[LabelPassage], docs: dict[str, IndexedDocument]
+) -> list[Draft]:
+    """Rows ``passage id <TAB> de_xuat <TAB> do_chac <TAB> ly_do`` (ids of this run) moved onto
+    every sentence pair of the passage."""
+    by_id = {f"D{n:03d}": ps for n, ps in enumerate(found, start=1)}
+    rows: list[Draft] = []
+    for line in text.splitlines():
+        if not line.strip() or line.startswith("#"):
+            continue
+        pid, proposal, confidence, reason = line.split("\t")
+        if pid not in by_id:
+            raise StalePassagesError(f"passage {pid} is not in this run")
+        ps = by_id[pid]
+        for i, j in ps.links:
+            a = Side.of(ps.a, i, docs[ps.a].sentences[i])
+            b = Side.of(ps.b, j, docs[ps.b].sentences[j])
+            rows.append(Draft(a, b, proposal, confidence, reason.strip(), pid))
+    return rows
+
+
 def _pages(sentences: Sequence[IndexedSentence]) -> str:
     pages = sorted({s.page for s in sentences})
     return str(pages[0]) if len(pages) == 1 else f"{pages[0]}-{pages[-1]}"
 
 
-def render_passages(r: Run, labels: PairLabels | None = None) -> str:
+def render_passages(r: Run, labels: PairLabels | None = None, drafts: Drafts | None = None) -> str:
     """Passages with text, for the owner to label chep / khuon; labels already given per
-    sentence pair are filled in. Git-ignored file; never logged."""
+    sentence pair are filled in. Empty cells come first, with the agent's draft (``de_xuat``,
+    ``do_chac``, ``ly_do``) under them, the least sure first. Git-ignored file; never logged."""
     found = label_passages(r.pairs)
     labels = labels or PairLabels([], PIPELINE_VERSION)
+    drafts = drafts or Drafts([], PIPELINE_VERSION)
     known = [known_label(ps, r.docs, labels) for ps in found]
+    proposed = [passage_draft(ps, r.docs, drafts) if not k else None for ps, k in zip(
+        found, known, strict=True
+    )]  # fmt: skip
     out = [
         "# Đoạn trùng của so chéo (CÓ CHỮ, không commit)\n\n",
         f"{len(found)} đoạn ({sum(1 for k in known if not k)} ô trống): bài kiểm tra → "
@@ -469,9 +532,13 @@ def render_passages(r: Run, labels: PairLabels | None = None) -> str:
         "chưa nhãn hoặc nhãn trái nhau.\n",
         "Nhãn: `chep` = chép chữ, phải báo (kể cả kiến thức phổ biến, chép chung từ nguồn ngoài); "
         "`khuon` = văn khuôn mẫu (tiêu đề, mục lục, bước use case, cảm ơn…).\n",
-        "Loại (luật của script, chỉ để tham khảo) đếm theo cặp câu.\n\n",
+        "Loại (luật của script, chỉ để tham khảo) đếm theo cặp câu.\n",
+        "Ô trống đứng đầu, kèm nhãn nháp của agent (`de_xuat`, `do_chac` thap / vua / cao, "
+        "`ly_do`), ô ít chắc nhất trước; nháp không phải nhãn: chỉ ô `nhãn` được đọc. "
+        "Mã đoạn `D…` giữ theo số câu giảm dần.\n\n",
     ]
-    for n, (ps, label) in enumerate(zip(found, known, strict=True), start=1):
+    for index in review_order(known, proposed):
+        n, ps, label = index + 1, found[index], known[index]
         a_doc, b_doc = r.docs[ps.a], r.docs[ps.b]
         a_sents = [a_doc.sentences[i] for i in sorted({i for i, _ in ps.links})]
         b_sents = [b_doc.sentences[j] for j in sorted({j for _, j in ps.links})]
@@ -482,6 +549,8 @@ def render_passages(r: Run, labels: PairLabels | None = None) -> str:
             f"{ps.size} câu · {kind_text}\n\n"
             f"nhãn (chep / khuon): {label or '____'}\n\n"
         )
+        if (d := proposed[index]) is not None:
+            out.append(f"de_xuat: {d.proposal} · do_chac: {d.confidence} · ly_do: {d.reason}\n\n")
         per_link = Counter(link_labels(ps, r.docs, labels))
         if not label and None not in per_link:
             mixed = ", ".join(f"{k} {per_link[k]}" for k in LABELS if per_link[k])
@@ -519,14 +588,18 @@ def labels_from_passages(
     labels: PairLabels | None = None,
 ) -> list[PairLabel]:
     """Passage labels moved onto every sentence pair of the passage. The passages must be the
-    ones the labelled file was rendered from: same count, ids, samples and sizes. An empty
-    cell is allowed only where ``labels`` already has every pair of the passage (kept as is)."""
-    if len(found) != len(labelled):
+    ones the labelled file was rendered from: same ids, samples and sizes, in any order (the
+    file lists empty cells first). An empty cell is allowed only where ``labels`` already has
+    every pair of the passage (kept as is)."""
+    by_id = {pid: (a, b, size, label) for pid, a, b, size, label in labelled}
+    ids = [f"D{n:03d}" for n in range(1, len(found) + 1)]
+    if len(by_id) != len(labelled) or set(by_id) != set(ids):
         raise StalePassagesError(f"{len(labelled)} labelled passages, {len(found)} in this run")
     rows: list[PairLabel] = []
-    for n, (ps, (pid, a, b, size, label)) in enumerate(zip(found, labelled, strict=True), 1):
-        if (pid, a, b, size) != (f"D{n:03d}", ps.a, ps.b, ps.size):
-            raise StalePassagesError(f"passage {n} differs from the labelled file")
+    for pid, ps in zip(ids, found, strict=True):
+        a, b, size, label = by_id[pid]
+        if (a, b, size) != (ps.a, ps.b, ps.size):
+            raise StalePassagesError(f"passage {pid} differs from the labelled file")
         if label not in LABELS:
             if labels is not None and None not in link_labels(ps, docs, labels):
                 continue
@@ -569,6 +642,13 @@ def main(argv: Sequence[str] | None = None) -> int:
         help="labelled passages file: move its labels onto sentence pairs (--labels)",
     )
     parser.add_argument("--labels", type=Path, default=DEFAULT_PATH)
+    parser.add_argument(
+        "--drafts-from",
+        type=Path,
+        help="agent drafts (passage id, de_xuat, do_chac, ly_do; TSV): store them per sentence "
+        "pair (--drafts)",
+    )
+    parser.add_argument("--drafts", type=Path, default=DRAFTS_PATH)
     args = parser.parse_args(argv)
     labelled = (
         read_passage_labels(args.labels_from.read_text(encoding="utf-8"))
@@ -585,6 +665,15 @@ def main(argv: Sequence[str] | None = None) -> int:
     labels = read_labels(args.labels) if args.labels.exists() else None
     if labels is not None and labels.version != PIPELINE_VERSION:
         log.warning("labels_from_other_version", labels=labels.version, now=PIPELINE_VERSION)
+    drafts = read_drafts(args.drafts) if args.drafts.exists() else None
+    if args.drafts_from:
+        new_drafts = drafts_from(
+            args.drafts_from.read_text(encoding="utf-8"), label_passages(r.pairs), r.docs
+        )
+        draft_rows = merge_drafts(drafts or Drafts([], PIPELINE_VERSION), new_drafts)
+        write_drafts(args.drafts, draft_rows, PIPELINE_VERSION)
+        log.info("drafts_written", pairs=len(draft_rows))
+        return EXIT_OK
     if labelled is not None:
         new = labels_from_passages(label_passages(r.pairs), labelled, r.docs, labels)
         rows = merge_labels(labels or PairLabels([], PIPELINE_VERSION), new)
@@ -594,7 +683,9 @@ def main(argv: Sequence[str] | None = None) -> int:
     args.out.mkdir(parents=True, exist_ok=True)
     (args.out / "cross_check.md").write_text(render(r, settings), encoding="utf-8")
     (args.out / "cross_check_pairs.md").write_text(render_pairs(r), encoding="utf-8")
-    (args.out / "cross_check_passages.md").write_text(render_passages(r, labels), encoding="utf-8")
+    (args.out / "cross_check_passages.md").write_text(
+        render_passages(r, labels, drafts), encoding="utf-8"
+    )
     log.info(
         "cross_check_done",
         samples=len(r.docs),

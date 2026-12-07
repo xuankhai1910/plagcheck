@@ -1,0 +1,198 @@
+# Nhãn nháp của agent cho so chéo, chờ chủ dự án duyệt (không có chữ của mẫu)
+# pipeline_version	m2.7
+passage	de_xuat	do_chac	ly_do	a	a_sentence	a_first	a_last	b	b_sentence	b_first	b_last
+D002	chep	cao	Đoạn giới thiệu PHP 17 câu liên tiếp giống gần nguyên văn, thuộc cụm S10/S20/S21 đã gắn chep.	S20	13	562	576	S10	17	471	486
+D002	chep	cao	Đoạn giới thiệu PHP 17 câu liên tiếp giống gần nguyên văn, thuộc cụm S10/S20/S21 đã gắn chep.	S20	14	577	606	S10	18	487	548
+D002	chep	cao	Đoạn giới thiệu PHP 17 câu liên tiếp giống gần nguyên văn, thuộc cụm S10/S20/S21 đã gắn chep.	S20	15	607	640	S10	18	487	548
+D002	chep	cao	Đoạn giới thiệu PHP 17 câu liên tiếp giống gần nguyên văn, thuộc cụm S10/S20/S21 đã gắn chep.	S20	16	641	671	S10	20	550	580
+D002	chep	cao	Đoạn giới thiệu PHP 17 câu liên tiếp giống gần nguyên văn, thuộc cụm S10/S20/S21 đã gắn chep.	S20	17	672	734	S10	21	581	643
+D002	chep	cao	Đoạn giới thiệu PHP 17 câu liên tiếp giống gần nguyên văn, thuộc cụm S10/S20/S21 đã gắn chep.	S20	18	735	766	S10	22	644	675
+D002	chep	cao	Đoạn giới thiệu PHP 17 câu liên tiếp giống gần nguyên văn, thuộc cụm S10/S20/S21 đã gắn chep.	S20	19	767	803	S10	23	676	712
+D002	chep	cao	Đoạn giới thiệu PHP 17 câu liên tiếp giống gần nguyên văn, thuộc cụm S10/S20/S21 đã gắn chep.	S20	20	804	841	S10	24	713	736
+D002	chep	cao	Đoạn giới thiệu PHP 17 câu liên tiếp giống gần nguyên văn, thuộc cụm S10/S20/S21 đã gắn chep.	S20	22	847	882	S10	26	743	785
+D002	chep	cao	Đoạn giới thiệu PHP 17 câu liên tiếp giống gần nguyên văn, thuộc cụm S10/S20/S21 đã gắn chep.	S20	23	883	897	S10	27	786	800
+D002	chep	cao	Đoạn giới thiệu PHP 17 câu liên tiếp giống gần nguyên văn, thuộc cụm S10/S20/S21 đã gắn chep.	S20	25	904	912	S10	29	807	815
+D002	chep	cao	Đoạn giới thiệu PHP 17 câu liên tiếp giống gần nguyên văn, thuộc cụm S10/S20/S21 đã gắn chep.	S20	26	913	937	S10	30	816	840
+D002	chep	cao	Đoạn giới thiệu PHP 17 câu liên tiếp giống gần nguyên văn, thuộc cụm S10/S20/S21 đã gắn chep.	S20	27	939	958	S10	31	841	860
+D002	chep	cao	Đoạn giới thiệu PHP 17 câu liên tiếp giống gần nguyên văn, thuộc cụm S10/S20/S21 đã gắn chep.	S20	28	959	992	S10	32	861	894
+D002	chep	cao	Đoạn giới thiệu PHP 17 câu liên tiếp giống gần nguyên văn, thuộc cụm S10/S20/S21 đã gắn chep.	S20	29	993	1045	S10	33	895	985
+D002	chep	cao	Đoạn giới thiệu PHP 17 câu liên tiếp giống gần nguyên văn, thuộc cụm S10/S20/S21 đã gắn chep.	S20	30	1046	1083	S10	33	895	985
+D002	chep	cao	Đoạn giới thiệu PHP 17 câu liên tiếp giống gần nguyên văn, thuộc cụm S10/S20/S21 đã gắn chep.	S20	31	1084	1119	S10	34	986	1021
+D003	chep	cao	Đoạn giới thiệu PHP 17 câu liên tiếp giống gần nguyên văn, thuộc cụm S10/S20/S21 đã gắn chep.	S20	13	562	576	S21	21	1321	1335
+D003	chep	cao	Đoạn giới thiệu PHP 17 câu liên tiếp giống gần nguyên văn, thuộc cụm S10/S20/S21 đã gắn chep.	S20	14	577	606	S21	22	1336	1399
+D003	chep	cao	Đoạn giới thiệu PHP 17 câu liên tiếp giống gần nguyên văn, thuộc cụm S10/S20/S21 đã gắn chep.	S20	15	607	640	S21	22	1336	1399
+D003	chep	cao	Đoạn giới thiệu PHP 17 câu liên tiếp giống gần nguyên văn, thuộc cụm S10/S20/S21 đã gắn chep.	S20	16	641	671	S21	23	1400	1430
+D003	chep	cao	Đoạn giới thiệu PHP 17 câu liên tiếp giống gần nguyên văn, thuộc cụm S10/S20/S21 đã gắn chep.	S20	17	672	734	S21	24	1431	1493
+D003	chep	cao	Đoạn giới thiệu PHP 17 câu liên tiếp giống gần nguyên văn, thuộc cụm S10/S20/S21 đã gắn chep.	S20	18	735	766	S21	25	1494	1525
+D003	chep	cao	Đoạn giới thiệu PHP 17 câu liên tiếp giống gần nguyên văn, thuộc cụm S10/S20/S21 đã gắn chep.	S20	19	767	803	S21	26	1526	1561
+D003	chep	cao	Đoạn giới thiệu PHP 17 câu liên tiếp giống gần nguyên văn, thuộc cụm S10/S20/S21 đã gắn chep.	S20	20	804	841	S21	28	1563	1599
+D003	chep	cao	Đoạn giới thiệu PHP 17 câu liên tiếp giống gần nguyên văn, thuộc cụm S10/S20/S21 đã gắn chep.	S20	22	847	882	S21	31	1607	1642
+D003	chep	cao	Đoạn giới thiệu PHP 17 câu liên tiếp giống gần nguyên văn, thuộc cụm S10/S20/S21 đã gắn chep.	S20	23	883	897	S21	32	1643	1657
+D003	chep	cao	Đoạn giới thiệu PHP 17 câu liên tiếp giống gần nguyên văn, thuộc cụm S10/S20/S21 đã gắn chep.	S20	25	904	912	S21	34	1664	1672
+D003	chep	cao	Đoạn giới thiệu PHP 17 câu liên tiếp giống gần nguyên văn, thuộc cụm S10/S20/S21 đã gắn chep.	S20	26	913	937	S21	35	1673	1697
+D003	chep	cao	Đoạn giới thiệu PHP 17 câu liên tiếp giống gần nguyên văn, thuộc cụm S10/S20/S21 đã gắn chep.	S20	27	939	958	S21	36	1698	1717
+D003	chep	cao	Đoạn giới thiệu PHP 17 câu liên tiếp giống gần nguyên văn, thuộc cụm S10/S20/S21 đã gắn chep.	S20	28	959	992	S21	37	1718	1751
+D003	chep	cao	Đoạn giới thiệu PHP 17 câu liên tiếp giống gần nguyên văn, thuộc cụm S10/S20/S21 đã gắn chep.	S20	29	993	1045	S21	38	1752	1842
+D003	chep	cao	Đoạn giới thiệu PHP 17 câu liên tiếp giống gần nguyên văn, thuộc cụm S10/S20/S21 đã gắn chep.	S20	30	1046	1083	S21	38	1752	1842
+D003	chep	cao	Đoạn giới thiệu PHP 17 câu liên tiếp giống gần nguyên văn, thuộc cụm S10/S20/S21 đã gắn chep.	S20	31	1084	1119	S21	39	1843	1878
+D005	chep	cao	Đoạn giới thiệu PHP 15 câu liên tiếp giống gần nguyên văn, thuộc cụm S10/S20/S21 đã gắn chep.	S10	17	471	486	S20	13	562	576
+D005	chep	cao	Đoạn giới thiệu PHP 15 câu liên tiếp giống gần nguyên văn, thuộc cụm S10/S20/S21 đã gắn chep.	S10	18	487	548	S20	15	607	640
+D005	chep	cao	Đoạn giới thiệu PHP 15 câu liên tiếp giống gần nguyên văn, thuộc cụm S10/S20/S21 đã gắn chep.	S10	20	550	580	S20	16	641	671
+D005	chep	cao	Đoạn giới thiệu PHP 15 câu liên tiếp giống gần nguyên văn, thuộc cụm S10/S20/S21 đã gắn chep.	S10	21	581	643	S20	17	672	734
+D005	chep	cao	Đoạn giới thiệu PHP 15 câu liên tiếp giống gần nguyên văn, thuộc cụm S10/S20/S21 đã gắn chep.	S10	22	644	675	S20	18	735	766
+D005	chep	cao	Đoạn giới thiệu PHP 15 câu liên tiếp giống gần nguyên văn, thuộc cụm S10/S20/S21 đã gắn chep.	S10	23	676	712	S20	19	767	803
+D005	chep	cao	Đoạn giới thiệu PHP 15 câu liên tiếp giống gần nguyên văn, thuộc cụm S10/S20/S21 đã gắn chep.	S10	24	713	736	S20	20	804	841
+D005	chep	cao	Đoạn giới thiệu PHP 15 câu liên tiếp giống gần nguyên văn, thuộc cụm S10/S20/S21 đã gắn chep.	S10	26	743	785	S20	22	847	882
+D005	chep	cao	Đoạn giới thiệu PHP 15 câu liên tiếp giống gần nguyên văn, thuộc cụm S10/S20/S21 đã gắn chep.	S10	27	786	800	S20	23	883	897
+D005	chep	cao	Đoạn giới thiệu PHP 15 câu liên tiếp giống gần nguyên văn, thuộc cụm S10/S20/S21 đã gắn chep.	S10	29	807	815	S20	25	904	912
+D005	chep	cao	Đoạn giới thiệu PHP 15 câu liên tiếp giống gần nguyên văn, thuộc cụm S10/S20/S21 đã gắn chep.	S10	30	816	840	S20	26	913	937
+D005	chep	cao	Đoạn giới thiệu PHP 15 câu liên tiếp giống gần nguyên văn, thuộc cụm S10/S20/S21 đã gắn chep.	S10	31	841	860	S20	27	939	958
+D005	chep	cao	Đoạn giới thiệu PHP 15 câu liên tiếp giống gần nguyên văn, thuộc cụm S10/S20/S21 đã gắn chep.	S10	32	861	894	S20	28	959	992
+D005	chep	cao	Đoạn giới thiệu PHP 15 câu liên tiếp giống gần nguyên văn, thuộc cụm S10/S20/S21 đã gắn chep.	S10	33	895	985	S20	29	993	1045
+D005	chep	cao	Đoạn giới thiệu PHP 15 câu liên tiếp giống gần nguyên văn, thuộc cụm S10/S20/S21 đã gắn chep.	S10	34	986	1021	S20	31	1084	1119
+D012	chep	cao	7 câu liên tiếp của đoạn giới thiệu PHP, cùng cụm chép S10/S20/S21.	S21	21	1321	1335	S20	13	562	576
+D012	chep	cao	7 câu liên tiếp của đoạn giới thiệu PHP, cùng cụm chép S10/S20/S21.	S21	22	1336	1399	S20	14	577	606
+D012	chep	cao	7 câu liên tiếp của đoạn giới thiệu PHP, cùng cụm chép S10/S20/S21.	S21	23	1400	1430	S20	16	641	671
+D012	chep	cao	7 câu liên tiếp của đoạn giới thiệu PHP, cùng cụm chép S10/S20/S21.	S21	24	1431	1493	S20	17	672	734
+D012	chep	cao	7 câu liên tiếp của đoạn giới thiệu PHP, cùng cụm chép S10/S20/S21.	S21	25	1494	1525	S20	18	735	766
+D012	chep	cao	7 câu liên tiếp của đoạn giới thiệu PHP, cùng cụm chép S10/S20/S21.	S21	26	1526	1561	S20	19	767	803
+D012	chep	cao	7 câu liên tiếp của đoạn giới thiệu PHP, cùng cụm chép S10/S20/S21.	S21	28	1563	1599	S20	20	804	841
+D010	chep	thap	8 câu luồng thay thế của use case CRUD gần giống từng chữ; ở cặp S16/S25 chủ dự án đã gắn cả chep lẫn khuon.	S25	262	6510	6548	S16	196	5368	5427
+D010	chep	thap	8 câu luồng thay thế của use case CRUD gần giống từng chữ; ở cặp S16/S25 chủ dự án đã gắn cả chep lẫn khuon.	S25	263	6549	6578	S16	197	5428	5457
+D010	chep	thap	8 câu luồng thay thế của use case CRUD gần giống từng chữ; ở cặp S16/S25 chủ dự án đã gắn cả chep lẫn khuon.	S25	264	6579	6632	S16	144	4017	4083
+D010	chep	thap	8 câu luồng thay thế của use case CRUD gần giống từng chữ; ở cặp S16/S25 chủ dự án đã gắn cả chep lẫn khuon.	S25	265	6633	6661	S16	145	4084	4111
+D010	chep	thap	8 câu luồng thay thế của use case CRUD gần giống từng chữ; ở cặp S16/S25 chủ dự án đã gắn cả chep lẫn khuon.	S25	266	6662	6673	S16	170	4804	4864
+D010	chep	thap	8 câu luồng thay thế của use case CRUD gần giống từng chữ; ở cặp S16/S25 chủ dự án đã gắn cả chep lẫn khuon.	S25	267	6674	6718	S16	147	4123	4170
+D010	chep	thap	8 câu luồng thay thế của use case CRUD gần giống từng chữ; ở cặp S16/S25 chủ dự án đã gắn cả chep lẫn khuon.	S25	268	6719	6762	S16	295	7508	7528
+D010	chep	thap	8 câu luồng thay thế của use case CRUD gần giống từng chữ; ở cặp S16/S25 chủ dự án đã gắn cả chep lẫn khuon.	S25	269	6763	6772	S16	172	4887	4896
+D013	chep	thap	7 câu luồng chính CRUD nhân viên cùng cách diễn đạt riêng; vùng S16/S25 có nhãn trộn, cần chủ dự án quyết.	S25	249	6293	6313	S16	183	5149	5165
+D013	chep	thap	7 câu luồng chính CRUD nhân viên cùng cách diễn đạt riêng; vùng S16/S25 có nhãn trộn, cần chủ dự án quyết.	S25	250	6314	6323	S16	163	4545	4554
+D013	chep	thap	7 câu luồng chính CRUD nhân viên cùng cách diễn đạt riêng; vùng S16/S25 có nhãn trộn, cần chủ dự án quyết.	S25	252	6334	6365	S16	135	3757	3789
+D013	chep	thap	7 câu luồng chính CRUD nhân viên cùng cách diễn đạt riêng; vùng S16/S25 có nhãn trộn, cần chủ dự án quyết.	S25	253	6366	6391	S16	187	5256	5268
+D013	chep	thap	7 câu luồng chính CRUD nhân viên cùng cách diễn đạt riêng; vùng S16/S25 có nhãn trộn, cần chủ dự án quyết.	S25	254	6392	6417	S16	137	3815	3844
+D013	chep	thap	7 câu luồng chính CRUD nhân viên cùng cách diễn đạt riêng; vùng S16/S25 có nhãn trộn, cần chủ dự án quyết.	S25	255	6418	6435	S16	138	3845	3862
+D013	chep	thap	7 câu luồng chính CRUD nhân viên cùng cách diễn đạt riêng; vùng S16/S25 có nhãn trộn, cần chủ dự án quyết.	S25	256	6436	6447	S16	139	3863	3875
+D015	chep	thap	6 câu luồng thay thế và tiền điều kiện gần giống từng chữ; vùng S16/S25 có nhãn trộn.	S16	195	5353	5367	S25	387	9153	9166
+D015	chep	thap	6 câu luồng thay thế và tiền điều kiện gần giống từng chữ; vùng S16/S25 có nhãn trộn.	S16	196	5368	5427	S25	262	6510	6548
+D015	chep	thap	6 câu luồng thay thế và tiền điều kiện gần giống từng chữ; vùng S16/S25 có nhãn trộn.	S16	197	5428	5457	S25	263	6549	6578
+D015	chep	thap	6 câu luồng thay thế và tiền điều kiện gần giống từng chữ; vùng S16/S25 có nhãn trộn.	S16	198	5458	5511	S25	266	6662	6673
+D015	chep	thap	6 câu luồng thay thế và tiền điều kiện gần giống từng chữ; vùng S16/S25 có nhãn trộn.	S16	200	5538	5564	S25	397	9392	9401
+D015	chep	thap	6 câu luồng thay thế và tiền điều kiện gần giống từng chữ; vùng S16/S25 có nhãn trộn.	S16	202	5620	5639	S25	282	6980	7038
+D019	chep	thap	5 câu luồng chính CRUD nhân viên cùng cách diễn đạt riêng; vùng S16/S25 có nhãn trộn.	S16	133	3697	3725	S25	381	9080	9091
+D019	chep	thap	5 câu luồng chính CRUD nhân viên cùng cách diễn đạt riêng; vùng S16/S25 có nhãn trộn.	S16	135	3757	3789	S25	252	6334	6365
+D019	chep	thap	5 câu luồng chính CRUD nhân viên cùng cách diễn đạt riêng; vùng S16/S25 có nhãn trộn.	S16	137	3815	3844	S25	381	9080	9091
+D019	chep	thap	5 câu luồng chính CRUD nhân viên cùng cách diễn đạt riêng; vùng S16/S25 có nhãn trộn.	S16	138	3845	3862	S25	255	6418	6435
+D019	chep	thap	5 câu luồng chính CRUD nhân viên cùng cách diễn đạt riêng; vùng S16/S25 có nhãn trộn.	S16	139	3863	3875	S25	256	6436	6447
+D020	chep	thap	5 câu luồng thay thế (thông tin không hợp lệ, xác nhận) gần giống từng chữ; vùng S16/S25 có nhãn trộn.	S16	144	4017	4083	S25	264	6579	6632
+D020	chep	thap	5 câu luồng thay thế (thông tin không hợp lệ, xác nhận) gần giống từng chữ; vùng S16/S25 có nhãn trộn.	S16	145	4084	4111	S25	421	9853	9962
+D020	chep	thap	5 câu luồng thay thế (thông tin không hợp lệ, xác nhận) gần giống từng chữ; vùng S16/S25 có nhãn trộn.	S16	146	4112	4122	S25	266	6662	6673
+D020	chep	thap	5 câu luồng thay thế (thông tin không hợp lệ, xác nhận) gần giống từng chữ; vùng S16/S25 có nhãn trộn.	S16	147	4123	4170	S25	267	6674	6718
+D020	chep	thap	5 câu luồng thay thế (thông tin không hợp lệ, xác nhận) gần giống từng chữ; vùng S16/S25 có nhãn trộn.	S16	148	4171	4200	S25	422	9963	9982
+D024	chep	thap	4 câu luồng thay thế và hậu điều kiện gần giống; vùng S16/S25 có nhãn trộn.	S16	168	4628	4710	S25	318	7669	7709
+D024	chep	thap	4 câu luồng thay thế và hậu điều kiện gần giống; vùng S16/S25 có nhãn trộn.	S16	170	4804	4864	S25	266	6662	6673
+D024	chep	thap	4 câu luồng thay thế và hậu điều kiện gần giống; vùng S16/S25 có nhãn trộn.	S16	171	4865	4886	S25	422	9963	9982
+D024	chep	thap	4 câu luồng thay thế và hậu điều kiện gần giống; vùng S16/S25 có nhãn trộn.	S16	172	4887	4896	S25	397	9392	9401
+D025	chep	thap	4 câu luồng thay thế và hậu điều kiện gần giống; vùng S16/S25 có nhãn trộn.	S25	420	9782	9852	S16	197	5428	5457
+D025	chep	thap	4 câu luồng thay thế và hậu điều kiện gần giống; vùng S16/S25 có nhãn trộn.	S25	421	9853	9962	S16	145	4084	4111
+D025	chep	thap	4 câu luồng thay thế và hậu điều kiện gần giống; vùng S16/S25 có nhãn trộn.	S25	422	9963	9982	S16	148	4171	4200
+D025	chep	thap	4 câu luồng thay thế và hậu điều kiện gần giống; vùng S16/S25 có nhãn trộn.	S25	423	9983	9992	S16	172	4887	4896
+D034	khuon	thap	3 câu là bước cập nhật CRUD ngắn theo khuôn, nhưng nằm trong vùng S16/S25 có nhãn trộn.	S16	187	5256	5268	S25	310	7539	7565
+D034	khuon	thap	3 câu là bước cập nhật CRUD ngắn theo khuôn, nhưng nằm trong vùng S16/S25 có nhãn trộn.	S16	188	5269	5284	S25	380	9066	9079
+D034	khuon	thap	3 câu là bước cập nhật CRUD ngắn theo khuôn, nhưng nằm trong vùng S16/S25 có nhãn trộn.	S16	189	5285	5295	S25	381	9080	9091
+D036	chep	thap	3 câu luồng cập nhật cùng cách diễn đạt riêng; vùng S16/S25 có nhãn trộn.	S25	310	7539	7565	S16	187	5256	5268
+D036	chep	thap	3 câu luồng cập nhật cùng cách diễn đạt riêng; vùng S16/S25 có nhãn trộn.	S25	311	7566	7590	S16	137	3815	3844
+D036	chep	thap	3 câu luồng cập nhật cùng cách diễn đạt riêng; vùng S16/S25 có nhãn trộn.	S25	312	7591	7608	S16	138	3845	3862
+D037	chep	thap	3 câu luồng thay thế dài gần giống từng chữ; vùng S16/S25 có nhãn trộn.	S25	318	7669	7709	S16	168	4628	4710
+D037	chep	thap	3 câu luồng thay thế dài gần giống từng chữ; vùng S16/S25 có nhãn trộn.	S25	319	7710	7739	S16	197	5428	5457
+D037	chep	thap	3 câu luồng thay thế dài gần giống từng chữ; vùng S16/S25 có nhãn trộn.	S25	321	7816	7844	S16	145	4084	4111
+D038	chep	thap	3 câu luồng cập nhật cùng cách diễn đạt riêng; vùng S16/S25 có nhãn trộn.	S25	344	8290	8315	S16	187	5256	5268
+D038	chep	thap	3 câu luồng cập nhật cùng cách diễn đạt riêng; vùng S16/S25 có nhãn trộn.	S25	346	8319	8343	S16	137	3815	3844
+D038	chep	thap	3 câu luồng cập nhật cùng cách diễn đạt riêng; vùng S16/S25 có nhãn trộn.	S25	347	8344	8361	S16	138	3845	3862
+D039	chep	thap	3 câu luồng thay thế dài gần giống từng chữ; vùng S16/S25 có nhãn trộn.	S25	353	8425	8467	S16	168	4628	4710
+D039	chep	thap	3 câu luồng thay thế dài gần giống từng chữ; vùng S16/S25 có nhãn trộn.	S25	354	8468	8518	S16	197	5428	5457
+D039	chep	thap	3 câu luồng thay thế dài gần giống từng chữ; vùng S16/S25 có nhãn trộn.	S25	356	8576	8604	S16	145	4084	4111
+D040	khuon	thap	3 câu bước thêm/cập nhật CRUD ngắn theo khuôn; vùng S16/S25 có nhãn trộn.	S25	379	9052	9065	S16	187	5256	5268
+D040	khuon	thap	3 câu bước thêm/cập nhật CRUD ngắn theo khuôn; vùng S16/S25 có nhãn trộn.	S25	380	9066	9079	S16	188	5269	5284
+D040	khuon	thap	3 câu bước thêm/cập nhật CRUD ngắn theo khuôn; vùng S16/S25 có nhãn trộn.	S25	381	9080	9091	S16	133	3697	3725
+D041	chep	thap	3 câu luồng thay thế dài gần giống từng chữ; vùng S16/S25 có nhãn trộn.	S25	391	9236	9265	S16	197	5428	5457
+D041	chep	thap	3 câu luồng thay thế dài gần giống từng chữ; vùng S16/S25 có nhãn trộn.	S25	393	9278	9315	S16	144	4017	4083
+D041	chep	thap	3 câu luồng thay thế dài gần giống từng chữ; vùng S16/S25 có nhãn trộn.	S25	394	9316	9344	S16	145	4084	4111
+D042	chep	thap	Đã có nhãn cặp câu chep 2, khuon 1; đề xuất chep vì câu cập nhật dài trùng cách viết.	S25	410	9639	9652	S16	187	5256	5268
+D042	chep	thap	Đã có nhãn cặp câu chep 2, khuon 1; đề xuất chep vì câu cập nhật dài trùng cách viết.	S25	411	9653	9678	S16	137	3815	3844
+D042	chep	thap	Đã có nhãn cặp câu chep 2, khuon 1; đề xuất chep vì câu cập nhật dài trùng cách viết.	S25	412	9679	9701	S16	138	3845	3862
+D054	chep	thap	2 câu luồng lỗi đăng nhập và hậu điều kiện dài, cùng cách viết riêng; có thể là khuôn đặc tả.	S16	109	2928	2972	S25	235	5927	5965
+D054	chep	thap	2 câu luồng lỗi đăng nhập và hậu điều kiện dài, cùng cách viết riêng; có thể là khuôn đặc tả.	S16	110	2973	3003	S25	282	6980	7038
+D060	chep	thap	2 câu luồng lỗi đăng nhập và hậu điều kiện dài, cùng cách viết riêng; có thể là khuôn đặc tả.	S25	235	5927	5965	S16	109	2928	2972
+D060	chep	thap	2 câu luồng lỗi đăng nhập và hậu điều kiện dài, cùng cách viết riêng; có thể là khuôn đặc tả.	S25	237	5996	6048	S16	110	2973	3003
+D285	chep	thap	Câu yêu cầu giao diện giống nguyên văn giữa S10 và S21, hai mẫu đã có đoạn chép chung; câu ngắn.	S21	179	4564	4578	S10	75	1654	1684
+D114	chep	vua	Câu về MySQL khớp một vế trong câu dài của S20, cùng cụm giới thiệu PHP/MySQL đã chép.	S10	41	1096	1112	S20	35	1176	1259
+D281	chep	vua	Câu dài về MySQL chứa vế giống câu của S10, cùng cụm giới thiệu PHP/MySQL đã chép.	S20	35	1176	1259	S10	41	1096	1112
+D103	khuon	vua	Bước use case đăng nhập một câu; cách viết lạ giống hệt S17 nên có thể chép, nhưng là bước use case.	S09	86	2185	2195	S17	167	5249	5258
+D108	khuon	vua	Bước use case đăng nhập một câu; cách viết lạ giống hệt S17 nên có thể chép, nhưng là bước use case.	S09	200	4225	4235	S17	167	5249	5258
+D222	khuon	vua	Bước use case đăng nhập một câu; cách viết lạ giống hệt S09 nên có thể chép, nhưng là bước use case.	S17	167	5249	5258	S09	86	2185	2195
+D033	khuon	vua	3 bước use case đăng nhập (yêu cầu nhập, kiểm tra mật khẩu, bắt đầu ca sử dụng) theo khuôn.	S16	105	2870	2890	S12	117	2626	2639
+D033	khuon	vua	3 bước use case đăng nhập (yêu cầu nhập, kiểm tra mật khẩu, bắt đầu ca sử dụng) theo khuôn.	S16	106	2891	2901	S12	102	2393	2403
+D033	khuon	vua	3 bước use case đăng nhập (yêu cầu nhập, kiểm tra mật khẩu, bắt đầu ca sử dụng) theo khuôn.	S16	108	2908	2927	S12	104	2413	2430
+D063	khuon	vua	Mô tả chức năng giỏ hàng một câu khớp một vế của câu dài; chức năng thương mại điện tử phổ biến.	S02	97	2400	2412	S07	262	5994	6025
+D087	khuon	vua	Mô tả chức năng giỏ hàng một câu, ý chung của web bán hàng, chữ không trùng nhiều.	S07	29	1632	1664	S02	97	2400	2412
+D088	khuon	vua	Mô tả use case giỏ hàng khớp một câu chức năng ngắn; ý chung của web bán hàng.	S07	262	5994	6025	S02	97	2400	2412
+D089	khuon	vua	Mô tả use case quản lý khách hàng (xem, thêm, sửa, xóa) theo khuôn, khớp vào bảng đặc tả.	S07	268	6102	6122	S09	165	3438	3522
+D095	khuon	vua	Bảng đặc tả use case quản lý khách hàng khớp câu mô tả CRUD theo khuôn.	S09	165	3438	3522	S07	268	6102	6122
+D118	khuon	vua	Câu ngắn về dịch vụ khách hàng khớp một vế của câu dài; cụm từ phổ biến.	S11	98	3029	3040	S15	111	5502	5556
+D177	khuon	vua	Câu dài về quản lý khách hàng chỉ khớp một cụm phổ biến của câu ngắn bên kia.	S15	111	5502	5556	S11	98	3029	3040
+D126	khuon	vua	Câu mở đầu use case đăng nhập theo khuôn đặc tả.	S12	117	2626	2639	S16	105	2870	2890
+D195	khuon	vua	Câu mở đầu luồng chính use case đăng nhập theo khuôn đặc tả.	S16	105	2870	2890	S25	232	5862	5901
+D292	khuon	vua	Câu mở đầu luồng chính use case đăng nhập theo khuôn đặc tả.	S25	232	5862	5901	S16	105	2870	2890
+D197	khuon	vua	Câu liệt kê thao tác thêm/sửa/xóa nhân viên theo khuôn CRUD; chủ dự án đã gắn khuon câu tương tự (D200).	S16	127	3505	3545	S25	243	6177	6195
+D293	khuon	vua	Câu liệt kê thao tác thêm/sửa/xóa nhân viên theo khuôn CRUD; chủ dự án đã gắn khuon câu tương tự (D200).	S25	243	6177	6195	S16	127	3505	3545
+D182	khuon	vua	Câu ngắn về tính chính xác của dữ liệu khớp một vế câu dài; cụm phổ biến.	S15	240	8667	8679	S20	45	1508	1552
+D282	khuon	vua	Câu dài về toàn vẹn dữ liệu chỉ khớp một cụm phổ biến của câu ngắn bên kia.	S20	45	1508	1552	S15	240	8667	8679
+D199	khuon	cao	Tiền điều kiện use case (phải đăng nhập trước khi ca sử dụng bắt đầu) theo khuôn.	S16	176	4962	4981	S25	282	6980	7038
+D208	khuon	cao	Tiền điều kiện use case (phải đăng nhập trước khi ca sử dụng bắt đầu) theo khuôn.	S16	282	7249	7268	S25	282	6980	7038
+D210	khuon	cao	Tiền điều kiện use case (phải đăng nhập trước khi ca sử dụng bắt đầu) theo khuôn.	S16	295	7508	7528	S25	282	6980	7038
+D294	khuon	cao	Tiền điều kiện use case (phải đăng nhập trước khi ca sử dụng bắt đầu) theo khuôn.	S25	282	6980	7038	S16	295	7508	7528
+D196	khuon	cao	Câu dài chỉ khớp phần bước chung kiểm tra tính hợp lệ của thông tin.	S16	118	3233	3262	S25	381	9080	9091
+D201	khuon	cao	Câu dài chỉ khớp phần bước chung kiểm tra tính hợp lệ của thông tin.	S16	211	5810	5840	S25	381	9080	9091
+D204	khuon	cao	Câu dài chỉ khớp phần bước chung kiểm tra tính hợp lệ của thông tin.	S16	247	6621	6655	S25	381	9080	9091
+D205	khuon	cao	Câu dài chỉ khớp phần bước chung kiểm tra tính hợp lệ của thông tin.	S16	250	6684	6711	S25	381	9080	9091
+D183	khuon	cao	Bước kiểm tra tính hợp lệ của thông tin, câu khuôn của use case.	S15	386	11710	11730	S25	381	9080	9091
+D184	khuon	cao	Bước kiểm tra tính hợp lệ của thông tin, câu khuôn của use case.	S15	434	12703	12721	S25	381	9080	9091
+D185	khuon	cao	Bước kiểm tra tính hợp lệ của thông tin, câu khuôn của use case.	S15	468	13269	13297	S25	381	9080	9091
+D186	khuon	cao	Bước kiểm tra tính hợp lệ của thông tin, câu khuôn của use case.	S15	523	14234	14254	S25	381	9080	9091
+D291	khuon	cao	Bước kiểm tra tính hợp lệ của thông tin, câu khuôn của use case.	S25	381	9080	9091	S15	468	13269	13297
+D300	khuon	cao	Bước kiểm tra tính hợp lệ của thông tin, câu khuôn của use case.	S25	381	9080	9091	S30	127	2576	2607
+D351	khuon	cao	Bước kiểm tra tính hợp lệ của thông tin, câu khuôn của use case.	S30	127	2576	2607	S25	381	9080	9091
+D026	khuon	cao	3 bước use case đánh số (hệ thống hiển thị giao diện, gửi mã) theo khuôn.	S06	231	8073	8082	S13	262	5759	5767
+D026	khuon	cao	3 bước use case đánh số (hệ thống hiển thị giao diện, gửi mã) theo khuôn.	S06	233	8106	8114	S13	156	4214	4223
+D026	khuon	cao	3 bước use case đánh số (hệ thống hiển thị giao diện, gửi mã) theo khuôn.	S06	235	8122	8163	S13	200	4901	4912
+D053	khuon	cao	2 bước use case đăng nhập đánh số theo khuôn.	S13	142	4079	4086	S17	176	5422	5427
+D053	khuon	cao	2 bước use case đăng nhập đánh số theo khuôn.	S13	144	4098	4106	S17	167	5249	5258
+D235	khuon	cao	Bước use case kiểm tra thông tin đăng nhập theo khuôn.	S17	167	5249	5258	S13	144	4098	4106
+D143	khuon	cao	Bước use case hiển thị danh sách theo khuôn, đối tượng khác nhau.	S13	234	5366	5377	S16	205	5671	5703
+D188	khuon	cao	Bước use case hiển thị danh sách theo khuôn, đối tượng khác nhau.	S16	205	5671	5703	S13	234	5366	5377
+D071	khuon	cao	Bảng đặc tả use case dài khớp giả với một bước hiển thị danh sách ngắn.	S05	391	8639	8761	S13	234	5366	5377
+D072	khuon	cao	Bảng đặc tả use case dài khớp giả với một bước hiển thị danh sách ngắn.	S05	391	8639	8761	S27	371	6163	6174
+D129	khuon	cao	Bước hiển thị danh sách ngắn khớp giả vào bảng đặc tả use case dài.	S13	234	5366	5377	S05	391	8639	8761
+D301	khuon	cao	Bước hiển thị danh sách ngắn khớp giả vào bảng đặc tả use case dài.	S27	371	6163	6174	S05	391	8639	8761
+D302	khuon	cao	Bước hiển thị danh sách ngắn khớp giả vào bảng đặc tả use case dài.	S27	474	7160	7171	S05	391	8639	8761
+D179	khuon	cao	Bước use case xác nhận xóa theo khuôn.	S15	336	10873	10885	S16	217	5964	5996
+D192	khuon	cao	Bước use case xác nhận xóa theo khuôn.	S16	217	5964	5996	S15	336	10873	10885
+D252	khuon	cao	Dòng khuôn của bảng use case: luồng thay thế và ngoại lệ để trống.	S18	180	4661	4674	S06	98	3664	3684
+D253	khuon	cao	Dòng khuôn của bảng use case: luồng thay thế và ngoại lệ để trống.	S18	187	4855	4868	S06	98	3664	3684
+D254	khuon	cao	Dòng khuôn của bảng use case: luồng thay thế và ngoại lệ để trống.	S18	205	5245	5259	S06	98	3664	3684
+D257	khuon	cao	Dòng khuôn của bảng use case: luồng thay thế và ngoại lệ để trống.	S18	242	6086	6100	S06	98	3664	3684
+D260	khuon	cao	Dòng khuôn của bảng use case: luồng thay thế và ngoại lệ để trống.	S18	276	6715	6728	S06	98	3664	3684
+D275	khuon	cao	Bước use case báo lỗi và yêu cầu nhập lại theo khuôn.	S18	96	3272	3284	S27	277	5240	5261
+D276	khuon	cao	Bước use case báo lỗi và yêu cầu nhập lại theo khuôn.	S18	99	3298	3309	S27	277	5240	5261
+D336	khuon	cao	Bước use case báo lỗi và yêu cầu nhập lại theo khuôn.	S27	277	5240	5261	S18	99	3298	3309
+D337	khuon	cao	Bước use case báo lỗi và yêu cầu nhập lại theo khuôn.	S27	293	5406	5427	S18	99	3298	3309
+D338	khuon	cao	Bước use case báo lỗi và yêu cầu nhập lại theo khuôn.	S27	306	5538	5559	S18	99	3298	3309
+D340	khuon	cao	Bước use case báo lỗi và yêu cầu nhập lại theo khuôn.	S27	390	6376	6397	S18	99	3298	3309
+D342	khuon	cao	Bước use case báo lỗi và yêu cầu nhập lại theo khuôn.	S27	480	7236	7257	S18	99	3298	3309
+D159	khuon	cao	Tiêu đề mục đặc tả use case có đánh số, khác đối tượng quản lý.	S13	240	5446	5454	S25	365	8775	8785
+D160	khuon	cao	Tiêu đề mục đặc tả use case có đánh số, khác đối tượng quản lý.	S13	269	5848	5856	S25	365	8775	8785
+D289	khuon	cao	Tiêu đề mục đặc tả use case có đánh số, khác đối tượng quản lý.	S25	365	8775	8785	S13	240	5446	5454
+D187	khuon	cao	Tiêu đề mục mô hình dữ liệu khớp dòng lược đồ quan hệ.	S16	313	8092	8116	S09	270	5252	5258
+D119	khuon	cao	Khớp giả trên dãy số dòng/số thứ tự, không có chữ trùng.	S11	141	3296	3314	S30	465	7528	7594
+D348	khuon	cao	Khớp giả trên dãy số dòng/số thứ tự, không có chữ trùng.	S30	465	7528	7594	S11	141	3296	3314
+D349	khuon	cao	Khớp giả trên dãy số dòng/số thứ tự, không có chữ trùng.	S30	477	7664	7707	S11	141	3296	3314
