@@ -36,6 +36,7 @@ from plagcheck.engine.models import (
     PlagcheckError,
     Sentence,
     Token,
+    TokenWords,
     Zone,
 )
 from plagcheck.engine.normalize import normalize
@@ -84,6 +85,29 @@ def _sentence(
 
 def index_document(doc_id: str, result: ExtractionResult, settings: Settings) -> IndexedDocument:
     """Zones, tokens, sentences and fingerprints of an extraction that passed the gate."""
+    return _index(doc_id, result, settings)[0]
+
+
+def index_with_layout(
+    doc_id: str, result: ExtractionResult, settings: Settings
+) -> tuple[IndexedDocument, TokenWords]:
+    """``index_document`` and the words of every document token (``IndexedSentence.positions``
+    index it): the (page, bbox) of each highlighted word (AGENTS.md §2.4). Kept with the check
+    only, never cached."""
+    doc, tokens = _index(doc_id, result, settings)
+    return doc, tuple(tuple(result.words[i] for i in t.words) for t in tokens)
+
+
+def index_pdf_with_layout(
+    pdf: Path, doc_id: str, settings: Settings, password: str | None = None
+) -> tuple[IndexedDocument, TokenWords]:
+    """``index_pdf`` with the words of every token (``index_with_layout``)."""
+    return index_with_layout(doc_id, extract_checked(pdf, settings, password), settings)
+
+
+def _index(
+    doc_id: str, result: ExtractionResult, settings: Settings
+) -> tuple[IndexedDocument, list[Token]]:
     labels = label_zones(result, settings.zones, settings.quality)
     tokens, _ = normalize(result.lines, labels.zones)
     sentences = segment(tokens, result.lines, labels.zones)
@@ -108,7 +132,7 @@ def index_document(doc_id: str, result: ExtractionResult, settings: Settings) ->
     if labels.stats.unreadable_pages:
         log.info("unreadable_pages", doc=doc_id, pages=list(labels.stats.unreadable_pages))
     fps = fingerprints(stream, positions, settings.fingerprint.k, settings.fingerprint.w)
-    return IndexedDocument(doc_id, matched, fps, stats)
+    return IndexedDocument(doc_id, matched, fps, stats), tokens
 
 
 def index_pdf(

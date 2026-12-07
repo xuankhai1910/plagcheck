@@ -49,6 +49,26 @@ def counted(
     ]
 
 
+def attribution(
+    check: IndexedDocument,
+    matches: Sequence[Match],
+    common: Collection[int],
+    settings: Settings,
+    boilerplate: Collection[tuple[int, str]] = (),
+) -> dict[tuple[int, int], Match]:
+    """``(check sentence, token offset) -> match`` of every covered word of an eligible
+    sentence: the counted match with the highest similarity (ties: the smaller source id). The
+    words to highlight, and the words each source is credited with."""
+    minimum = settings.align.min_sentence_tokens
+    owner: dict[tuple[int, int], Match] = {}
+    for m in sorted(counted(matches, common, boilerplate), key=lambda m: (-m.sim, m.source_id)):
+        if len(check.sentences[m.check_sentence].tokens) < minimum:
+            continue
+        for offset in m.matched:
+            owner.setdefault((m.check_sentence, offset), m)
+    return owner
+
+
 def score(
     check: IndexedDocument,
     matches: Sequence[Match],
@@ -63,12 +83,7 @@ def score(
     eligible_set = set(eligible)
     eligible_words = sum(len(check.sentences[i].tokens) for i in eligible)
 
-    owner: dict[tuple[int, int], Match] = {}
-    for m in sorted(counted(matches, common, boilerplate), key=lambda m: (-m.sim, m.source_id)):
-        if m.check_sentence not in eligible_set:
-            continue
-        for offset in m.matched:
-            owner.setdefault((m.check_sentence, offset), m)
+    owner = attribution(check, matches, common, settings, boilerplate)
 
     words: Counter[str] = Counter()
     sentences: defaultdict[str, set[int]] = defaultdict(set)

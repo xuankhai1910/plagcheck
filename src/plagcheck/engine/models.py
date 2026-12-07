@@ -320,6 +320,10 @@ class Token:
             raise ValueError("a token has text and at least one source word")
 
 
+# Words of every document token, by token position (``IndexedSentence.positions``).
+TokenWords = tuple[tuple[Word, ...], ...]
+
+
 @dataclass(frozen=True, slots=True)
 class Sentence:
     """Consecutive tokens of one zone; ``start`` is the index of the first token in the document."""
