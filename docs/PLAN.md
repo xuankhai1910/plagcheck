@@ -458,6 +458,7 @@ Chủ dự án demo thứ 4 ngày 2026-12-09: thuật toán chạy được và 
 - [x] `report/report_pdf.py` + `report/templates/report.html` (Jinja2 + WeasyPrint, Noto): phần 1, 2, 4, 5, 7 của ARCHITECTURE 6.1 (trong report đánh số lại 1–4 + chân trang).
 - [x] `check-local --out <dir>`: `result.json`, `report.pdf`, `highlight.pdf`; `--exclude` bỏ mã khỏi kho; `--quiet`.
 - [x] `make demo`: 3 ca (trộn nguồn và chép nguyên đoạn của bộ tổng hợp seed 20261204, mẫu ngoài kho S25) với kho 22 mẫu, ra `storage/demo/<ca>/`.
+- [x] Chỉnh demo (chủ dự án, 2026-12-07): bảng màu 16 màu + nhóm "Nguồn khác" xám; tên file nguồn cạnh mã trong report / popup; phân tích ca (c) theo nguồn và nhãn (`eval/demo_breakdown.py`, findings/demo.md); nguyên nhân "c ần" (findings/demo.md mục 2); ghi chú TẠM đánh số mục ở ARCHITECTURE 6.1; số `[n]` ở lề highlight; `docs/DEMO.md`.
 - Test: tổng % theo nguồn = % tổng; số thứ tự annotation / bookmark khớp report; bbox nằm trong trang; nội dung PDF gốc không đổi; report có đủ chữ tiếng Việt (`docker`).
 
 ## M3 — Kho tài liệu trên Postgres (tuần 6–7)
@@ -490,7 +491,6 @@ Chủ dự án demo thứ 4 ngày 2026-12-09: thuật toán chạy được và 
   - [ ] Phần 6: danh sách câu phổ biến / khuôn mẫu đã bỏ qua (thu gọn)
   - [ ] Nguồn `private` ẩn danh ("Tài liệu nội bộ #12"), metadata nguồn (tên, năm, khoa), tác giả và thời gian nộp / trả ở phần 1
   - [ ] Logo, tên trường, mẫu chính thức
-  - [ ] Số thứ tự `[n]` in ở lề trang highlight (hiện chỉ có tiêu đề annotation và popup)
   - [ ] Ngữ cảnh quanh câu trùng ở cột nguồn; tô từ nguồn theo đúng cửa sổ so khớp (hiện LCS lại với các từ trùng của bài)
 
 ## M6 — Webhook + vận hành (tuần 12)
@@ -502,6 +502,7 @@ Chủ dự án demo thứ 4 ngày 2026-12-09: thuật toán chạy được và 
 - [ ] Chạy eval với PDF thật, chỉnh k / w / ngưỡng, ghi `docs/findings/eval-v1.md`
 - [ ] Luật code cho HTML / PHP (thẻ `<tr>`, `<td>`, `<?php`…): 26 trang của S20 hiện bị cổng trang loại thay vì thành `code` (findings/page-gate.md mục 4)
 - [ ] Chỉnh ngưỡng `high_exclusion` (TẠM 40%) và ngưỡng cổng theo trang
+- [ ] Âm tiết bị tách khi trích xuất ("c ần", "hi ển"): S15 578/1567 câu, S06 161, S24 80, S17 47 (findings/demo.md mục 2). Sửa ở trích xuất (nối mảnh khi ghép thành âm tiết hợp lệ, đo trước / sau trên 25 mẫu và 5 seed) và ở bộ sinh tổng hợp (không lấy câu có âm tiết bị tách); sinh lại bộ tổng hợp sau khi sửa
 - [ ] Tiêu chí 9 của M2 (báo oan câu gốc ≤ 1%) đang trượt ở seed tệ nhất: 1,6% (seed 20261207, mặc định `gap_fill` = `adjacent` khối ≥ 2, chủ dự án chấp nhận 2026-12-07). Chỉnh lại bộ lọc khuôn mẫu / lấp lỗ khi có PDF thật (findings/common-filter.md mục 8)
 - [ ] Benchmark số bài/giờ/worker; đề xuất cấu hình server
 - [ ] Test PDF độc hại / treo parser; worker non-root, giới hạn RAM

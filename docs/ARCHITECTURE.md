@@ -272,6 +272,7 @@ Mỗi lần check sinh 2 file giống Coopy, nhưng nhóm theo đoạn, có đi�
   5. Chi tiết đoạn trùng (sắp theo thứ tự trang): số thứ tự, trang ở bài check, trang ở nguồn, 2 cột cạnh nhau với **từ trùng được tô màu**, điểm, nhãn.
   6. Danh sách câu phổ biến đã bị bỏ qua (thu gọn).
   7. Chân trang: "Trùng lặp không đồng nghĩa với đạo văn; kết luận thuộc về người đánh giá."
+- **Đánh số mục (TẠM, 2026-12-07):** bản demo (M5-lite) chỉ có phần 1, 2, 4, 5, 7 và đánh số lại trong report thành 1. Thông tin tài liệu, 2. Kết quả tổng, 3. Nguồn trùng, 4. Chi tiết đoạn trùng, cộng chân trang. Số mục cuối cùng chốt ở M5, khi đủ 7 phần.
 - **Nguồn `private`:** chỉ in câu trùng + nhãn "Tài liệu nội bộ #12" (+ năm, khoa nếu cho phép); không in ngữ cảnh xung quanh.
 
 ### 6.2 `highlight.pdf`
