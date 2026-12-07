@@ -484,6 +484,54 @@ class ScoringSettings(_Group):
         return self
 
 
+class ReportSettings(_Group):
+    """report.pdf and highlight.pdf (ARCHITECTURE.md §6, M5-lite for the 2026-12-09 demo)."""
+
+    palette: tuple[str, ...] = Field(
+        (
+            "#ffd54f",
+            "#81d4fa",
+            "#a5d6a7",
+            "#f48fb1",
+            "#ce93d8",
+            "#ffab91",
+            "#80cbc4",
+            "#e6ee9c",
+            "#b0bec5",
+            "#bcaaa4",
+        ),
+        min_length=1,
+        description="Source colors (#rrggbb), in the order of the source table; reused cyclically.",
+    )
+    highlight_opacity: Ratio = Field(
+        0.45, gt=0, le=1, description="Opacity of the highlight annotations. TẠM."
+    )
+    line_overlap_min: Ratio = Field(
+        0.5,
+        gt=0,
+        le=1,
+        description="Two words are on one line when their vertical overlap is at least this "
+        "share of the lower word height. TẠM.",
+    )
+    word_gap_max: float = Field(
+        1.5,
+        ge=0,
+        description="Words on one line merge into one rectangle when the gap between them is at "
+        "most this many word heights. TẠM.",
+    )
+
+    @field_validator("palette")
+    @classmethod
+    def _hex(cls, v: tuple[str, ...]) -> tuple[str, ...]:
+        for color in v:
+            if len(color) != 7 or color[0] != "#" or not all(c in _HEX for c in color[1:].lower()):
+                raise ValueError(f"not a #rrggbb color: {color!r}")
+        return v
+
+
+_HEX = frozenset("0123456789abcdef")
+
+
 class RetentionSettings(_Group):
     """Lifetime of temporary results (ARCHITECTURE.md §8)."""
 
@@ -554,6 +602,7 @@ class Settings(BaseSettings):
     filters: FilterSettings = Field(default_factory=FilterSettings)
     boilerplate: BoilerplateSettings = Field(default_factory=BoilerplateSettings)
     scoring: ScoringSettings = Field(default_factory=ScoringSettings)
+    report: ReportSettings = Field(default_factory=ReportSettings)
     retention: RetentionSettings = Field(default_factory=RetentionSettings)
     webhook: WebhookSettings = Field(default_factory=WebhookSettings)
     evaluation: EvaluationSettings = Field(default_factory=EvaluationSettings)

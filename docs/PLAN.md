@@ -449,6 +449,17 @@ Câu hỏi gốc:
   - cache ở `storage/cache/`;
   - đặt tên `pages_unreadable` và giá trị `code_detection: content`.
 
+## Demo 2026-12-09 — M5-lite (chủ dự án, 2026-12-07)
+
+Chủ dự án demo thứ 4 ngày 2026-12-09: thuật toán chạy được và trả về `report.pdf` + `highlight.pdf`. **Hoãn** M2 task 14, M3, M4, M6, M7 cho tới sau demo. Chỉ CLI, kho trong RAM, chạy trong Docker; không Postgres, API, worker, webhook, không chỉnh ngưỡng, không tối ưu tốc độ.
+
+- [x] Thêm `pymupdf` (< 2), `weasyprint`, `jinja2` vào `pyproject.toml` / `uv.lock`.
+- [x] `report/highlight_pdf.py`: annotation highlight trên PDF gốc (không sửa nội dung), từ trong LCS được tính (như scoring), gộp từ liền nhau trên một dòng, màu theo nguồn, popup `[n] Nguồn <mã> · trang nguồn · sim · nhãn`, bookmark "Đoạn trùng n". Match trên câu `common` / khuôn mẫu không tô.
+- [x] `report/report_pdf.py` + `report/templates/report.html` (Jinja2 + WeasyPrint, Noto): phần 1, 2, 4, 5, 7 của ARCHITECTURE 6.1 (trong report đánh số lại 1–4 + chân trang).
+- [x] `check-local --out <dir>`: `result.json`, `report.pdf`, `highlight.pdf`; `--exclude` bỏ mã khỏi kho; `--quiet`.
+- [x] `make demo`: 3 ca (trộn nguồn và chép nguyên đoạn của bộ tổng hợp seed 20261204, mẫu ngoài kho S25) với kho 22 mẫu, ra `storage/demo/<ca>/`.
+- Test: tổng % theo nguồn = % tổng; số thứ tự annotation / bookmark khớp report; bbox nằm trong trang; nội dung PDF gốc không đổi; report có đủ chữ tiếng Việt (`docker`).
+
 ## M3 — Kho tài liệu trên Postgres (tuần 6–7)
 - [ ] SQLAlchemy models 10 bảng + Alembic migration đầu (`documents`, `checks` có `pages_without_text`, `extractor`)
 - [ ] `PostgresFingerprintRetriever` (1 truy vấn JOIN + GROUP BY), so kết quả với `InMemoryRetriever`
@@ -474,6 +485,13 @@ Câu hỏi gốc:
 - [ ] `highlight.pdf`: annotation theo màu nguồn, popup, số thứ tự khớp report, bookmark
 - [ ] Test trang xoay / cropbox lệch
 - [ ] Font mono cho report (đoạn code, mã tài liệu): Noto Mono thiếu chữ tiếng Việt → chọn Noto Sans Mono hoặc DejaVu Sans Mono, thêm vào Docker image, test in đủ chữ tiếng Việt
+- Backlog sau M5-lite (demo 2026-12-09):
+  - [ ] Phần 3 của report: từ bị loại theo loại (bìa, mục lục, tham khảo, caption, câu ngắn, câu phổ biến, câu khuôn mẫu)
+  - [ ] Phần 6: danh sách câu phổ biến / khuôn mẫu đã bỏ qua (thu gọn)
+  - [ ] Nguồn `private` ẩn danh ("Tài liệu nội bộ #12"), metadata nguồn (tên, năm, khoa), tác giả và thời gian nộp / trả ở phần 1
+  - [ ] Logo, tên trường, mẫu chính thức
+  - [ ] Số thứ tự `[n]` in ở lề trang highlight (hiện chỉ có tiêu đề annotation và popup)
+  - [ ] Ngữ cảnh quanh câu trùng ở cột nguồn; tô từ nguồn theo đúng cửa sổ so khớp (hiện LCS lại với các từ trùng của bài)
 
 ## M6 — Webhook + vận hành (tuần 12)
 - [ ] Outbox cùng transaction, HMAC-SHA256 `timestamp.body`, retry backoff 1m/5m/30m/2h…

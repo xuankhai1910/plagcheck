@@ -14,6 +14,7 @@ import json
 import sys
 import time
 from dataclasses import dataclass, field
+from datetime import datetime
 from pathlib import Path
 from typing import Annotated, Any
 
@@ -28,8 +29,14 @@ from plagcheck.engine.models import (
     MatchLabel,
     Passage,
     PlagcheckError,
+    TokenWords,
 )
-from plagcheck.engine.pipeline import check_document, index_corpus_file, index_pdf
+from plagcheck.engine.pipeline import (
+    PIPELINE_VERSION,
+    check_document,
+    index_corpus_file,
+    index_pdf_with_layout,
+)
 from plagcheck.engine.retrieval import InMemoryRetriever
 from plagcheck.engine.scoring import counted
 
@@ -302,6 +309,14 @@ def check_local(
     json_out: Annotated[
         Path | None, typer.Option("--json", help="Also write the result as JSON.")
     ] = None,
+    out: Annotated[
+        Path | None,
+        typer.Option(help="Write result.json, report.pdf and highlight.pdf to this folder."),
+    ] = None,
+    exclude: Annotated[
+        str, typer.Option(help="Comma-separated corpus ids left out of the corpus (S15,S17).")
+    ] = "",
+    quiet: Annotated[bool, typer.Option(help="Do not print the result.")] = False,
 ) -> None:
     """Check FILE against the PDFs of CORPUS; print the score and every matched sentence pair.
 
@@ -321,6 +336,8 @@ def check_local(
         raise typer.Exit(EXIT_BAD_INPUT)
     settings = Settings()
     files, assigned = assign_ids(sorted(corpus.glob("*.pdf")), known)
+    left_out = {i.strip() for i in exclude.split(",") if i.strip()}
+    files = {f: i for f, i in files.items() if i not in left_out}
     if assigned:
         new_ids.parent.mkdir(parents=True, exist_ok=True)
         new_ids.write_text(
@@ -332,7 +349,7 @@ def check_local(
     retriever = InMemoryRetriever(loaded.docs, settings.retrieval)
     start = time.perf_counter()
     try:
-        check = index_pdf(file, check_id, settings)
+        check, layout = index_pdf_with_layout(file, check_id, settings)
     except PlagcheckError as exc:
         typer.echo(f"{check_id}: {exc.error_code.value} ({exc.reason})")
         raise typer.Exit(EXIT_REJECTED) from None
@@ -353,10 +370,51 @@ def check_local(
         new_ids=len(assigned),
         seconds=data["seconds"],
     )
-    typer.echo(render(data), nl=False)
+    if not quiet:
+        typer.echo(render(data), nl=False)
     if json_out is not None:
         json_out.parent.mkdir(parents=True, exist_ok=True)
         json_out.write_text(json.dumps(data, ensure_ascii=False, indent=1), encoding="utf-8")
+    if out is not None:
+        # a corpus sample is shown by its id, never by file name (AGENTS.md §2.6)
+        name = f"{check_id}.pdf" if file.name in known else file.name
+        write_outputs(out, file, name, data, result, layout, retriever, settings)
+        if not quiet:
+            typer.echo(
+                f"Đã ghi: {out / 'result.json'}, {out / 'report.pdf'}, {out / 'highlight.pdf'}"
+            )
+
+
+def write_outputs(
+    out: Path,
+    pdf: Path,
+    name: str,
+    data: dict[str, Any],
+    result: CheckResult,
+    layout: TokenWords,
+    retriever: InMemoryRetriever,
+    settings: Settings,
+) -> None:
+    """result.json, report.pdf and highlight.pdf of one check into ``out``."""
+    from plagcheck.report.highlight_pdf import write_highlight
+    from plagcheck.report.model import build
+    from plagcheck.report.report_pdf import write_report
+
+    out.mkdir(parents=True, exist_ok=True)
+    report = build(
+        result, layout, retriever.document, settings, name, datetime.now(), PIPELINE_VERSION
+    )
+    # passages numbered in report.pdf / highlight.pdf (with at least one credited word)
+    data = {**data, "report_passages": len(report.passages)}
+    (out / "result.json").write_text(json.dumps(data, ensure_ascii=False, indent=1), "utf-8")
+    write_report(report, out / "report.pdf")
+    written = write_highlight(pdf, out / "highlight.pdf", report.passages, settings.report)
+    log.info(
+        "outputs_written",
+        check=result.document.doc_id,
+        passages=len(report.passages),
+        annotations=len(written),
+    )
 
 
 def run() -> None:

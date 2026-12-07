@@ -1,0 +1,115 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<title>Báo cáo kiểm tra trùng lặp · {{ r.check_id }}</title>
+<style>
+  @page {
+    size: A4;
+    margin: 18mm 16mm 20mm 16mm;
+    @bottom-left { content: "{{ footer }}"; font: italic 8pt "Noto Sans"; color: #555; }
+    @bottom-right { content: "Trang " counter(page) " / " counter(pages); font: 8pt "Noto Sans"; color: #555; }
+  }
+  body { font: 9.5pt/1.4 "Noto Sans", sans-serif; color: #1a1a1a; }
+  h1 { font: bold 16pt "Noto Serif", serif; margin: 0 0 2mm 0; }
+  h2 { font: bold 11.5pt "Noto Serif", serif; margin: 6mm 0 2mm 0; border-bottom: 0.6pt solid #888; padding-bottom: 1mm; }
+  .sub { color: #555; margin-bottom: 4mm; }
+  table { border-collapse: collapse; width: 100%; }
+  td, th { padding: 1.2mm 2mm; vertical-align: top; text-align: left; }
+  table.info td:first-child { color: #555; width: 45%; }
+  table.info tr { border-bottom: 0.3pt solid #ddd; }
+  .score { display: flex; gap: 8mm; align-items: center; }
+  .big { font: bold 34pt "Noto Sans"; line-height: 1; }
+  .level { display: inline-block; padding: 0.5mm 2.5mm; border-radius: 2mm; font-weight: bold; }
+  .level.low { background: #c8e6c9; } .level.medium { background: #ffe0b2; } .level.high { background: #ffcdd2; }
+  table.sources th { border-bottom: 0.6pt solid #888; }
+  table.sources td { border-bottom: 0.3pt solid #ddd; }
+  table.sources td.num, table.sources th.num { text-align: right; }
+  .swatch { display: inline-block; width: 4mm; height: 3mm; border: 0.3pt solid #777; vertical-align: middle; margin-right: 1.5mm; }
+  .passage { margin-top: 4mm; page-break-inside: auto; }
+  .phead { background: #f2f2f2; padding: 1.2mm 2mm; border-left: 2.5mm solid; font-weight: bold; }
+  .phead .meta { font-weight: normal; color: #444; }
+  table.pair { table-layout: fixed; margin-top: 1mm; }
+  table.pair td { width: 50%; border-bottom: 0.3pt solid #ddd; font-size: 9pt; }
+  table.pair td.side { color: #666; font-size: 7.5pt; padding-bottom: 0; }
+  mark { padding: 0 0.3mm; color: inherit; }
+  .note { color: #555; font-size: 8.5pt; margin-top: 2mm; }
+  .footer { margin-top: 8mm; padding-top: 2mm; border-top: 0.6pt solid #888; font-style: italic; color: #333; }
+</style>
+</head>
+<body>
+<h1>Báo cáo kiểm tra trùng lặp</h1>
+<div class="sub">Tài liệu {{ r.file_name }} · tạo lúc {{ r.created.strftime("%H:%M %d/%m/%Y") }} · phiên bản xử lý {{ r.pipeline_version }}</div>
+
+<h2>1. Thông tin tài liệu</h2>
+<table class="info">
+  <tr><td>Tên tài liệu</td><td>{{ r.file_name }}</td></tr>
+  <tr><td>Số trang</td><td>{{ r.pages }}</td></tr>
+  <tr><td>Số trang không trích được chữ</td><td>{{ r.pages_without_text }}</td></tr>
+  <tr><td>Số trang không đọc được (bị loại khỏi so sánh)</td><td>{{ r.pages_unreadable }}</td></tr>
+  <tr><td>Bộ trích xuất</td><td>{{ r.extractor }}</td></tr>
+  <tr><td>Số câu trong phần nội dung</td><td>{{ r.sentences }} (được so: {{ r.eligible_sentences }})</td></tr>
+  <tr><td>Số từ hợp lệ</td><td>{{ r.eligible_words }}</td></tr>
+  <tr><td>Số tài liệu đã đối chiếu</td><td>{{ r.documents_compared }}</td></tr>
+</table>
+
+<h2>2. Kết quả tổng</h2>
+<div class="score">
+  <div class="big">{{ r.total_tenths | pct }}</div>
+  <div>
+    <div>tỷ lệ từ trùng trên số từ hợp lệ</div>
+    <div>Tỷ lệ câu có trùng: <b>{{ r.sentence_ratio | ratio }}</b></div>
+    <div>Mức cảnh báo: <span class="level {{ r.level.value }}">{{ r.level_text }}</span></div>
+  </div>
+</div>
+<table class="info" style="margin-top:3mm">
+  <tr><td>Nguyên văn</td><td>{{ r.verbatim_tenths | pct }}</td></tr>
+  <tr><td>Gần nguyên văn</td><td>{{ r.near_verbatim_tenths | pct }}</td></tr>
+</table>
+{% if r.high_exclusion %}
+<div class="note">Lưu ý: phần lớn tài liệu nằm ngoài vùng được so (bìa, mục lục, mã nguồn, phụ lục…).</div>
+{% endif %}
+
+<h2>3. Nguồn trùng</h2>
+{% if r.sources %}
+<table class="sources">
+  <tr><th>Màu</th><th>Nguồn</th><th class="num">Số từ</th><th class="num">Đóng góp</th><th class="num">Số đoạn</th></tr>
+  {% for s in r.sources %}
+  <tr>
+    <td><span class="swatch" style="background: {{ s.color }}"></span></td>
+    <td>{{ s.source_id }}</td>
+    <td class="num">{{ s.words }}</td>
+    <td class="num">{{ s.tenths | pct }}</td>
+    <td class="num">{{ s.passages }}</td>
+  </tr>
+  {% endfor %}
+  <tr><td></td><td><b>Tổng</b></td><td class="num"><b>{{ r.sources | sum(attribute="words") }}</b></td><td class="num"><b>{{ r.total_tenths | pct }}</b></td><td class="num"><b>{{ r.passages | length }}</b></td></tr>
+</table>
+{% else %}
+<p>Không tìm thấy đoạn trùng với tài liệu nào trong kho.</p>
+{% endif %}
+
+{% if r.passages %}
+<h2>4. Chi tiết đoạn trùng</h2>
+<div class="note">Từ được tô là từ trùng được tính điểm. Số thứ tự [n] trùng với ghi chú [n] và bookmark "Đoạn trùng n" trong highlight.pdf.</div>
+{% for p in r.passages %}
+<div class="passage">
+  <div class="phead" style="border-color: {{ p.color }}">[{{ p.number }}] Nguồn {{ p.source_id }}
+    <span class="meta">· trang bài {{ p.check_pages | pages }} ↔ trang nguồn {{ p.source_pages | pages }} · độ giống {{ "%.2f" | format(p.sim) }} · {{ p.label | label }}</span>
+  </div>
+  <table class="pair">
+    {% for pair in p.pairs %}
+    <tr><td class="side">Bài kiểm tra · trang {{ pair.check_page }}</td><td class="side">Nguồn {{ p.source_id }} · trang {{ pair.source_page }} · {{ "%.2f" | format(pair.sim) }} · {{ pair.label | label }}</td></tr>
+    <tr>
+      <td>{% for w in pair.check %}{% if w.hit %}<mark style="background: {{ p.color }}">{{ w.text }}</mark>{% else %}{{ w.text }}{% endif %} {% endfor %}</td>
+      <td>{% for w in pair.source %}{% if w.hit %}<mark style="background: {{ p.color }}">{{ w.text }}</mark>{% else %}{{ w.text }}{% endif %} {% endfor %}</td>
+    </tr>
+    {% endfor %}
+  </table>
+</div>
+{% endfor %}
+{% endif %}
+
+<div class="footer">{{ footer }}</div>
+</body>
+</html>

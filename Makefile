@@ -23,7 +23,7 @@ SEED_ARG = $(if $(SEED),--seed $(SEED))
 
 CORPUS ?= data/samples
 
-.PHONY: install image quick lint fmt type test cov test-docker test-int check char-scan cross-check cross-check-labels plag-set eval-plag eval-plag-labels up down migrate fixtures spike gate-check zone-ranges code-diff page-gate
+.PHONY: install image quick lint fmt type test cov test-docker test-int check char-scan cross-check cross-check-labels plag-set eval-plag eval-plag-labels demo up down migrate fixtures spike gate-check zone-ranges code-diff page-gate
 
 install:
 	$(UV) sync
@@ -148,6 +148,12 @@ eval-plag: $(DEV_STAMP)
 # Owner labels of a filled eval/out/eval_plag_unlabelled.md added to eval/labels/ (ids only).
 eval-plag-labels: $(DEV_STAMP)
 	$(IN_DOCKER) python -m eval.eval_plagiarism --labels-from eval/out/eval_plag_unlabelled.md
+
+# Demo of 2026-12-09 (PLAN "Demo 2026-12-09"): three checks (synthetic mixed, synthetic
+# verbatim, held-out sample S25) against the 22-sample corpus; result.json, report.pdf and
+# highlight.pdf in storage/demo/<case>/ (git-ignored). Needs make plag-set for the first seed.
+demo: $(DEV_STAMP)
+	@$(COMPOSE) --progress quiet run --rm tools python -m eval.demo $(ARGS)
 
 up:
 	$(COMPOSE) up -d --wait postgres redis
