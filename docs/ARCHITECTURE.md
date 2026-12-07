@@ -62,14 +62,15 @@ Service gồm 12 module. 4 module đầu là hạ tầng thông thường; modul
 
 ### 3.6 Structure analyzer (phân loại vùng)
 
-- **Nhiệm vụ:** gắn nhãn mỗi dòng: `cover`, `toc`, `list_of_figures`, `header_footer`, `caption`, `body`, `references`, `appendix`, `code`. Chỉ `body` (và tuỳ chọn `caption`) được đem so khớp.
+- **Nhiệm vụ:** gắn nhãn mỗi dòng: `cover`, `toc`, `list_of_figures`, `header_footer`, `caption`, `body`, `references`, `appendix`, `code`, `unreadable`. Chỉ `body` (và tuỳ chọn `caption`) được đem so khớp.
 - **Công nghệ:** luật (rule-based), không ML.
 - **Luật chính:**
   - Mục lục / danh mục hình: trang có tiêu đề `MỤC LỤC`, `DANH MỤC HÌNH/BẢNG`; dòng có dấu chấm dẫn `. . .` và kết thúc bằng số trang. Đây là lỗi 5/7 kết quả của Coopy.
   - Header/footer: cùng một chuỗi lặp lại ở cùng vị trí y trên nhiều trang.
   - Tài liệu tham khảo: từ tiêu đề `TÀI LIỆU THAM KHẢO` đến hết (hoặc đến `PHỤ LỤC`).
   - Caption: dòng bắt đầu `Hình x.y`, `Bảng x.y`.
-  - Code: font monospace (pdfplumber cho biết tên font). Tài liệu đi đường dự phòng `pdftotext` không có tên font → luật này tắt cho tài liệu đó và ghi vào stats.
+  - Code: font monospace (pdfplumber cho biết tên font), hợp với luật theo nội dung (ký tự `{}();=<>[]`, từ khóa, camelCase / snake_case, thụt lề, ít âm tiết tiếng Việt; làm mượt theo khối). Đường `pdftotext` không có tên font nên chỉ dùng luật nội dung (`code_detection: content`). Dòng văn xuôi tiếng Việt không bao giờ là `code` (DECISIONS 2026-12-07).
+  - Trang không đọc được (cổng theo trang, sau các luật trên): xét trang không gần trống có dòng `body` / `caption`, trên từ của dòng không phải `code` / `header_footer`. Trang đọc được khi âm tiết có dấu / L ≥ 10% **hoặc** hư từ tiếng Anh / L ≥ 10% **hoặc** âm tiết hợp lệ thô / L ≥ 50% (ngưỡng TẠM, trong `Settings.quality`). Trang trượt: dòng `body` / `caption` thành `unreadable` (không so, tính vào `excluded_ratio`), số trang ghi vào `pages_unreadable`. Áp cho cả bài kiểm tra và tài liệu kho. Chi tiết: findings/page-gate.md.
   - Bìa: mọi trang trước `LỜI CẢM ƠN` / `LỜI MỞ ĐẦU` / `CHƯƠNG 1`.
 - **Khó:** mỗi khoa một mẫu trình bày. Cần test trên nhiều PDF thật; luật sẽ phải bổ sung dần.
 

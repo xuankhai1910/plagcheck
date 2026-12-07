@@ -92,7 +92,7 @@ Agent đã xem bằng mắt (trên máy, không chép chữ ra đây): các tran
 
 - Trang 53, 93, 111 có âm tiết có dấu 8–9%, sát ngưỡng 10%: là nhãn form / tiêu đề trang trong thẻ HTML, không phải câu văn.
 - Hệ quả: `excluded_ratio` của S20 tăng từ 30,61% lên **42,17%** (`code` 26,23% + `unreadable` 11,56%) → S20 có cờ `high_exclusion`, cùng S30 (40,28%) và S32 (40,13%).
-- Theo nhãn: đây là code bị luật code bỏ sót, không phải trang rác. Nếu chủ dự án muốn tách hai nghĩa này, cần thêm luật code cho HTML (việc khác, không làm ở task này).
+- Theo nhãn: đây là code bị luật code bỏ sót, không phải trang rác. **Chủ dự án (2026-12-07):** chấp nhận, tiêu chí 14 ĐẠT; luật code cho HTML để backlog M7.
 
 ## 5. Biên an toàn trên rác mô phỏng
 
@@ -107,7 +107,7 @@ Văn bản 3 chương (587 token) qua 4 kiểu biến đổi của `eval/ascii_g
 
 - Cả văn bản: không seed nào trong 20 seed đầu lọt (test `test_page_gate_margin_on_simulated_garbage`, kèm điều kiện ≤ 1% ở trang 60 token).
 - **Điểm yếu là tín hiệu hư từ:** một âm tiết tiếng Việt hay gặp ("và", "của", "là"…) bị ánh xạ thành đúng một hư từ tiếng Anh ngắn ("a", "to", "is"…) rồi lặp lại khắp trang. Cổng toàn tài liệu có cùng điểm yếu (cả văn bản: hư từ tới 7,2% ở một seed, ngưỡng 10%).
-- Phương án siết (chưa làm, chờ chủ dự án): tín hiệu hư từ cần thêm ≥ 5 hư từ **khác nhau** trên trang.
+- Phương án siết (**không làm**, chủ dự án 2026-12-07: rác lọt không khớp nguồn nào nên không gây báo oan, chỉ lệch thống kê): tín hiệu hư từ cần thêm ≥ 5 hư từ **khác nhau** trên trang.
   Trên rác mô phỏng nó giúp nhiều ở trang ngắn (30 token: 162 → 1) nhưng ít ở trang dài (120 token: 11 → 3; 240 token: 5 → 4).
   Chưa đo trên PDF tiếng Anh thật (dự án chưa có).
 

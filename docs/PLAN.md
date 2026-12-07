@@ -327,7 +327,7 @@ M1 không chờ mẫu (Q4, Q5). Khi có mẫu: chạy lại `make spike` và `ma
   - Đã chạy (m2.7): trộn nguồn trung bình 92,9%, thấp nhất 89,5%: **đạt**. Báo oan câu gốc theo seed 2,9–5,2%. `docs/findings/eval-seeds.md`.
   - Sửa lỗi phân vùng tìm ra khi sinh bộ: tiêu đề phần đầu phải bắt đầu bằng chữ hoa (m2.7; 25 mẫu không đổi).
 - [x] **10c. Nhãn nháp cho 88 ô trống của so chéo (chủ dự án, câu 4, 2026-12-07).** `de_xuat` / `do_chac` / `ly_do` dưới ô trống của `eval/out/cross_check_passages.md`, ô ít chắc lên đầu; nháp lưu ở `eval/labels/cross_check_drafts.tsv`.
-  - Chờ chủ dự án điền cột nhãn rồi chạy `make cross-check-labels`. Không chặn task 12; nhãn chưa duyệt vẫn ở danh sách chưa nhãn.
+  - Chủ dự án (2026-12-07): 50 ô `cao` (4 `chep` + 46 `khuon`) đã chép sang cột nhãn; 38 ô `vua` / `thap` chờ chủ dự án điền, rồi chạy `make cross-check-labels`, commit TSV. **Chặn task 13.**
 - [x] **11. Nhận diện code theo nội dung** (backlog điểm 3 của M1, DECISIONS 2026-12-04).
   - Đã chạy 2026-12-04 (m2.6): `docs/findings/code-content.md`. `code_heavy` pdftotext 46,7% → 100% so với nguyên truth; 9 fixture 100% cả hai đường. **Điều kiện dừng kích hoạt** (body → code > 5%: S02, S20, S30, S32; không dòng nào sang `code` từ vùng khác).
   - **Chủ dự án duyệt có điều kiện (2026-12-07, DECISIONS):** S20, S32 là code thật; bảng mô tả CSDL (S02, S30, S09, S10, S16) là `code`.
@@ -354,7 +354,7 @@ M1 không chờ mẫu (Q4, Q5). Khi có mẫu: chạy lại `make spike` và `ma
   - S30: in số dòng đổi nhãn và khoảng trang, chủ dự án xem bằng mắt.
   - Cột so với nguyên truth chuyển từ số theo dõi thành tiêu chí đạt/trượt cho `code_heavy`.
 - [x] **12. Cổng theo trang** (backlog điểm 4, findings/extraction.md 9.8). Kết quả: findings/page-gate.md.
-  - **Đổi so với kế hoạch (chờ chủ dự án duyệt):** P1 theo trang loại oan 99 trang đọc được; engine dùng luật trang riêng (DECISIONS 2026-12-07). Vùng mới `unreadable`.
+  - **Đổi so với kế hoạch (chủ dự án duyệt 2026-12-07):** P1 theo trang loại oan 99 trang đọc được; engine dùng luật trang riêng (CHỐT luật, TẠM ngưỡng; không siết tín hiệu hư từ). Vùng mới `unreadable` (CHỐT, ARCHITECTURE 3.6 đã sửa). Hai đường loại rác của `mixed_garbage` (`unreadable` / `code`) không tách.
   - Sau cổng toàn tài liệu và sau phân vùng, xét từng trang không gần trống trên token của dòng **không phải `code`** (dòng code giống rác ASCII; vì vậy task 11 phải xong trước).
   - Mỗi trang đi luật P1 như cổng toàn tài liệu: chọn nhánh `vi` / `other` theo tỷ lệ của trang.
   - Trang trượt bị loại khỏi so trùng (không fingerprint, không tính `eligible_words`). Số trang này ghi vào `pages_unreadable` của kết quả, log và output của `make check`.
@@ -396,7 +396,7 @@ Ngưỡng ghi TẠM là đoán, chưa có dữ liệu. Ngưỡng nào sai hướ
 | 11 | Trang đúng: câu báo trùng có trang nguồn khớp truth | ≥ 98% (TẠM) | task 10 |
 | 12 | Tổng % theo nguồn = % tổng | bằng nhau tuyệt đối (test) | task 5 |
 | 13 | Nhận diện code theo nội dung: `code_heavy` đường pdftotext so với nguyên truth | ≥ 95% (chủ dự án đặt) | task 11 |
-| 14 | Cổng theo trang: `mixed_garbage` loại 100% trang rác, 0 trang tốt; 25 mẫu OK có 0 trang bị loại oan (chủ dự án xem) | bắt buộc | task 12: `mixed_garbage` đạt ở cả hai đường (đo trên từ); mẫu: 26 trang HTML của S20 bị loại, chờ chủ dự án xem (findings/page-gate.md mục 4) |
+| 14 | Cổng theo trang: `mixed_garbage` loại 100% trang rác, 0 trang tốt; 25 mẫu OK có 0 trang bị loại oan (chủ dự án xem) | bắt buộc | task 12: **ĐẠT** (chủ dự án, 2026-12-07). `mixed_garbage` đạt ở cả hai đường (đo trên từ); 26 trang bị loại của S20 là code HTML/PHP, không phải loại oan (findings/page-gate.md mục 4) |
 | 15 | Tốc độ: các bước sau trích xuất (fingerprint → scoring) của 1 lần check với kho 25 | ≤ 2 s / tài liệu (TẠM); trích xuất chỉ đo (M1: ~25 trang/s) | task 14 |
 | 16 | Tốc độ: dựng chỉ mục từ cache nóng cho 25 mẫu | ≤ 5 s (TẠM) | task 14 |
 
@@ -477,6 +477,8 @@ Câu hỏi gốc:
 
 ## M7 — Cứng hóa + chỉnh ngưỡng (tuần 13–14)
 - [ ] Chạy eval với PDF thật, chỉnh k / w / ngưỡng, ghi `docs/findings/eval-v1.md`
+- [ ] Luật code cho HTML / PHP (thẻ `<tr>`, `<td>`, `<?php`…): 26 trang của S20 hiện bị cổng trang loại thay vì thành `code` (findings/page-gate.md mục 4)
+- [ ] Chỉnh ngưỡng `high_exclusion` (TẠM 40%) và ngưỡng cổng theo trang
 - [ ] Benchmark số bài/giờ/worker; đề xuất cấu hình server
 - [ ] Test PDF độc hại / treo parser; worker non-root, giới hạn RAM
 - [ ] README triển khai + hướng dẫn tích hợp cho .NET
