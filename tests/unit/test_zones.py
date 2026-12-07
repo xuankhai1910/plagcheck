@@ -720,3 +720,10 @@ def test_mixed_garbage_with_pdftotext(synthetic_pdfs: dict[str, Path]) -> None:
     pages = poppler.extract(pdf, SETTINGS)
     assert pages is not None
     _assert_criterion_14(pdf, _raw(pages, Extractor.PDFTOTEXT))
+
+
+def test_a_near_empty_page_is_not_judged() -> None:
+    short = "Xqz trbk uzk plw mno qyt vvb hhk jjr ttq"  # 10 letter tokens, < 50 characters
+    result = _result([_body_page(), [(short, 200)]])
+    assert result.pages[1].near_empty
+    assert label_zones(result, ZS, SETTINGS.quality).stats.unreadable_pages == ()

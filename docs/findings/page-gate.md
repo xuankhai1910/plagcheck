@@ -98,16 +98,18 @@ Agent đã xem bằng mắt (trên máy, không chép chữ ra đây): các tran
 
 Văn bản 3 chương (587 token) qua 4 kiểu biến đổi của `eval/ascii_garbage.py`, 200 seed, cắt thành "trang" có kích thước cố định:
 
-| Kích thước trang (token) | Số trang rác | Lọt luật trang | Tỷ lệ lọt | Lọt nhờ hư từ | Lọt nhờ hợp lệ / L | Lọt nhờ có dấu |
-|---|---|---|---|---|---|---|
-| 30 | 15.051 | 168 | 1,1% | 162 | 10 | 0 |
-| 60 | 7.200 | 49 | 0,7% | 48 | 1 | 0 |
-| 120 | 3.200 | 11 | 0,3% | 11 | 0 | 0 |
-| 240 | 1.600 | 5 | 0,3% | 5 | 0 | 0 |
+| Kích thước trang (token) | Số trang rác | Lọt luật trang | Tỷ lệ lọt | Đạt tín hiệu hư từ | … và có ≥ 5 hư từ khác nhau | Đạt hợp lệ / L | Đạt có dấu |
+|---|---|---|---|---|---|---|---|
+| 30 | 15.051 | 168 | 1,1% | 162 | 1 | 10 | 0 |
+| 60 | 7.200 | 49 | 0,7% | 48 | 7 | 1 | 0 |
+| 120 | 3.200 | 11 | 0,3% | 11 | 3 | 0 | 0 |
+| 240 | 1.600 | 5 | 0,3% | 5 | 4 | 0 | 0 |
 
 - Cả văn bản: không seed nào trong 20 seed đầu lọt (test `test_page_gate_margin_on_simulated_garbage`, kèm điều kiện ≤ 1% ở trang 60 token).
 - **Điểm yếu là tín hiệu hư từ:** một âm tiết tiếng Việt hay gặp ("và", "của", "là"…) bị ánh xạ thành đúng một hư từ tiếng Anh ngắn ("a", "to", "is"…) rồi lặp lại khắp trang. Cổng toàn tài liệu có cùng điểm yếu (cả văn bản: hư từ tới 7,2% ở một seed, ngưỡng 10%).
-- Phương án nếu cần siết (chưa làm, chờ chủ dự án): yêu cầu thêm ≥ 5 hư từ **khác nhau** trên trang. Trên rác mô phỏng: lọt ở trang 30 token giảm từ 162 xuống 1. Chưa đo trên PDF tiếng Anh thật (dự án chưa có).
+- Phương án siết (chưa làm, chờ chủ dự án): tín hiệu hư từ cần thêm ≥ 5 hư từ **khác nhau** trên trang.
+  Trên rác mô phỏng nó giúp nhiều ở trang ngắn (30 token: 162 → 1) nhưng ít ở trang dài (120 token: 11 → 3; 240 token: 5 → 4).
+  Chưa đo trên PDF tiếng Anh thật (dự án chưa có).
 
 ## 6. Không đổi
 

@@ -515,17 +515,20 @@ _MATCHED = frozenset({None, Zone.BODY, Zone.CAPTION})  # None: body once labelli
 
 
 def _unreadable_pages(
-    lines: Sequence[Line], labels: list[Zone | None], quality: QualitySettings
+    lines: Sequence[Line],
+    labels: list[Zone | None],
+    pages: dict[int, Page],
+    quality: QualitySettings,
 ) -> tuple[int, ...]:
     """Last step (PLAN M2 task 12): judge each page on the words of its lines that are not code
-    or header/footer; body and caption lines of a page that fails become ``unreadable``. Pages
-    without a body or caption line are not judged: nothing of them is matched."""
+    or header/footer; body and caption lines of a page that fails become ``unreadable``.
+    Near-empty pages and pages without a body or caption line are not judged."""
     words: dict[int, list[str]] = defaultdict(list)
     matched: dict[int, list[int]] = defaultdict(list)
     for i, line in enumerate(lines):
         if labels[i] not in _NOT_JUDGED:
             words[line.page].extend(w.text for w in line.words)
-        if labels[i] in _MATCHED:
+        if labels[i] in _MATCHED and not pages[line.page].near_empty:
             matched[line.page].append(i)
     failed = tuple(
         page for page in sorted(matched) if not page_readable(TokenCounts.of(words[page]), quality)
@@ -565,7 +568,7 @@ def label_zones(
     if settings.code_content_rule:
         _code_by_content(lines, labels, pages, prose, settings)
     _captions(lines, labels, pages, settings)
-    unreadable = _unreadable_pages(lines, labels, quality) if quality.page_gate else ()
+    unreadable = _unreadable_pages(lines, labels, pages, quality) if quality.page_gate else ()
 
     zones = tuple(z if z is not None else Zone.BODY for z in labels)
     line_counts: Counter[Zone] = Counter(zones)
