@@ -32,9 +32,11 @@ import structlog
 
 from eval.gate_check import EXIT_UNKNOWN_SAMPLES, UnknownSamplesError, sample_files
 from eval.pair_labels import (
+    CHEP,
     CONFIDENCE,
     DEFAULT_PATH,
     DRAFTS_PATH,
+    KHUON,
     LABELS,
     Draft,
     Drafts,
@@ -287,7 +289,66 @@ def _df_bin(n: int) -> str:
     return str(n) if n < 3 else "3-4" if n < 5 else "≥ 5"
 
 
-def render(r: Run, settings: Settings) -> str:
+def pair_label(r: Run, p: Pair, labels: PairLabels) -> str | None:
+    """Owner label of a cross-check pair (token overlap, either direction)."""
+    m = p.match
+    q = r.docs[p.check_id].sentences[m.check_sentence]
+    src = r.docs[m.source_id].sentences[m.source_sentence]
+    return labels.label_of(p.check_id, q, m.source_id, src)
+
+
+FALSE_ALARM_PAIR = 0.05  # criterion 10: a sample pair above this share must be labelled chep
+
+
+def render_by_label(r: Run, labels: PairLabels, settings: Settings) -> str:
+    """Each filter against the owner labels: chep pairs it drops (lost copying), khuon pairs it
+    drops, and what criterion 10 sees once the chep pairs are left out (false alarms only)."""
+    lab = {id(p): pair_label(r, p, labels) for p in r.pairs}
+    total = Counter(lab.values())
+
+    def is_chep(p: Pair) -> bool:
+        return lab[id(p)] == CHEP
+
+    def not_chep(p: Pair) -> bool:
+        return lab[id(p)] != CHEP
+
+    chep_all = scores(r, is_chep, settings)
+    chep_words = sum(x.matched_words for x in chep_all.values())
+    out = [
+        "\n### Bộ lọc theo nhãn chủ dự án\n\n",
+        f"Cặp câu: {total[CHEP]} `chep`, {total[KHUON]} `khuon`, {total[None]} chưa nhãn. "
+        "`Báo oan` = tỷ lệ trùng của mẫu chỉ tính cặp **không** phải `chep` còn lại sau lọc "
+        "(trung vị: tiêu chí 10, cần < 1%). `Cặp mẫu oan` = cặp (bài, nguồn) > "
+        f"{_pct(FALSE_ALARM_PAIR)} mà phần `chep` < một nửa (tiêu chí 10, cần 0). "
+        "`Từ chep giữ` = từ trùng của cặp `chep` còn lại / không lọc.\n\n",
+        "| Bộ lọc | chep bỏ | khuon bỏ | chưa nhãn bỏ | Từ chep giữ | Báo oan trung vị "
+        "| Báo oan lớn nhất | Mẫu báo oan > 1% | Cặp mẫu oan > 5% |\n",
+        "|---|---|---|---|---|---|---|---|---|\n",
+    ]
+    for name, keep in VARIANTS.items():
+        dropped = Counter(lab[id(p)] for p in r.pairs if not keep(p))
+        kept_all = scores(r, keep, settings)
+        kept_chep = scores(r, _all(keep, is_chep), settings)
+        false = scores(r, _all(keep, not_chep), settings)
+        cov = [x.word_coverage for x in false.values()]
+        bad = 0
+        for doc_id, st in kept_all.items():
+            chep_by = {x.source_id: x.coverage for x in kept_chep[doc_id].sources}
+            bad += sum(
+                x.coverage > FALSE_ALARM_PAIR and chep_by.get(x.source_id, 0.0) < x.coverage / 2
+                for x in st.sources
+            )
+        kept_words = sum(x.matched_words for x in kept_chep.values())
+        out.append(
+            f"| {name} | {dropped[CHEP]} | {dropped[KHUON]} | {dropped[None]} "
+            f"| {_pct(kept_words / chep_words) if chep_words else '-'} "
+            f"| {_pct(statistics.median(cov))} | {_pct(max(cov))} | {sum(c > 0.01 for c in cov)} "
+            f"| {bad} |\n"
+        )
+    return "".join(out)
+
+
+def render(r: Run, settings: Settings, labels: PairLabels | None = None) -> str:
     out = [
         f"{len(r.docs)} mẫu qua cổng, so chéo leave-one-out "
         f"(mỗi mẫu với {len(r.docs) - 1} mẫu còn lại). "
@@ -396,6 +457,8 @@ def render(r: Run, settings: Settings) -> str:
     for k in ("> 5", "3-5", "2", "1"):
         if sizes[k]:
             out.append(f"| {k} | {sizes[k]} |\n")
+    if labels is not None:
+        out.append(render_by_label(r, labels, settings))
     return "".join(out)
 
 
@@ -700,7 +763,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         log.info("labels_written", passages=len(labelled), pairs=len(rows))
         return EXIT_OK
     args.out.mkdir(parents=True, exist_ok=True)
-    (args.out / "cross_check.md").write_text(render(r, settings), encoding="utf-8")
+    (args.out / "cross_check.md").write_text(render(r, settings, labels), encoding="utf-8")
     (args.out / "cross_check_pairs.md").write_text(render_pairs(r), encoding="utf-8")
     (args.out / "cross_check_passages.md").write_text(
         render_passages(r, labels, drafts), encoding="utf-8"

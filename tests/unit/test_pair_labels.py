@@ -7,6 +7,7 @@ from pathlib import Path
 import pytest
 
 from eval.cross_check import (
+    HEADING,
     PLAIN,
     ConflictingLabelsError,
     LabelPassage,
@@ -18,6 +19,7 @@ from eval.cross_check import (
     labels_from_passages,
     passage_draft,
     read_passage_labels,
+    render_by_label,
     render_passages,
     review_order,
 )
@@ -35,6 +37,7 @@ from eval.pair_labels import (
     write_drafts,
     write_labels,
 )
+from plagcheck.config import Settings
 from plagcheck.engine.models import Match, MatchLabel
 from tests.fixtures.indexed import make_doc
 
@@ -198,3 +201,29 @@ def test_rendered_drafts_are_not_read_as_labels() -> None:
     assert "de_xuat: chep · do_chac: vua · ly_do: Hai câu liền nhau." in text
     assert text.index("## D002") < text.index("## D001")  # no draft: least sure, first
     assert [label for *_, label in read_passage_labels(text)] == ["____", "____"]
+
+
+def test_filters_are_scored_against_owner_labels() -> None:
+    """A filter that drops a chep pair loses real copying; one that drops a khuon pair removes a
+    false alarm. Counts per label, from the pair labels (not from the filter's own rules)."""
+    a, b = DOCS["S01"].sentences, DOCS["S02"].sentences
+    copied = _pair("S01", 0, "S02", 1)
+    heading = Pair("S01", Match(1, "S02", 2, 1.0, MatchLabel.VERBATIM, (0,)), HEADING, 0, 1, 8)
+    labels = PairLabels(
+        [
+            PairLabel(Side.of("S01", 0, a[0]), Side.of("S02", 1, b[1]), CHEP, "D001"),
+            PairLabel(Side.of("S01", 1, a[1]), Side.of("S02", 2, b[2]), KHUON, "D002"),
+        ],
+        "m",
+    )
+    r = Run(DOCS, {}, [copied, heading], {})
+    rows = {
+        line.split(" | ")[0].lstrip("| "): line.split(" | ")[1:4]
+        for line in render_by_label(r, labels, Settings(_env_file=None)).splitlines()
+        if line.startswith("| ") and not line.startswith("| Bộ lọc")
+    }
+    assert "1 `chep`, 1 `khuon`, 0 chưa nhãn" in render_by_label(
+        r, labels, Settings(_env_file=None)
+    )
+    assert rows["không lọc"] == ["0", "0", "0"]  # chep, khuon, unlabelled dropped
+    assert rows["mục lục + tiêu đề"] == ["0", "1", "0"]

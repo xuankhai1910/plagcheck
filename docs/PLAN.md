@@ -366,6 +366,7 @@ M1 không chờ mẫu (Q4, Q5). Khi có mẫu: chạy lại `make spike` và `ma
     - `make gate-check` vẫn xanh.
   - Trường mới `pages_unreadable`: chỉ thêm, đưa vào contract ở M4 (câu hỏi M2-Q3).
 - [ ] **13. Chỉnh bộ lọc câu phổ biến** theo số của task 8.
+  - Số đo theo nhãn chủ dự án (2026-12-07): `docs/findings/common-filter.md`. **Chờ chủ dự án chọn phương án và cách đọc tiêu chí 10.**
   - Xem câu nào gây khớp giả: cam đoan, cảm ơn, danh mục viết tắt, code boilerplate.
   - Đề xuất cách xử lý **kèm số đo**, chờ chủ dự án chọn, vì đây là thuật toán lõi (câu hỏi M2-Q4).
   - Làm theo phương án được chọn, chạy lại task 8 và 10 để chắc bộ lọc không làm tụt recall.
