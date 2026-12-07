@@ -52,7 +52,8 @@ log = structlog.get_logger(__name__)
 # m2.7: a front-matter heading starts with a capital (no sample changes zone)
 # m2.8: per-page gate (zone unreadable)
 # m2.9: boilerplate tags on indexed sentences
-PIPELINE_VERSION = "m2.9"
+# m2.10: boilerplate gap filling adjacent (block >= 2) by default (check results only)
+PIPELINE_VERSION = "m2.10"
 
 
 def matched_zones(settings: Settings) -> frozenset[Zone]:

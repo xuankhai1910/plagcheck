@@ -111,11 +111,14 @@ def _flagged(
     return boilerplate_matches(check, matches, sources.__getitem__, set(common), settings)
 
 
-def test_a_boilerplate_match_inside_a_copied_run_counts() -> None:
+SANDWICH = _settings(gap_fill=GapFill.SANDWICH)
+
+
+def test_sandwich_counts_a_boilerplate_match_inside_a_copied_run() -> None:
     # p b p: the step lies between two counted matches of S
-    assert _flagged(list("pbp"), [_match(0), _match(1), _match(2)]) == set()
+    assert _flagged(list("pbp"), [_match(0), _match(1), _match(2)], SANDWICH) == set()
     # align.merge_max_gap_sentences (1) unmatched sentence between two matches: still one run
-    assert _flagged(list("pxbxp"), [_match(0), _match(2), _match(4)]) == set()
+    assert _flagged(list("pxbxp"), [_match(0), _match(2), _match(4)], SANDWICH) == set()
 
 
 @pytest.mark.parametrize(
@@ -127,20 +130,27 @@ def test_a_boilerplate_match_inside_a_copied_run_counts() -> None:
         ("bb", (0, 1), {0, 1}),
     ],
 )
-def test_a_boilerplate_match_outside_a_run_stays_filtered(
+def test_sandwich_leaves_a_boilerplate_match_outside_a_run_filtered(
     layout: str, matched: tuple[int, ...], flagged: set[int]
 ) -> None:
-    assert _flagged(list(layout), [_match(i) for i in matched]) == {(i, "S") for i in flagged}
+    got = _flagged(list(layout), [_match(i) for i in matched], SANDWICH)
+    assert got == {(i, "S") for i in flagged}
 
 
 def test_only_the_same_source_and_counted_matches_anchor_a_gap() -> None:
     other = [_match(0, "A"), _match(1, "S"), _match(2, "A")]
-    assert _flagged(list("pbp"), other) == {(1, "S")}
+    assert _flagged(list("pbp"), other, SANDWICH) == {(1, "S")}
     common = [_match(0), _match(1), _match(2)]
-    assert _flagged(list("pbp"), common, common=(0,)) == {(1, "S")}
+    assert _flagged(list("pbp"), common, SANDWICH, common=(0,)) == {(1, "S")}
 
 
-ADJACENT = _settings(gap_fill=GapFill.ADJACENT)
+ADJACENT = SETTINGS.model_copy(
+    update={
+        "boilerplate": SETTINGS.boilerplate.model_copy(
+            update={"gap_fill": GapFill.ADJACENT, "gap_fill_min_counted": 1}
+        )
+    }
+)
 
 
 @pytest.mark.parametrize(
@@ -226,7 +236,8 @@ def test_gap_fill_from_the_environment(
 
 
 def test_gap_fill_default_and_unknown_mode() -> None:
-    assert BoilerplateSettings().gap_fill is GapFill.SANDWICH
+    default = BoilerplateSettings()  # task 13 approved by the owner, 2026-12-07
+    assert default.gap_fill is GapFill.ADJACENT and default.gap_fill_min_counted == 2
     with pytest.raises(ValueError, match="gap_fill"):
         BoilerplateSettings(gap_fill="both")  # type: ignore[arg-type]
 
@@ -242,6 +253,7 @@ def test_gap_fill_has_its_own_switch() -> None:
 def test_boilerplate_matches_are_listed_not_counted() -> None:
     body = [
         "trời nắng hanh khô suốt tuần nên ruộng cần tưới thêm nước sạch .",
+        "chợ quê họp từ sớm tinh mơ với rau tươi cá đồng và gạo mới .",
         STEP,
         "nông dân gieo hạt giống mới vào luống đất vừa cày xong hôm qua .",
     ]
@@ -257,7 +269,7 @@ def test_boilerplate_matches_are_listed_not_counted() -> None:
     assert result.stats.excluded["boilerplate_sentences"] == len(check.sentences[1].tokens)
     off = check_document(check, retriever, _settings(use_case=False))
     assert off.stats.boilerplate_matches == () and off.stats.word_coverage > 0
-    # inside a copied run the step counts again
+    # next to a block of 2 copied sentences the step counts again (default: adjacent, 2)
     copied = make_doc("C", body)
     whole = check_document(
         make_doc("Q", body), InMemoryRetriever([copied], SETTINGS.retrieval), SETTINGS
@@ -280,7 +292,7 @@ def test_tags_survive_the_cache_and_the_lists_are_part_of_the_index_key(tmp_path
     pdf = tmp_path / "x.pdf"
     pdf.write_bytes(b"%PDF-1.4")
     key = index_key(pdf, SETTINGS)
-    switches = _settings(use_case=False, gap_fill=GapFill.ADJACENT)
+    switches = _settings(use_case=False, gap_fill=GapFill.SANDWICH)
     assert index_key(pdf, switches) == key  # switches apply when scoring
     min_counted = SETTINGS.boilerplate.model_copy(update={"gap_fill_min_counted": 3})
     assert index_key(pdf, SETTINGS.model_copy(update={"boilerplate": min_counted})) == key

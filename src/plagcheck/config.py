@@ -363,14 +363,14 @@ class BoilerplateSettings(_Group):
     use_case: bool = Field(True, description="Filter matches on use-case steps and fields.")
     thanks: bool = Field(True, description="Filter matches on acknowledgements / declarations.")
     gap_fill: GapFill = Field(
-        GapFill.SANDWICH,
+        GapFill.ADJACENT,
         description="When a filtered match inside a run of matches of the same source counts "
         "after all: off | sandwich | adjacent (true = sandwich, false = off).",
     )
     gap_fill_min_counted: PositiveInt = Field(
-        1,
+        2,
         description="adjacent: the counted match reached must lie in a block of at least this "
-        "many counted matches next to each other in the run. TẠM.",
+        "many counted matches next to each other in the run.",
     )
     toc_min_leader_dots: PositiveInt = Field(
         4, description="Dots (or 2 ellipses) in a row that make a table-of-contents line."

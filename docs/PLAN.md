@@ -368,7 +368,8 @@ M1 không chờ mẫu (Q4, Q5). Khi có mẫu: chạy lại `make spike` và `ma
 - [x] **13. Chỉnh bộ lọc câu phổ biến** theo số của task 8.
   - Số đo theo nhãn chủ dự án (2026-12-07): `docs/findings/common-filter.md`. Chủ dự án duyệt: tiêu chí 10 theo báo oan (ĐẠT 0,75%), bộ lọc khuôn mẫu vào engine kèm lấp lỗ.
   - Đã cài (m2.9, `engine/boilerplate.py`); số đo 4 cấu hình: findings mục 4. **Điều kiện dừng kích hoạt:** lấp lỗ cứu 3/14, còn 11 cặp `chep` bị bỏ (> 5). Chờ chủ dự án.
-  - Đã đo lấp lỗ "kề đoạn" (`gap_fill` = `adjacent`, có / không điều kiện khối ≥ 2): cả hai trượt báo oan câu gốc (2,0% / 1,6% > 1,4%). **Giữ `sandwich`** (findings mục 7, DECISIONS 2026-12-07). Xong.
+  - Đã đo lấp lỗ "kề đoạn" (`gap_fill` = `adjacent`, có / không điều kiện khối ≥ 2): cả hai trượt báo oan câu gốc (2,0% / 1,6% > 1,4%) (findings mục 7).
+  - **Chủ dự án duyệt (2026-12-07):** mặc định `adjacent`, khối ≥ 2, nới ngưỡng tiêu chí 9 cho task này. `PIPELINE_VERSION` m2.10 (findings mục 8, DECISIONS 2026-12-07). Xong.
   - Xem câu nào gây khớp giả: cam đoan, cảm ơn, danh mục viết tắt, code boilerplate.
   - Đề xuất cách xử lý **kèm số đo**, chờ chủ dự án chọn, vì đây là thuật toán lõi (câu hỏi M2-Q4).
   - Làm theo phương án được chọn, chạy lại task 8 và 10 để chắc bộ lọc không làm tụt recall.
@@ -483,6 +484,7 @@ Câu hỏi gốc:
 - [ ] Chạy eval với PDF thật, chỉnh k / w / ngưỡng, ghi `docs/findings/eval-v1.md`
 - [ ] Luật code cho HTML / PHP (thẻ `<tr>`, `<td>`, `<?php`…): 26 trang của S20 hiện bị cổng trang loại thay vì thành `code` (findings/page-gate.md mục 4)
 - [ ] Chỉnh ngưỡng `high_exclusion` (TẠM 40%) và ngưỡng cổng theo trang
+- [ ] Tiêu chí 9 của M2 (báo oan câu gốc ≤ 1%) đang trượt ở seed tệ nhất: 1,6% (seed 20261207, mặc định `gap_fill` = `adjacent` khối ≥ 2, chủ dự án chấp nhận 2026-12-07). Chỉnh lại bộ lọc khuôn mẫu / lấp lỗ khi có PDF thật (findings/common-filter.md mục 8)
 - [ ] Benchmark số bài/giờ/worker; đề xuất cấu hình server
 - [ ] Test PDF độc hại / treo parser; worker non-root, giới hạn RAM
 - [ ] README triển khai + hướng dẫn tích hợp cho .NET

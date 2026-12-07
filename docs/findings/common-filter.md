@@ -92,3 +92,13 @@ Biến thể đo thêm bằng script eval (cài ở mục 7): **"kề đoạn"**
 - **"kề đoạn" khối ≥ 2:** so chéo như "kẹp" (0,10%, chỉ thêm 1 cặp `khuon` bị tính), vẫn cứu 7 `chep` (còn 4), nhưng câu gốc seed 20261207 **1,6%** (8/497): thêm **đúng 1** câu `khuon` so với "kẹp". Trượt ngưỡng 1,4%.
 - **Kết luận: giữ `sandwich`.** 11 cặp `chep` sót là câu ngắn (bước use-case, tiêu đề) đứng một mình (3 cặp S09↔S17) hoặc ở rìa đoạn chép (8 cặp S16↔S25). Đoạn chép đó vẫn bị phát hiện qua các câu dài: từ `chep` giữ 97,6%, 0 cặp mẫu chép biến mất, nên điểm tổng gần như không đổi.
 - Chế độ `adjacent` và `gap_fill_min_counted` (TẠM = 1) ở lại trong config để chỉnh lại khi có kho thật (M7). Mặc định không đổi nên `PIPELINE_VERSION` giữ m2.9; `make eval-plag` với mặc định cho file kết quả giống hệt lần đo m2.9.
+
+## 8. Chủ dự án duyệt (2026-12-07): mặc định `adjacent`, khối ≥ 2
+
+Mục 7 giữ "kẹp" theo luật dừng. Chủ dự án đổi: mặc định `gap_fill = adjacent`, `gap_fill_min_counted = 2`, chấp nhận 1 câu `khuon` báo oan thêm để cứu 7 cặp `chep`. `PIPELINE_VERSION` m2.10. Đo lại với mặc định (`make plag-set`, `make eval-plag`, `make cross-check`), số giống hệt dòng "kề đoạn khối ≥ 2" ở mục 7:
+
+| Mặc định m2.10 | `chep` bỏ | `khuon` bỏ | Báo oan so chéo (tc 10) | Trộn nguồn TB / thấp nhất | Nguyên văn TB | Báo oan câu gốc (tc 9) |
+|---|---|---|---|---|---|---|
+| `adjacent`, khối ≥ 2 | 4 | 297 | 0,10% | 92,4% / 89,5% | 99,6% | 0,0–1,6% (seed 20261207: 8/497) |
+
+Tiêu chí 9 (≤ 1%, TẠM) trượt ở seed 20261207 (8/497 = 1,6%) và sát ngưỡng ở 20261209 (5/497 = 1,006%); hai seed còn lại ≤ 0,9%. Luật "kẹp" cũng đã trượt ở 20261207 (1,4%). Để chỉnh lại ở M7 khi có PDF thật (PLAN M7).
