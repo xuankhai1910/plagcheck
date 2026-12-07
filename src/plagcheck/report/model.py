@@ -14,7 +14,7 @@ annotation ``[n]`` and bookmark "Đoạn trùng n" in the highlight file.
 
 from __future__ import annotations
 
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import datetime
 
@@ -36,6 +36,7 @@ LABELS = {MatchLabel.VERBATIM: "nguyên văn", MatchLabel.NEAR_VERBATIM: "gần 
 LEVELS = {Level.LOW: "thấp", Level.MEDIUM: "trung bình", Level.HIGH: "cao"}
 TENTHS = 1000  # percentages to 0.1 %
 EN_DASH = chr(0x2013)
+OTHER_ID = "other"  # source_id of the 'Nguồn khác' row
 
 
 @dataclass(frozen=True, slots=True)
@@ -62,6 +63,7 @@ class PairView:
 class PassageView:
     number: int
     source_id: str
+    source_label: str  # id, and the file name when known (id, en dash, name)
     color: str
     check_pages: tuple[int, int]
     source_pages: tuple[int, int]
@@ -73,18 +75,22 @@ class PassageView:
     @property
     def popup(self) -> str:
         return (
-            f"[{self.number}] Nguồn {self.source_id} · trang nguồn {_range(self.source_pages)} · "
-            f"{self.sim:.2f} · {LABELS[self.label]}"
+            f"[{self.number}] Nguồn {self.source_label} · "
+            f"trang nguồn {_range(self.source_pages)} · {self.sim:.2f} · {LABELS[self.label]}"
         )
 
 
 @dataclass(frozen=True, slots=True)
 class SourceView:
+    """A row of the source table: one source, or the 'Nguồn khác' group (``members`` > 1)."""
+
     source_id: str
+    label: str
     color: str
     words: int
     tenths: int  # share of the eligible words, in 0.1 %
     passages: int
+    members: int = 1
 
 
 @dataclass(frozen=True, slots=True)
@@ -193,14 +199,24 @@ def build(
     file_name: str,
     created: datetime,
     pipeline_version: str,
+    names: Mapping[str, str] | None = None,
 ) -> ReportData:
-    """Report of one check. ``layout`` is the check document's ``TokenWords``."""
+    """Report of one check. ``layout`` is the check document's ``TokenWords``; ``names``:
+    file name of a corpus id, shown next to it (report.pdf and highlight.pdf only)."""
+    names = names or {}
+
+    def shown(doc_id: str) -> str:
+        name = names.get(doc_id)
+        return f"{doc_id} {EN_DASH} {name}" if name else doc_id
+
     doc, st = result.document, result.stats
     common = set(st.common_sentences)
     boilerplate = set(st.boilerplate_matches)
     owner = attribution(doc, result.matches, common, settings, boilerplate)
-    palette = settings.report.palette
-    color = {s.source_id: palette[i % len(palette)] for i, s in enumerate(st.sources)}
+    palette, other = settings.report.palette, settings.report.other_color
+    # the largest sources get a color each, the others share the 'Nguồn khác' gray
+    named, grouped = st.sources[: len(palette)], st.sources[len(palette) :]
+    color = {s.source_id: palette[i] for i, s in enumerate(named)}
 
     raw: list[tuple[tuple[int, int], PassageView]] = []
     for passage in result.passages:
@@ -244,7 +260,8 @@ def build(
                 PassageView(
                     0,
                     passage.source_id,
-                    color.get(passage.source_id, palette[0]),
+                    shown(passage.source_id),
+                    color.get(passage.source_id, other),
                     (min(p.check_page for p in pairs), max(p.check_page for p in pairs)),
                     (min(p.source_page for p in pairs), max(p.source_page for p in pairs)),
                     sim,
@@ -257,26 +274,50 @@ def build(
     raw.sort(key=lambda kv: (kv[0], kv[1].source_id))
     passages = tuple(
         PassageView(
-            n, p.source_id, p.color, p.check_pages, p.source_pages, p.sim, p.label, p.pairs, p.words
+            n,
+            p.source_id,
+            p.source_label,
+            p.color,
+            p.check_pages,
+            p.source_pages,
+            p.sim,
+            p.label,
+            p.pairs,
+            p.words,
         )
         for n, (_, p) in enumerate(raw, start=1)
     )
 
     total = _tenths(st.matched_words, st.eligible_words)
-    shares = largest_remainder([s.words for s in st.sources], st.eligible_words, total)
     counts = {s.source_id: 0 for s in st.sources}
     for p in passages:
         counts[p.source_id] = counts.get(p.source_id, 0) + 1
+    rows = [
+        (s.source_id, shown(s.source_id), color[s.source_id], s.words, counts[s.source_id], 1)
+        for s in named
+    ]
+    if grouped:
+        rows.append(
+            (
+                OTHER_ID,
+                f"Nguồn khác ({len(grouped)} nguồn)",
+                other,
+                sum(s.words for s in grouped),
+                sum(counts[s.source_id] for s in grouped),
+                len(grouped),
+            )
+        )
+    shares = largest_remainder([row[3] for row in rows], st.eligible_words, total)
     sources = tuple(
-        SourceView(s.source_id, color[s.source_id], s.words, t, counts[s.source_id])
-        for s, t in zip(st.sources, shares, strict=True)
+        SourceView(i, lab, c, w, t, n, k)
+        for (i, lab, c, w, n, k), t in zip(rows, shares, strict=True)
     )
     verbatim, near = largest_remainder(
         [st.verbatim_words, st.near_verbatim_words], st.eligible_words, total
     )
     return ReportData(
         check_id=doc.doc_id,
-        file_name=file_name,
+        file_name=file_name if doc.doc_id not in names else shown(doc.doc_id),
         created=created,
         pipeline_version=pipeline_version,
         pages=doc.stats.pages,

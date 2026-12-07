@@ -138,6 +138,24 @@ def test_annotations_follow_the_report_numbers(data: ReportData, highlight: Path
     assert [t for t, _ in marks] == [f"Đoạn trùng {p.number}" for p in data.passages]
 
 
+def test_margin_numbers_sit_next_to_the_highlights(data: ReportData, highlight: Path) -> None:
+    marks, _ = read_highlight(highlight, "FreeText")
+    spans, _ = read_highlight(highlight)
+    assert sorted((m.title, m.page) for m in marks) == sorted((h.title, h.page) for h in spans)
+    for m in marks:
+        assert m.content == m.title
+        assert m.rect.within(m.page_width, m.page_height, tolerance=0)
+        # in the margin: left of every highlight of the page
+        assert all(m.rect.x1 <= h.rect.x0 for h in spans if h.page == m.page)
+    for page in {m.page for m in marks}:  # numbers never overlap
+        rects = [m.rect for m in marks if m.page == page]
+        for i, a in enumerate(rects):
+            for b in rects[i + 1 :]:
+                assert min(a.x1, b.x1) <= max(a.x0, b.x0) or min(a.bottom, b.bottom) <= max(
+                    a.top, b.top
+                )
+
+
 def test_annotation_boxes_lie_on_their_page(highlight: Path) -> None:
     annotations, _ = read_highlight(highlight)
     assert annotations
@@ -200,3 +218,67 @@ def test_report_pdf_renders_vietnamese(data: ReportData, tmp_path: Path) -> None
         "thiện",
     ]:
         assert word in words, word
+
+
+# ----------------------------------------------------------------------------- colors, names
+
+
+def _build(case: ReportCase, settings: Settings, names: dict[str, str] | None = None) -> ReportData:
+    return build(
+        case.result,
+        case.layout,
+        case.corpus.__getitem__,
+        settings,
+        "check.pdf",
+        datetime(2026, 12, 9, 9, 0),
+        PIPELINE_VERSION,
+        names,
+    )
+
+
+def test_the_default_palette_has_16_distinct_colors() -> None:
+    s = ReportSettings()
+    assert len(s.palette) >= 16
+    assert len({c.lower() for c in s.palette}) == len(s.palette)
+    assert s.other_color.lower() not in {c.lower() for c in s.palette}
+
+
+@pytest.mark.parametrize(
+    "change",
+    [{"palette": ("#ffd54f", "#FFD54F")}, {"other_color": "#ffd54f"}, {"palette": ("red",)}],
+)
+def test_palette_colors_are_distinct_hex(change: dict[str, object]) -> None:
+    with pytest.raises(ValueError, match="color"):
+        ReportSettings(**{**ReportSettings().model_dump(), **change})
+
+
+def test_no_two_displayed_sources_share_a_color(data: ReportData) -> None:
+    colors = [s.color for s in data.sources]
+    assert len(set(colors)) == len(colors)
+
+
+def test_sources_beyond_the_palette_are_grouped_in_gray(case: ReportCase) -> None:
+    report = ReportSettings(palette=("#ffd54f",))
+    one_color = case.settings.model_copy(update={"report": report})
+    data = _build(case, one_color)
+    first, other = data.sources  # A or B keeps the color, the smaller one is grouped
+    assert first.color == "#ffd54f" and first.members == 1
+    assert other.color == report.other_color and other.members == 1
+    assert other.label == "Nguồn khác (1 nguồn)"
+    assert len({s.color for s in data.sources}) == len(data.sources)
+    assert sum(s.tenths for s in data.sources) == data.total_tenths
+    assert sum(s.passages for s in data.sources) == len(data.passages)
+    grouped = {p.source_id for p in data.passages if p.color == report.other_color}
+    assert grouped and first.source_id not in grouped
+
+
+def test_file_names_are_shown_next_to_ids(case: ReportCase) -> None:
+    data = _build(case, case.settings, {"A": "giao-trinh-a.pdf", "Q": "bai-kiem-tra.pdf"})
+    dash = chr(0x2013)
+    a = next(s for s in data.sources if s.source_id == "A")
+    assert a.label == f"A {dash} giao-trinh-a.pdf"
+    assert next(s for s in data.sources if s.source_id == "B").label == "B"  # no name known
+    assert data.file_name == f"Q {dash} bai-kiem-tra.pdf"
+    p = next(p for p in data.passages if p.source_id == "A")
+    assert p.popup.startswith(f"[{p.number}] Nguồn A {dash} giao-trinh-a.pdf · trang nguồn ")
+    assert f"A {dash} giao-trinh-a.pdf" in render_html(data)

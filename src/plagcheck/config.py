@@ -489,19 +489,32 @@ class ReportSettings(_Group):
 
     palette: tuple[str, ...] = Field(
         (
-            "#ffd54f",
-            "#81d4fa",
-            "#a5d6a7",
-            "#f48fb1",
-            "#ce93d8",
-            "#ffab91",
-            "#80cbc4",
-            "#e6ee9c",
-            "#b0bec5",
-            "#bcaaa4",
+            "#ffd54f",  # yellow
+            "#4fc3f7",  # light blue
+            "#81c784",  # green
+            "#f06292",  # pink
+            "#ba68c8",  # purple
+            "#ff8a65",  # orange
+            "#4db6ac",  # teal
+            "#dce775",  # lime
+            "#9575cd",  # violet
+            "#e57373",  # red
+            "#64b5f6",  # blue
+            "#aed581",  # light green
+            "#ffb74d",  # amber
+            "#a1887f",  # brown
+            "#f8bbd0",  # light pink
+            "#80deea",  # cyan
         ),
         min_length=1,
-        description="Source colors (#rrggbb), in the order of the source table; reused cyclically.",
+        description="Source colors (#rrggbb), one per source in the order of the source table. "
+        "Sources beyond the palette are grouped as 'Nguồn khác' in other_color.",
+    )
+    other_color: str = Field(
+        "#bdbdbd", description="Color of the 'Nguồn khác' group (not in the palette)."
+    )
+    margin_number_size: float = Field(
+        7.0, gt=0, description="Font size of the [n] passage numbers in the highlight margin."
     )
     highlight_opacity: Ratio = Field(
         0.45, gt=0, le=1, description="Opacity of the highlight annotations. TẠM."
@@ -520,13 +533,15 @@ class ReportSettings(_Group):
         "most this many word heights. TẠM.",
     )
 
-    @field_validator("palette")
-    @classmethod
-    def _hex(cls, v: tuple[str, ...]) -> tuple[str, ...]:
-        for color in v:
+    @model_validator(mode="after")
+    def _colors(self) -> Self:
+        for color in (*self.palette, self.other_color):
             if len(color) != 7 or color[0] != "#" or not all(c in _HEX for c in color[1:].lower()):
                 raise ValueError(f"not a #rrggbb color: {color!r}")
-        return v
+        lower = [c.lower() for c in self.palette]
+        if len(set(lower)) != len(lower) or self.other_color.lower() in lower:
+            raise ValueError("palette colors must differ from each other and from other_color")
+        return self
 
 
 _HEX = frozenset("0123456789abcdef")

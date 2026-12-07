@@ -376,9 +376,10 @@ def check_local(
         json_out.parent.mkdir(parents=True, exist_ok=True)
         json_out.write_text(json.dumps(data, ensure_ascii=False, indent=1), encoding="utf-8")
     if out is not None:
-        # a corpus sample is shown by its id, never by file name (AGENTS.md §2.6)
-        name = f"{check_id}.pdf" if file.name in known else file.name
-        write_outputs(out, file, name, data, result, layout, retriever, settings)
+        # report.pdf / highlight.pdf show "id, file name" (owner, 2026-12-07); they are
+        # outputs like stdout, never logs, docs or commits (AGENTS.md §2.6)
+        names = {i: n for n, i in known.items()} | assigned
+        write_outputs(out, file, file.name, data, result, layout, retriever, settings, names)
         if not quiet:
             typer.echo(
                 f"Đã ghi: {out / 'result.json'}, {out / 'report.pdf'}, {out / 'highlight.pdf'}"
@@ -394,15 +395,24 @@ def write_outputs(
     layout: TokenWords,
     retriever: InMemoryRetriever,
     settings: Settings,
+    names: dict[str, str] | None = None,
 ) -> None:
-    """result.json, report.pdf and highlight.pdf of one check into ``out``."""
+    """result.json, report.pdf and highlight.pdf of one check into ``out``; ``names``: file
+    name of each corpus id, shown next to it in the two PDFs."""
     from plagcheck.report.highlight_pdf import write_highlight
     from plagcheck.report.model import build
     from plagcheck.report.report_pdf import write_report
 
     out.mkdir(parents=True, exist_ok=True)
     report = build(
-        result, layout, retriever.document, settings, name, datetime.now(), PIPELINE_VERSION
+        result,
+        layout,
+        retriever.document,
+        settings,
+        name,
+        datetime.now(),
+        PIPELINE_VERSION,
+        names,
     )
     # passages numbered in report.pdf / highlight.pdf (with at least one credited word)
     data = {**data, "report_passages": len(report.passages)}

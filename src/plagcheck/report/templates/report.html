@@ -24,7 +24,8 @@
   .level.low { background: #c8e6c9; } .level.medium { background: #ffe0b2; } .level.high { background: #ffcdd2; }
   table.sources th { border-bottom: 0.6pt solid #888; }
   table.sources td { border-bottom: 0.3pt solid #ddd; }
-  table.sources td.num, table.sources th.num { text-align: right; }
+  table.sources td.num, table.sources th.num { text-align: right; white-space: nowrap; width: 1%; }
+  table.sources tr, table.info tr, table.pair tr { page-break-inside: avoid; break-inside: avoid; }
   .swatch { display: inline-block; width: 4mm; height: 3mm; border: 0.3pt solid #777; vertical-align: middle; margin-right: 1.5mm; }
   .passage { margin-top: 4mm; page-break-inside: auto; }
   .phead { background: #f2f2f2; padding: 1.2mm 2mm; border-left: 2.5mm solid; font-weight: bold; }
@@ -77,7 +78,7 @@
   {% for s in r.sources %}
   <tr>
     <td><span class="swatch" style="background: {{ s.color }}"></span></td>
-    <td>{{ s.source_id }}</td>
+    <td>{{ s.label }}</td>
     <td class="num">{{ s.words }}</td>
     <td class="num">{{ s.tenths | pct }}</td>
     <td class="num">{{ s.passages }}</td>
@@ -94,7 +95,7 @@
 <div class="note">Từ được tô là từ trùng được tính điểm. Số thứ tự [n] trùng với ghi chú [n] và bookmark "Đoạn trùng n" trong highlight.pdf.</div>
 {% for p in r.passages %}
 <div class="passage">
-  <div class="phead" style="border-color: {{ p.color }}">[{{ p.number }}] Nguồn {{ p.source_id }}
+  <div class="phead" style="border-color: {{ p.color }}">[{{ p.number }}] Nguồn {{ p.source_label }}
     <span class="meta">· trang bài {{ p.check_pages | pages }} ↔ trang nguồn {{ p.source_pages | pages }} · độ giống {{ "%.2f" | format(p.sim) }} · {{ p.label | label }}</span>
   </div>
   <table class="pair">

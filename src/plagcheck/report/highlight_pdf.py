@@ -83,16 +83,52 @@ def write_highlight(
                 annot.set_info(title=f"[{p.number}]", content=p.popup, subject="plagcheck")
                 annot.update()
                 written.append(
-                    Highlight(
-                        p.number,
-                        page_no,
-                        tuple(BBox(r.x0, r.y0, r.x1, r.y1) for r in rects),
-                    )
+                    Highlight(p.number, page_no, tuple(BBox(r.x0, r.y0, r.x1, r.y1) for r in rects))
                 )
             toc.append([1, f"Đoạn trùng {p.number}", first_page])
+        _margin_numbers(doc, written, {p.number: p.color for p in passages}, settings)
         doc.set_toc(toc)
         doc.save(out, garbage=1, deflate=True)
     return written
+
+
+def _margin_numbers(
+    doc: pymupdf.Document, written: Sequence[Highlight], colors: dict[int, str], s: ReportSettings
+) -> None:
+    """``[n]`` in the left margin, level with the first highlighted line of each passage on a
+    page: left of every highlight of that page (the text margin, so a passage starting
+    mid-line does not cover text); numbers on one line shift left. Free-text annotations: the
+    page content is not changed."""
+    left: dict[int, float] = {}
+    for h in written:
+        x0 = min(r.x0 for r in h.rects)
+        left[h.page] = min(left.get(h.page, x0), x0)
+    placed: dict[int, list[pymupdf.Rect]] = {}
+    for h in written:
+        page = doc[h.page - 1]
+        first = min(h.rects, key=lambda r: (r.top, r.x0))
+        width = s.margin_number_size * (len(str(h.number)) + 2) * 0.6 + 4
+        height = s.margin_number_size * 1.6
+        x1 = left[h.page] - 6
+        rect = pymupdf.Rect(x1 - width, first.top, x1, first.top + height)
+        for other in placed.get(h.page, []):
+            if rect.intersects(other):
+                rect = pymupdf.Rect(other.x0 - 2 - width, rect.y0, other.x0 - 2, rect.y1)
+        rect &= page.rect
+        if rect.is_empty or rect.width < width - 0.5:
+            continue  # no room left in the margin
+        placed.setdefault(h.page, []).append(rect)
+        annot = page.add_freetext_annot(
+            rect,
+            f"[{h.number}]",
+            fontsize=s.margin_number_size,
+            fontname="Helv",
+            text_color=(0, 0, 0),
+            fill_color=_rgb(colors[h.number]),
+            align=pymupdf.TEXT_ALIGN_CENTER,
+        )
+        annot.set_info(title=f"[{h.number}]", content=f"[{h.number}]", subject="plagcheck-number")
+        annot.update()
 
 
 @dataclass(frozen=True, slots=True)
@@ -107,13 +143,16 @@ class WrittenAnnotation:
     page_height: float
 
 
-def read_highlight(path: Path) -> tuple[list[WrittenAnnotation], list[tuple[str, int]]]:
-    """Highlight annotations and bookmarks (title, page) of a PDF."""
+def read_highlight(
+    path: Path, kind: str = "Highlight"
+) -> tuple[list[WrittenAnnotation], list[tuple[str, int]]]:
+    """Annotations of ``kind`` (``Highlight``; ``FreeText``: margin numbers) and bookmarks
+    (title, page) of a PDF."""
     annotations: list[WrittenAnnotation] = []
     with pymupdf.open(path) as doc:
         for page in doc:
             for annot in page.annots():
-                if annot.type[1] != "Highlight":
+                if annot.type[1] != kind:
                     continue
                 r = annot.rect
                 annotations.append(
