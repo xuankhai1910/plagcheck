@@ -31,6 +31,7 @@ from plagcheck.engine.models import (
 )
 from plagcheck.engine.pipeline import check_document, index_corpus_file, index_pdf
 from plagcheck.engine.retrieval import InMemoryRetriever
+from plagcheck.engine.scoring import counted
 
 app = typer.Typer(add_completion=False, no_args_is_help=True)
 log = structlog.get_logger(__name__)
@@ -129,8 +130,8 @@ def _pages(pages: list[int]) -> str:
     return str(lo) if lo == hi else f"{lo}{EN_DASH}{hi}"
 
 
-def _counted(passage: Passage, common: set[int]) -> list[Match]:
-    return [m for m in passage.matches if m.check_sentence not in common]
+def _counted(passage: Passage, common: set[int], boilerplate: set[tuple[int, str]]) -> list[Match]:
+    return counted(passage.matches, common, boilerplate)
 
 
 def to_json(
@@ -138,6 +139,7 @@ def to_json(
 ) -> dict[str, Any]:
     doc, st = result.document, result.stats
     common = set(st.common_sentences)
+    boilerplate = set(st.boilerplate_matches)
 
     def match(m: Match) -> dict[str, Any]:
         q, s = doc.sentences[m.check_sentence], retriever.document(m.source_id)
@@ -153,6 +155,7 @@ def to_json(
             "sim": round(m.sim, 4),
             "label": m.label.value,
             "common": m.check_sentence in common,
+            "boilerplate": (m.check_sentence, m.source_id) in boilerplate,
         }
 
     return {
@@ -193,11 +196,19 @@ def to_json(
             for s in st.sources
         ],
         "passages": [
-            {"source_id": p.source_id, "matches": [match(m) for m in _counted(p, common)]}
+            {
+                "source_id": p.source_id,
+                "matches": [match(m) for m in _counted(p, common, boilerplate)],
+            }
             for p in result.passages
-            if _counted(p, common)
+            if _counted(p, common, boilerplate)
         ],
         "common": [match(m) for m in result.matches if m.check_sentence in common],
+        "boilerplate": [
+            match(m)
+            for m in result.matches
+            if (m.check_sentence, m.source_id) in boilerplate and m.check_sentence not in common
+        ],
         "seconds": {k: round(v, 3) for k, v in result.seconds.items()},
     }
 
@@ -255,6 +266,13 @@ def render(data: dict[str, Any]) -> str:
     if data["common"]:
         out += ["", f"Câu phổ biến, không tính vào % ({len(data['common'])} cặp):"]
         for m in data["common"]:
+            out.append(
+                f"    trang {m['check_page']} ↔ {m['source_id']} trang {m['source_page']}: "
+                f"{m['check_text']}"
+            )
+    if data["boilerplate"]:
+        out += ["", f"Câu khuôn mẫu, không tính vào % ({len(data['boilerplate'])} cặp):"]
+        for m in data["boilerplate"]:
             out.append(
                 f"    trang {m['check_page']} ↔ {m['source_id']} trang {m['source_page']}: "
                 f"{m['check_text']}"

@@ -119,10 +119,14 @@ class DocResult:
         return self.engine_coverage - self.truth_coverage
 
 
-def owners(matches: Sequence[Match], common: Sequence[int]) -> dict[tuple[int, int], Match]:
+def owners(
+    matches: Sequence[Match],
+    common: Sequence[int],
+    boilerplate: Sequence[tuple[int, str]] = (),
+) -> dict[tuple[int, int], Match]:
     """Best counted match of every matched check token, as in ``scoring.score``."""
     owner: dict[tuple[int, int], Match] = {}
-    for m in sorted(counted(matches, common), key=lambda m: (-m.sim, m.source_id)):
+    for m in sorted(counted(matches, common, boilerplate), key=lambda m: (-m.sim, m.source_id)):
         for offset in m.matched:
             owner.setdefault((m.check_sentence, offset), m)
     return owner
@@ -160,7 +164,9 @@ def evaluate(
     eligible = {i for i, s in enumerate(ex.doc.sentences) if len(s.tokens) >= minimum}
     owner = {
         key: m
-        for key, m in owners(result.matches, result.stats.common_sentences).items()
+        for key, m in owners(
+            result.matches, result.stats.common_sentences, result.stats.boilerplate_matches
+        ).items()
         if key[0] in eligible
     }
     al = align(spec, ex)

@@ -19,9 +19,11 @@ import structlog
 
 from plagcheck.config import Settings
 from plagcheck.engine.align import align_candidate, merge_passages
+from plagcheck.engine.boilerplate import Rules, boilerplate_matches, tags
 from plagcheck.engine.extract.quality import extract_checked
 from plagcheck.engine.fingerprint import fingerprints, shingle_hash
 from plagcheck.engine.models import (
+    Boilerplate,
     CheckResult,
     CodeDetection,
     DocumentStats,
@@ -49,7 +51,8 @@ log = structlog.get_logger(__name__)
 # m2.6: code by content
 # m2.7: a front-matter heading starts with a capital (no sample changes zone)
 # m2.8: per-page gate (zone unreadable)
-PIPELINE_VERSION = "m2.8"
+# m2.9: boilerplate tags on indexed sentences
+PIPELINE_VERSION = "m2.9"
 
 
 def matched_zones(settings: Settings) -> frozenset[Zone]:
@@ -60,19 +63,21 @@ def matched_zones(settings: Settings) -> frozenset[Zone]:
 
 
 def _sentence(
-    sentence: Sentence, index_of: dict[Token, int], result: ExtractionResult
+    sentence: Sentence, index_of: dict[Token, int], result: ExtractionResult, rules: Rules
 ) -> IndexedSentence:
     words: list[int] = []
     for token in sentence.tokens:
         words.extend(i for i in token.words if i not in words)
     tokens = tuple(t.text for t in sentence.tokens)
+    text = " ".join(result.words[i].text for i in words)
     return IndexedSentence(
         positions=tuple(index_of[t] for t in sentence.tokens),
         tokens=tokens,
         page=result.words[sentence.tokens[0].words[0]].page,
         zone=sentence.zone,
         sent_hash=shingle_hash(tokens),
-        text=" ".join(result.words[i].text for i in words),
+        text=text,
+        boilerplate=tags(text, len(tokens), rules),
     )
 
 
@@ -83,7 +88,8 @@ def index_document(doc_id: str, result: ExtractionResult, settings: Settings) ->
     sentences = segment(tokens, result.lines, labels.zones)
     index_of = {t: i for i, t in enumerate(tokens)}
     zones = matched_zones(settings)
-    matched = tuple(_sentence(s, index_of, result) for s in sentences if s.zone in zones)
+    rules = Rules.of(settings.boilerplate)
+    matched = tuple(_sentence(s, index_of, result, rules) for s in sentences if s.zone in zones)
     stream = [t for s in matched for t in s.tokens]
     positions = [p for s in matched for p in s.positions]
     by_zone: Counter[Zone] = Counter()
@@ -129,7 +135,15 @@ def document_to_dict(doc: IndexedDocument) -> dict[str, Any]:
             "pages_unreadable": st.pages_unreadable,
         },
         "sentences": [
-            [list(s.positions), list(s.tokens), s.page, s.zone.value, s.sent_hash, s.text]
+            [
+                list(s.positions),
+                list(s.tokens),
+                s.page,
+                s.zone.value,
+                s.sent_hash,
+                s.text,
+                sorted(b.value for b in s.boilerplate),
+            ]
             for s in doc.sentences
         ],
         "fingerprints": [[fp.hash, fp.pos] for fp in doc.fingerprints],
@@ -149,8 +163,16 @@ def document_from_dict(data: dict[str, Any], doc_id: str | None = None) -> Index
         pages_unreadable=st["pages_unreadable"],
     )
     sentences = tuple(
-        IndexedSentence(tuple(pos), tuple(tok), page, Zone(zone), sent_hash, text)
-        for pos, tok, page, zone, sent_hash, text in data["sentences"]
+        IndexedSentence(
+            tuple(pos),
+            tuple(tok),
+            page,
+            Zone(zone),
+            sent_hash,
+            text,
+            frozenset(Boilerplate(b) for b in kinds),
+        )
+        for pos, tok, page, zone, sent_hash, text, kinds in data["sentences"]
     )
     fps = tuple(Fingerprint(h, p) for h, p in data["fingerprints"])
     return IndexedDocument(doc_id or data["doc_id"], sentences, fps, stats)
@@ -191,7 +213,8 @@ def check_document(
         for i in with_matches
         if retriever.sentence_df(check.sentences[i].sent_hash, exclude) >= common_min
     }
-    stats = score(check, matches, passages, common, matched_zones(settings), settings)
+    boilerplate = boilerplate_matches(check, matches, retriever.document, common, settings)
+    stats = score(check, matches, passages, common, matched_zones(settings), settings, boilerplate)
     seconds["score"] = time.perf_counter() - start
     result = CheckResult(
         document=check,
@@ -210,6 +233,7 @@ def check_document(
         matches=len(matches),
         passages=len(passages),
         common_sentences=len(stats.common_sentences),
+        boilerplate_matches=len(stats.boilerplate_matches),
         word_coverage=round(stats.word_coverage, 4),
         sentence_ratio=round(stats.sentence_ratio, 4),
         level=stats.level.value,
@@ -224,7 +248,8 @@ def check_document(
 
 def index_key(pdf: Path, settings: Settings) -> str:
     """Cache key of an indexed corpus file: its bytes, the pipeline version and every setting
-    that changes the index (extraction, gate, zones, fingerprint, matched zones)."""
+    that changes the index (extraction, gate, zones, fingerprint, matched zones, boilerplate
+    tags; not the boilerplate switches, which apply when scoring)."""
     digest = hashlib.sha256(pdf.read_bytes()).hexdigest()
     params = {
         "version": PIPELINE_VERSION,
@@ -234,6 +259,7 @@ def index_key(pdf: Path, settings: Settings) -> str:
         "zones": settings.zones.model_dump(mode="json"),
         "fingerprint": settings.fingerprint.model_dump(mode="json"),
         "include_captions": settings.filters.include_captions,
+        "boilerplate": settings.boilerplate.index_part(),
     }
     blob = json.dumps(params, sort_keys=True).encode("utf-8")
     return f"{digest}-{hashlib.sha256(blob).hexdigest()[:16]}"

@@ -344,6 +344,16 @@ class Fingerprint:
     pos: int
 
 
+class Boilerplate(StrEnum):
+    """Boilerplate kinds of a sentence (M2 task 13): a match on one is listed, not counted,
+    when its switch is on (``Settings.boilerplate``)."""
+
+    TOC = "toc"  # table-of-contents line that reached the matched zone (dot leaders)
+    HEADING = "heading"  # short numbered / chapter / all-capitals title
+    USE_CASE = "use_case"  # step or field of a use-case specification
+    THANKS = "thanks"  # acknowledgement or declaration
+
+
 @dataclass(frozen=True, slots=True)
 class IndexedSentence:
     """A sentence ready for matching. ``text`` is the original words, for display only: it never
@@ -355,6 +365,7 @@ class IndexedSentence:
     zone: Zone
     sent_hash: int  # xxh64 of the normalized tokens joined by spaces
     text: str
+    boilerplate: frozenset[Boilerplate] = frozenset()  # tags, set when the sentence is indexed
 
     def __post_init__(self) -> None:
         if not self.tokens or len(self.tokens) != len(self.positions):
@@ -453,9 +464,11 @@ class CheckStats:
     """Scores of one check. Counts only, never text (AGENTS.md §6).
 
     ``excluded`` counts tokens left out of the score: every zone that is not matched (by zone
-    name), ``short_sentences`` and ``common_sentences``. ``excluded_ratio``: the tokens of each
-    zone that is not matched over every token of the document; ``high_exclusion`` when their sum
-    is above ``scoring.high_exclusion_above`` (a report must say most of the text was not compared).
+    name), ``short_sentences``, ``common_sentences`` and ``boilerplate_sentences`` (check
+    sentences whose every match is boilerplate; they stay in the denominators, like common
+    sentences). ``excluded_ratio``: the tokens of each zone that is not matched over every token
+    of the document; ``high_exclusion`` when their sum is above ``scoring.high_exclusion_above``
+    (a report must say most of the text was not compared).
     """
 
     eligible_sentences: int
@@ -472,6 +485,8 @@ class CheckStats:
     excluded: dict[str, int]
     excluded_ratio: dict[str, float]
     high_exclusion: bool
+    # (check sentence, source id) of matches not counted as boilerplate (Settings.boilerplate)
+    boilerplate_matches: tuple[tuple[int, str], ...] = ()
 
 
 @dataclass(frozen=True, slots=True)

@@ -5,8 +5,8 @@ Eligible: matched-zone sentences of at least ``min_sentence_tokens`` tokens. A w
 an eligible sentence is covered when it lies in the LCS of a counted match; it is attributed to
 the covering match with the highest similarity (ties: the smaller source id), so the per-source
 word counts add up exactly to the covered words. Matches on ``common`` sentences (sentence DF at
-or above ``filters.sentence_df_common_min``) are listed but not counted. ``common`` sentences
-stay in the denominators.
+or above ``filters.sentence_df_common_min``) and ``boilerplate`` matches (``engine.boilerplate``)
+are listed but not counted. Their sentences stay in the denominators.
 """
 
 from __future__ import annotations
@@ -35,9 +35,18 @@ def level(coverage: float, settings: Settings) -> Level:
     return Level.MEDIUM
 
 
-def counted(matches: Sequence[Match], common: Collection[int]) -> list[Match]:
-    """Matches that count toward the scores: not on a common sentence."""
-    return [m for m in matches if m.check_sentence not in common]
+def counted(
+    matches: Sequence[Match],
+    common: Collection[int],
+    boilerplate: Collection[tuple[int, str]] = (),
+) -> list[Match]:
+    """Matches that count toward the scores: not on a common sentence, not boilerplate
+    (``(check sentence, source id)`` of ``boilerplate.boilerplate_matches``)."""
+    return [
+        m
+        for m in matches
+        if m.check_sentence not in common and (m.check_sentence, m.source_id) not in boilerplate
+    ]
 
 
 def score(
@@ -47,6 +56,7 @@ def score(
     common: Collection[int],
     matched_zones: Collection[Zone],
     settings: Settings,
+    boilerplate: Collection[tuple[int, str]] = (),
 ) -> CheckStats:
     minimum = settings.align.min_sentence_tokens
     eligible = [i for i, s in enumerate(check.sentences) if len(s.tokens) >= minimum]
@@ -54,7 +64,7 @@ def score(
     eligible_words = sum(len(check.sentences[i].tokens) for i in eligible)
 
     owner: dict[tuple[int, int], Match] = {}
-    for m in sorted(counted(matches, common), key=lambda m: (-m.sim, m.source_id)):
+    for m in sorted(counted(matches, common, boilerplate), key=lambda m: (-m.sim, m.source_id)):
         if m.check_sentence not in eligible_set:
             continue
         for offset in m.matched:
@@ -69,7 +79,7 @@ def score(
         by_label[m.label] += 1
     passage_count: Counter[str] = Counter()
     for p in passages:
-        if any(m.check_sentence not in common for m in p.matches):
+        if counted(p.matches, common, boilerplate):
             passage_count[p.source_id] += 1
 
     def share(n: int) -> float:
@@ -88,6 +98,11 @@ def score(
         len(s.tokens) for i, s in enumerate(check.sentences) if i not in eligible_set
     )
     excluded["common_sentences"] = sum(len(check.sentences[i].tokens) for i in common_ids)
+    with_counted = {m.check_sentence for m in counted(matches, common, boilerplate)}
+    only_boilerplate = {i for i, _ in boilerplate} - with_counted - set(common_ids)
+    excluded["boilerplate_sentences"] = sum(
+        len(check.sentences[i].tokens) for i in only_boilerplate & eligible_set
+    )
     total = check.stats.tokens
     excluded_ratio = {
         z.value: n / total
@@ -110,4 +125,5 @@ def score(
         excluded=excluded,
         excluded_ratio=excluded_ratio,
         high_exclusion=sum(excluded_ratio.values()) > settings.scoring.high_exclusion_above,
+        boilerplate_matches=tuple(sorted(boilerplate)),
     )

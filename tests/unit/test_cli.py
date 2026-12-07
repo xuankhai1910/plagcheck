@@ -62,7 +62,8 @@ def test_check_prints_scores_pairs_and_ids_only(workspace: Path) -> None:
     assert "Bài kiểm tra: CHECK" in out
     assert "Kho: 2 tài liệu được so" in out
     assert "C02 SCANNED_PDF" in out  # rejected corpus file, shown by id
-    assert "word_coverage 100.0%" in out
+    assert "word_coverage " in out
+    assert "Câu khuôn mẫu, không tính vào %" in out  # the acknowledgement and headings
     assert "S05:" in out and "C01:" in out
     assert "Bài:" in out and "Nguồn:" in out  # sentence pairs, with text
     for secret in ("Nguyen", "Tran", "Le C", "2012345"):
@@ -71,7 +72,10 @@ def test_check_prints_scores_pairs_and_ids_only(workspace: Path) -> None:
     assert new_ids == "C01\tLe C.pdf\nC02\tTran Thi B 2054321.pdf\n"
 
     data = json.loads((workspace / "r.json").read_text(encoding="utf-8"))
-    assert data["summary"]["word_coverage"] == 1.0
+    s = data["summary"]
+    assert data["boilerplate"] and all(m["boilerplate"] for m in data["boilerplate"])
+    # every eligible word is either counted or on a boilerplate sentence
+    assert s["matched_words"] + s["excluded_tokens"]["boilerplate_sentences"] == s["eligible_words"]
     assert data["document"]["code_detection"] == "font"
     pair = data["passages"][0]["matches"][0]
     assert {"check_page", "source_id", "source_page", "sim", "label", "check_text"} <= set(pair)

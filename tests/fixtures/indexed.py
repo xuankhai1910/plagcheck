@@ -5,6 +5,7 @@ from __future__ import annotations
 from collections.abc import Sequence
 
 from plagcheck.config import Settings
+from plagcheck.engine.boilerplate import Rules, tags
 from plagcheck.engine.fingerprint import fingerprints, shingle_hash
 from plagcheck.engine.models import (
     CodeDetection,
@@ -25,7 +26,9 @@ def make_doc(
     page_size: int = 10,
     settings: Settings = SETTINGS,
 ) -> IndexedDocument:
-    """One body sentence per item (a string is split on spaces); ``page_size`` sentences a page."""
+    """One body sentence per item (a string is split on spaces); ``page_size`` sentences a page.
+    Boilerplate tags as the pipeline sets them (the text is the tokens joined by spaces)."""
+    rules = Rules.of(settings.boilerplate)
     built: list[IndexedSentence] = []
     pos = 0
     for n, sentence in enumerate(sentences):
@@ -38,6 +41,7 @@ def make_doc(
                 zone=Zone.BODY,
                 sent_hash=shingle_hash(tokens),
                 text=" ".join(tokens),
+                boilerplate=tags(" ".join(tokens), len(tokens), rules),
             )
         )
         pos += len(tokens)

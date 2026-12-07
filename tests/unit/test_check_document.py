@@ -90,16 +90,25 @@ def test_logs_have_counts_but_no_text() -> None:
 
 # ----------------------------------------------------------------------------- PDFs and cache
 
+NO_BOILERPLATE = SETTINGS.model_copy(
+    update={
+        "boilerplate": SETTINGS.boilerplate.model_copy(
+            update={"toc": False, "heading": False, "use_case": False, "thanks": False}
+        )
+    }
+)
+
 
 def test_latex_and_word_versions_of_a_thesis_match_sentence_for_sentence(
     synthetic_pdfs: dict[str, Path],
 ) -> None:
-    """LaTeX output has no space characters; tokens still line up with the Word version."""
+    """LaTeX output has no space characters; tokens still line up with the Word version.
+    Boilerplate filtering is off: every sentence must count, the acknowledgement included."""
     retriever = InMemoryRetriever(
         [index_pdf(synthetic_pdfs["word_style"], "W", SETTINGS)], SETTINGS.retrieval
     )
     check = index_pdf(synthetic_pdfs["latex_style"], "Q", SETTINGS)
-    result = check_document(check, retriever, SETTINGS)
+    result = check_document(check, retriever, NO_BOILERPLATE)
     assert result.stats.word_coverage == 1.0
     source = retriever.document("W")
     for m in result.matches:

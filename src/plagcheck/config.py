@@ -326,6 +326,106 @@ class FilterSettings(_Group):
     include_captions: bool = Field(False, description="Also match the caption zone. TẠM.")
 
 
+class BoilerplateSettings(_Group):
+    """Boilerplate sentences: matched and listed, not counted (M2 task 13, DECISIONS 2026-12-07).
+
+    Every sentence is tagged when it is indexed (the phrase lists below are part of the index);
+    the switches apply when a check is scored. Table-of-contents and heading tags count on
+    either side of a match (check or source sentence); use-case and acknowledgement tags on the
+    check sentence only. ``gap_fill``: a boilerplate match between two counted matches of the
+    same source, in one run of check sentences at most ``align.merge_max_gap_sentences`` apart,
+    counts after all.
+    """
+
+    toc: bool = Field(True, description="Filter matches on table-of-contents lines (dot leaders).")
+    heading: bool = Field(True, description="Filter matches on section headings.")
+    use_case: bool = Field(True, description="Filter matches on use-case steps and fields.")
+    thanks: bool = Field(True, description="Filter matches on acknowledgements / declarations.")
+    gap_fill: bool = Field(
+        True, description="Count a filtered match lying inside a run of counted matches."
+    )
+    toc_min_leader_dots: PositiveInt = Field(
+        4, description="Dots (or 2 ellipses) in a row that make a table-of-contents line."
+    )
+    heading_max_tokens: PositiveInt = Field(20, description="Longest heading, in tokens.")
+    heading_min_caps_letters: PositiveInt = Field(
+        2, description="An all-capitals heading has at least this many letters."
+    )
+    heading_words: tuple[str, ...] = Field(
+        ("chương", "phần", "chapter", "part"),
+        description="A heading may start with one of these words (case ignored).",
+    )
+    use_case_max_tokens: PositiveInt = Field(
+        25, description="Longest use-case step or field, in tokens."
+    )
+    use_case_actors: tuple[str, ...] = Field(
+        (
+            "hệ thống",
+            "admin",
+            "quản trị viên",
+            "người dùng",
+            "người sử dụng",
+            "khách hàng",
+            "nhân viên",
+            "actor",
+            "tác nhân",
+        ),
+        description="Subjects that start a use-case step (after an optional step number).",
+    )
+    use_case_auxiliaries: tuple[str, ...] = Field(
+        ("sẽ",), description="Optional words between the subject and the verb of a step."
+    )
+    use_case_verbs: tuple[str, ...] = Field(
+        (
+            "hiển thị",
+            "hiện",
+            "kiểm tra",
+            "chọn",
+            "nhập",
+            "yêu cầu",
+            "xác nhận",
+            "lưu",
+            "thông báo",
+            "cập nhật",
+            "nhấn",
+            "click",
+            "gửi",
+            "đăng nhập",
+            "đăng ký",
+            "tìm kiếm",
+            "xóa",
+            "xoá",
+            "sửa",
+            "thêm",
+            "điền",
+            "truy cập",
+        ),
+        description="Verbs of a use-case step (case ignored).",
+    )
+    use_case_fields: tuple[str, ...] = Field(
+        (
+            "use case",
+            "use-case",
+            "usecase",
+            "trạng thái của hệ thống",
+            "luồng sự kiện",
+            "điều kiện trước",
+            "điều kiện sau",
+            "điều kiện tiên quyết",
+        ),
+        description="Phrases of a use-case field anywhere in a short sentence (case ignored).",
+    )
+    thanks_phrases: tuple[str, ...] = Field(
+        ("cảm ơn", "cám ơn", "cam đoan"),
+        description="Acknowledgement / declaration phrases anywhere in a sentence (case ignored).",
+    )
+
+    def index_part(self) -> dict[str, object]:
+        """The settings that change the tags stored in the index (not the switches)."""
+        switches = {"toc", "heading", "use_case", "thanks", "gap_fill"}
+        return self.model_dump(mode="json", exclude=switches)
+
+
 class ScoringSettings(_Group):
     """Alert levels on word_coverage (ARCHITECTURE.md §4.5)."""
 
@@ -414,6 +514,7 @@ class Settings(BaseSettings):
     retrieval: RetrievalSettings = Field(default_factory=RetrievalSettings)
     align: AlignSettings = Field(default_factory=AlignSettings)
     filters: FilterSettings = Field(default_factory=FilterSettings)
+    boilerplate: BoilerplateSettings = Field(default_factory=BoilerplateSettings)
     scoring: ScoringSettings = Field(default_factory=ScoringSettings)
     retention: RetentionSettings = Field(default_factory=RetentionSettings)
     webhook: WebhookSettings = Field(default_factory=WebhookSettings)
