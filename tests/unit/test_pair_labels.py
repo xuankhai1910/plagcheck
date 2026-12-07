@@ -8,6 +8,7 @@ import pytest
 
 from eval.cross_check import (
     PLAIN,
+    ConflictingLabelsError,
     LabelPassage,
     Pair,
     Run,
@@ -137,11 +138,23 @@ def test_passages_are_matched_by_id_in_any_order() -> None:
         LabelPassage("S01", "S02", ((0, 1), (2, 3))),
         LabelPassage("S02", "S01", ((1, 0),)),
     ]
-    labelled = [("D002", "S02", "S01", 1, KHUON), ("D001", "S01", "S02", 2, CHEP)]
+    labelled = [("D002", "S02", "S01", 1, CHEP), ("D001", "S01", "S02", 2, CHEP)]
     rows = labels_from_passages(found, labelled, DOCS)
-    assert [(r.passage, r.label) for r in rows] == [("D001", CHEP), ("D001", CHEP), ("D002", KHUON)]
+    assert [(r.passage, r.label) for r in rows] == [("D001", CHEP), ("D001", CHEP), ("D002", CHEP)]
     with pytest.raises(StalePassagesError):  # an id twice
         labels_from_passages(found, [labelled[1], labelled[1]], DOCS)
+
+
+def test_opposite_labels_on_one_sentence_pair_are_refused() -> None:
+    """The two directions of a pair of samples are two passages: a sentence pair in both must
+    not get chep from one and khuon from the other (the lookup would pick one by file order)."""
+    found = [
+        LabelPassage("S01", "S02", ((0, 1), (2, 3))),
+        LabelPassage("S02", "S01", ((1, 0),)),  # the pair (S01 0, S02 1) again
+    ]
+    labelled = [("D001", "S01", "S02", 2, CHEP), ("D002", "S02", "S01", 1, KHUON)]
+    with pytest.raises(ConflictingLabelsError, match="D001, D002"):
+        labels_from_passages(found, labelled, DOCS)
 
 
 def test_drafts_round_trip_and_never_count_as_labels(tmp_path: Path) -> None:

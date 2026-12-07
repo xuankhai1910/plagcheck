@@ -69,6 +69,7 @@ from plagcheck.engine.scoring import score
 
 log = structlog.get_logger()
 EXIT_OK = 0
+EXIT_CONFLICTING_LABELS = 6  # a sentence pair gets chep and khuon (labels_from_passages)
 
 # ----------------------------------------------------------------------------- sentence kinds
 
@@ -568,6 +569,11 @@ class StalePassagesError(ValueError):
     """The labelled passages file does not match the passages of this run."""
 
 
+class ConflictingLabelsError(StalePassagesError):
+    """One sentence pair gets ``chep`` from a passage and ``khuon`` from another (the two
+    directions of a pair of samples are two passages)."""
+
+
 def read_passage_labels(text: str) -> list[tuple[str, str, str, int, str]]:
     """(passage id, a, b, size, label) of a labelled passages file, in file order."""
     out: list[tuple[str, str, str, int, str]] = []
@@ -607,6 +613,15 @@ def labels_from_passages(
         for i, j in ps.links:
             side_a = Side.of(a, i, docs[a].sentences[i])
             rows.append(PairLabel(side_a, Side.of(b, j, docs[b].sentences[j]), label, pid))
+    by_pair: defaultdict[frozenset[tuple[str, int, int]], set[tuple[str, str]]] = defaultdict(set)
+    for r in rows:
+        pair = frozenset((x.doc_id, x.first, x.last) for x in (r.a, r.b))
+        by_pair[pair].add((r.passage, r.label))
+    clashes = sorted(
+        {pid for given in by_pair.values() if len({lb for _, lb in given}) > 1 for pid, _ in given}
+    )
+    if clashes:
+        raise ConflictingLabelsError(f"opposite labels on a sentence pair: {', '.join(clashes)}")
     return rows
 
 
@@ -675,7 +690,11 @@ def main(argv: Sequence[str] | None = None) -> int:
         log.info("drafts_written", pairs=len(draft_rows))
         return EXIT_OK
     if labelled is not None:
-        new = labels_from_passages(label_passages(r.pairs), labelled, r.docs, labels)
+        try:
+            new = labels_from_passages(label_passages(r.pairs), labelled, r.docs, labels)
+        except ConflictingLabelsError as exc:
+            log.error("conflicting_labels", detail=str(exc), hint="same label on these passages")
+            return EXIT_CONFLICTING_LABELS
         rows = merge_labels(labels or PairLabels([], PIPELINE_VERSION), new)
         write_labels(args.labels, rows, PIPELINE_VERSION)
         log.info("labels_written", passages=len(labelled), pairs=len(rows))
