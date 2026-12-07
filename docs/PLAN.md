@@ -327,7 +327,7 @@ M1 không chờ mẫu (Q4, Q5). Khi có mẫu: chạy lại `make spike` và `ma
   - Đã chạy (m2.7): trộn nguồn trung bình 92,9%, thấp nhất 89,5%: **đạt**. Báo oan câu gốc theo seed 2,9–5,2%. `docs/findings/eval-seeds.md`.
   - Sửa lỗi phân vùng tìm ra khi sinh bộ: tiêu đề phần đầu phải bắt đầu bằng chữ hoa (m2.7; 25 mẫu không đổi).
 - [x] **10c. Nhãn nháp cho 88 ô trống của so chéo (chủ dự án, câu 4, 2026-12-07).** `de_xuat` / `do_chac` / `ly_do` dưới ô trống của `eval/out/cross_check_passages.md`, ô ít chắc lên đầu; nháp lưu ở `eval/labels/cross_check_drafts.tsv`.
-  - Chủ dự án (2026-12-07): 50 ô `cao` (4 `chep` + 46 `khuon`) đã chép sang cột nhãn; 38 ô `vua` / `thap` chờ chủ dự án điền, rồi chạy `make cross-check-labels`, commit TSV. **Chặn task 13.**
+  - Chủ dự án (2026-12-07): 50 ô `cao` (4 `chep` + 46 `khuon`) đã chép sang cột nhãn; 38 ô `vua` / `thap` chủ dự án đã điền; nhập bằng `make cross-check-labels`, 15 cặp mâu thuẫn / đổi nhãn duyệt lại (DECISIONS 2026-12-07). Xong.
 - [x] **11. Nhận diện code theo nội dung** (backlog điểm 3 của M1, DECISIONS 2026-12-04).
   - Đã chạy 2026-12-04 (m2.6): `docs/findings/code-content.md`. `code_heavy` pdftotext 46,7% → 100% so với nguyên truth; 9 fixture 100% cả hai đường. **Điều kiện dừng kích hoạt** (body → code > 5%: S02, S20, S30, S32; không dòng nào sang `code` từ vùng khác).
   - **Chủ dự án duyệt có điều kiện (2026-12-07, DECISIONS):** S20, S32 là code thật; bảng mô tả CSDL (S02, S30, S09, S10, S16) là `code`.
