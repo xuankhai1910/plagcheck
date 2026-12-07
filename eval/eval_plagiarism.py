@@ -435,6 +435,12 @@ def seed_stats(seed: int, results: Sequence[DocResult], copy_type: str) -> SeedS
     )
 
 
+def all_seeds(per_seed: dict[int, list[DocResult]], settings: Settings) -> bool:
+    """True when the run covers every seed of the config: criterion 6 is defined on those only
+    (a ``SEED=`` run during a task reports numbers, no verdict)."""
+    return set(per_seed) == set(settings.evaluation.plag_seeds)
+
+
 def criterion_6(per_seed: dict[int, list[DocResult]], settings: Settings) -> bool:
     """Mean of the per-seed mixed recalls and the lowest one (DECISIONS 2026-12-07)."""
     recalls = [seed_stats(s, rs, "mixed").recall for s, rs in per_seed.items()]
@@ -480,7 +486,10 @@ def render_seeds(per_seed: dict[int, list[DocResult]], settings: Settings) -> st
             f"| {_rate(statistics.mean(pr))} | {_rate(min(pr))} |\n"
         )
     mixed = [seed_stats(s, per_seed[s], "mixed").recall for s in seeds]
-    verdict = "ĐẠT" if criterion_6(per_seed, settings) else "**TRƯỢT**"
+    if not all_seeds(per_seed, settings):
+        verdict = f"chưa xét ({len(seeds)} / {len(ev.plag_seeds)} seed của config)"
+    else:
+        verdict = "ĐẠT" if criterion_6(per_seed, settings) else "**TRƯỢT**"
     out.append(
         f"\n**Tiêu chí 6 (trộn nguồn): trung bình {_rate(statistics.mean(mixed))} "
         f"(cần ≥ {_rate(ev.mixed_min_mean_recall)}), thấp nhất {_rate(min(mixed))} "
@@ -595,9 +604,9 @@ def main(argv: Sequence[str] | None = None) -> int:
     (args.out / "eval_plag_unlabelled.md").write_text(
         render_unlabelled(everything, split), encoding="utf-8"
     )
-    passed = criterion_6(per_seed, settings)
+    passed = criterion_6(per_seed, settings) if all_seeds(per_seed, settings) else None
     log.info("eval_plag_done", seeds=len(per_seed), documents=len(everything), criterion_6=passed)
-    return EXIT_OK if passed else EXIT_CRITERION_6
+    return EXIT_CRITERION_6 if passed is False else EXIT_OK
 
 
 if __name__ == "__main__":

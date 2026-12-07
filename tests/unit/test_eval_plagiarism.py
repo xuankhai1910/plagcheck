@@ -9,6 +9,7 @@ import pytest
 from eval.eval_plagiarism import (
     DocResult,
     StaleSetError,
+    all_seeds,
     criterion_6,
     evaluate,
     labels_from_unlabelled,
@@ -112,8 +113,27 @@ def test_criterion_6_takes_the_mean_and_the_lowest_seed(
     recalls: dict[int, tuple[int, int]], passed: bool
 ) -> None:
     per_seed = _mixed(recalls)
+    settings = _with_seeds(tuple(recalls))
     assert seed_stats(1, per_seed[1], "mixed").recall == recalls[1][0] / recalls[1][1]
-    assert criterion_6(per_seed, SETTINGS) is passed
-    table = render_seeds(per_seed, SETTINGS)
+    assert criterion_6(per_seed, settings) is passed
+    table = render_seeds(per_seed, settings)
     assert ("ĐẠT" in table) is passed
     assert "## Seed 1" in table and "| mixed | " in table
+
+
+def _with_seeds(seeds: tuple[int, ...]) -> Settings:
+    return SETTINGS.model_copy(
+        update={"evaluation": SETTINGS.evaluation.model_copy(update={"plag_seeds": seeds})}
+    )
+
+
+def test_a_run_on_some_seeds_gives_no_verdict_on_criterion_6() -> None:
+    """make eval-plag SEED=…: one seed below the mean threshold is not a failure of criterion 6,
+    which is defined on every seed of the config."""
+    per_seed = _mixed({1: (44, 50)})  # 88% < 90% mean
+    settings = _with_seeds((1, 2, 3))
+    assert not all_seeds(per_seed, settings)
+    table = render_seeds(per_seed, settings)
+    assert "chưa xét (1 / 3 seed" in table
+    assert "ĐẠT" not in table and "TRƯỢT" not in table
+    assert all_seeds(_mixed({1: (44, 50), 2: (45, 50), 3: (46, 50)}), settings)
