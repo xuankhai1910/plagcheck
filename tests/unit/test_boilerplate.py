@@ -7,7 +7,7 @@ from pathlib import Path
 
 import pytest
 
-from plagcheck.config import BoilerplateSettings, Settings
+from plagcheck.config import BoilerplateSettings, GapFill, Settings
 from plagcheck.engine.boilerplate import Rules, boilerplate_matches, is_boilerplate, tags
 from plagcheck.engine.models import Boilerplate, Match, MatchLabel
 from plagcheck.engine.pipeline import (
@@ -72,7 +72,7 @@ def test_an_empty_phrase_list_matches_nothing() -> None:
 # ----------------------------------------------------------------------------- switches
 
 
-def _settings(**changes: bool) -> Settings:
+def _settings(**changes: bool | GapFill) -> Settings:
     return SETTINGS.model_copy(
         update={"boilerplate": SETTINGS.boilerplate.model_copy(update=changes)}
     )
@@ -140,9 +140,100 @@ def test_only_the_same_source_and_counted_matches_anchor_a_gap() -> None:
     assert _flagged(list("pbp"), common, common=(0,)) == {(1, "S")}
 
 
+ADJACENT = _settings(gap_fill=GapFill.ADJACENT)
+
+
+@pytest.mark.parametrize(
+    ("layout", "matched", "flagged"),
+    [
+        ("pbp", (0, 1, 2), set()),
+        ("bpp", (0, 1, 2), set()),  # edge of the run: a counted match on one side is enough
+        ("ppb", (0, 1, 2), set()),
+        ("bbp", (0, 1, 2), set()),  # through boilerplate matches next to each other
+        ("pbbp", (0, 1, 2, 3), set()),
+        ("bxbxp", (0, 2, 4), set()),  # one unmatched sentence between: same run
+        ("bb", (0, 1), {0, 1}),  # no counted match in the run
+        ("b", (0,), {0}),  # a lone match
+        ("pxxbxb", (0, 3, 5), {3, 5}),  # 2 sentences between p and b: not the same run
+    ],
+)
+def test_adjacent_counts_a_boilerplate_match_next_to_a_counted_one(
+    layout: str, matched: tuple[int, ...], flagged: set[int]
+) -> None:
+    got = _flagged(list(layout), [_match(i) for i in matched], ADJACENT)
+    assert got == {(i, "S") for i in flagged}
+
+
+ADJACENT_2 = SETTINGS.model_copy(
+    update={
+        "boilerplate": SETTINGS.boilerplate.model_copy(
+            update={"gap_fill": GapFill.ADJACENT, "gap_fill_min_counted": 2}
+        )
+    }
+)
+
+
+@pytest.mark.parametrize(
+    ("layout", "flagged"),
+    [
+        ("pb", {1}),  # a lone counted match does not anchor
+        ("bp", {0}),
+        ("pbp", {1}),  # two lone counted matches neither
+        ("ppb", set()),
+        ("bbpp", set()),  # through boilerplate matches next to each other
+        ("ppbbp", set()),
+        ("ppbpb", {4}),  # the last step first reaches a lone counted match
+        ("pbpp", set()),  # right side is a block of 2
+    ],
+)
+def test_adjacent_with_a_minimum_block_of_counted_matches(layout: str, flagged: set[int]) -> None:
+    got = _flagged(list(layout), [_match(i) for i in range(len(layout))], ADJACENT_2)
+    assert got == {(i, "S") for i in flagged}
+
+
+def test_adjacent_is_anchored_by_the_same_source_and_counted_matches_only() -> None:
+    assert _flagged(list("pb"), [_match(0, "A"), _match(1, "S")], ADJACENT) == {(1, "S")}
+    assert _flagged(list("pb"), [_match(0), _match(1)], ADJACENT, common=(0,)) == {(1, "S")}
+
+
+@pytest.mark.parametrize(
+    ("value", "mode"),
+    [
+        (True, GapFill.SANDWICH),  # gap_fill was a bool before m2.10
+        (False, GapFill.OFF),
+        ("true", GapFill.SANDWICH),
+        ("False", GapFill.OFF),
+        ("1", GapFill.SANDWICH),
+        ("0", GapFill.OFF),
+        ("off", GapFill.OFF),
+        ("sandwich", GapFill.SANDWICH),
+        ("adjacent", GapFill.ADJACENT),
+    ],
+)
+def test_gap_fill_reads_modes_and_old_bools(value: bool | str, mode: GapFill) -> None:
+    assert BoilerplateSettings(gap_fill=value).gap_fill is mode  # type: ignore[arg-type]
+
+
+@pytest.mark.parametrize(
+    ("env", "mode"),
+    [("true", GapFill.SANDWICH), ("false", GapFill.OFF), ("adjacent", GapFill.ADJACENT)],
+)
+def test_gap_fill_from_the_environment(
+    monkeypatch: pytest.MonkeyPatch, env: str, mode: GapFill
+) -> None:
+    monkeypatch.setenv("PLAGCHECK_BOILERPLATE__GAP_FILL", env)
+    assert Settings(_env_file=None).boilerplate.gap_fill is mode
+
+
+def test_gap_fill_default_and_unknown_mode() -> None:
+    assert BoilerplateSettings().gap_fill is GapFill.SANDWICH
+    with pytest.raises(ValueError, match="gap_fill"):
+        BoilerplateSettings(gap_fill="both")  # type: ignore[arg-type]
+
+
 def test_gap_fill_has_its_own_switch() -> None:
     matches = [_match(0), _match(1), _match(2)]
-    assert _flagged(list("pbp"), matches, _settings(gap_fill=False)) == {(1, "S")}
+    assert _flagged(list("pbp"), matches, _settings(gap_fill=GapFill.OFF)) == {(1, "S")}
 
 
 # ----------------------------------------------------------------------------- end to end
@@ -189,6 +280,9 @@ def test_tags_survive_the_cache_and_the_lists_are_part_of_the_index_key(tmp_path
     pdf = tmp_path / "x.pdf"
     pdf.write_bytes(b"%PDF-1.4")
     key = index_key(pdf, SETTINGS)
-    assert index_key(pdf, _settings(use_case=False, gap_fill=False)) == key  # switches: scoring
+    switches = _settings(use_case=False, gap_fill=GapFill.ADJACENT)
+    assert index_key(pdf, switches) == key  # switches apply when scoring
+    min_counted = SETTINGS.boilerplate.model_copy(update={"gap_fill_min_counted": 3})
+    assert index_key(pdf, SETTINGS.model_copy(update={"boilerplate": min_counted})) == key
     lists = SETTINGS.boilerplate.model_copy(update={"thanks_phrases": ("cảm tạ",)})
     assert index_key(pdf, SETTINGS.model_copy(update={"boilerplate": lists})) != key

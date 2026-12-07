@@ -10,10 +10,18 @@ Kinds (``Boilerplate``), from the rules measured on the cross-check (findings/co
 - ``thanks``: acknowledgement or declaration phrase.
 
 A match is boilerplate when a switched-on kind applies: ``toc`` and ``heading`` on either side
-(check or source sentence), ``use_case`` and ``thanks`` on the check sentence. Gap filling: a
-boilerplate match lying between two counted matches of the same source, in one run of check
-sentences at most ``align.merge_max_gap_sentences`` apart, counts after all (a copied passage
-keeps its short use-case steps).
+(check or source sentence), ``use_case`` and ``thanks`` on the check sentence.
+
+Gap filling (``boilerplate.gap_fill``) lets a copied passage keep its short use-case steps. A run
+is the matches of one source on check sentences at most ``align.merge_max_gap_sentences`` apart;
+counted matches (not boilerplate, not on a common sentence) anchor it. A boilerplate match of the
+run counts after all when:
+
+- ``sandwich``: it lies between two counted matches of the run;
+- ``adjacent``: walking from it through the boilerplate matches of the run, the first counted
+  match reached on either side lies in a block of at least ``gap_fill_min_counted`` counted
+  matches next to each other in the run (with 1: the run holds a counted match);
+- ``off``: never.
 
 Phrase lists live in ``Settings.boilerplate``; text is compared after NFC, case ignored.
 """
@@ -27,7 +35,7 @@ from collections.abc import Callable, Collection, Iterable, Sequence
 from dataclasses import dataclass
 from functools import lru_cache
 
-from plagcheck.config import BoilerplateSettings, Settings
+from plagcheck.config import BoilerplateSettings, GapFill, Settings
 from plagcheck.engine.models import Boilerplate, IndexedDocument, IndexedSentence, Match
 
 _FINAL = (".", "?", "!", ";", ":")
@@ -132,7 +140,8 @@ def boilerplate_matches(
             settings,
         )
     }
-    if not settings.boilerplate.gap_fill or not flagged:
+    mode = settings.boilerplate.gap_fill
+    if mode is GapFill.OFF or not flagged:
         return flagged
     step = 1 + settings.align.merge_max_gap_sentences
     by_source: defaultdict[str, list[int]] = defaultdict(list)
@@ -144,19 +153,46 @@ def boilerplate_matches(
         run: list[int] = []
         for i in [*sentences, None]:
             if run and (i is None or i - run[-1] > step):
-                _fill(run, source_id, flagged)
+                _fill(run, source_id, flagged, settings.boilerplate)
                 run = []
             if i is not None:
                 run.append(i)
     return flagged
 
 
-def _fill(run: list[int], source_id: str, flagged: set[tuple[int, str]]) -> None:
-    """Unflag the boilerplate matches of ``run`` that have a counted match on both sides."""
-    counted = [i for i in run if (i, source_id) not in flagged]
-    if len(counted) < 2:
+def _fill(
+    run: list[int], source_id: str, flagged: set[tuple[int, str]], s: BoilerplateSettings
+) -> None:
+    """Unflag the boilerplate matches of ``run`` that ``s.gap_fill`` lets count."""
+    is_counted = [(i, source_id) not in flagged for i in run]
+    if not any(is_counted):
         return
-    first, last = counted[0], counted[-1]
-    for i in run:
-        if first < i < last:
-            flagged.discard((i, source_id))
+    if s.gap_fill is GapFill.SANDWICH:
+        counted = [i for i, c in zip(run, is_counted, strict=True) if c]
+        flagged.difference_update((i, source_id) for i in run if counted[0] < i < counted[-1])
+        return
+    block = _blocks(is_counted)
+    rescued = []
+    for k, c in enumerate(is_counted):
+        if c:
+            continue
+        for direction in (-1, 1):
+            j = k + direction
+            while 0 <= j < len(run) and not is_counted[j]:
+                j += direction
+            if 0 <= j < len(run) and block[j] >= s.gap_fill_min_counted:
+                rescued.append(run[k])
+                break
+    flagged.difference_update((i, source_id) for i in rescued)
+
+
+def _blocks(is_counted: list[bool]) -> list[int]:
+    """Length of the block of counted matches next to each other that each position lies in
+    (0 for a boilerplate match)."""
+    out = [0] * len(is_counted)
+    start = 0
+    for k in range(len(is_counted) + 1):
+        if k == len(is_counted) or not is_counted[k]:
+            out[start:k] = [k - start] * (k - start)
+            start = k + 1
+    return out

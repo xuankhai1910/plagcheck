@@ -50,7 +50,7 @@ from eval.pair_labels import (
     write_drafts,
     write_labels,
 )
-from plagcheck.config import Settings
+from plagcheck.config import GapFill, Settings
 from plagcheck.engine.align import merge_passages
 from plagcheck.engine.boilerplate import boilerplate_matches
 from plagcheck.engine.models import (
@@ -193,16 +193,19 @@ def _all(*filters: Filter) -> Filter:
     return lambda p: all(f(p) for f in filters)
 
 
-def _engine(settings: Settings, **switches: bool) -> Settings:
+def _engine(settings: Settings, gap_fill: GapFill, min_counted: int = 1) -> Settings:
+    update = {"gap_fill": gap_fill, "gap_fill_min_counted": min_counted}
     return settings.model_copy(
-        update={"boilerplate": settings.boilerplate.model_copy(update=switches)}
+        update={"boilerplate": settings.boilerplate.model_copy(update=update)}
     )
 
 
-# Engine boilerplate filter (engine/boilerplate.py) under each configuration of task 13.
+# Engine boilerplate filter (engine/boilerplate.py) under each gap-filling mode of task 13.
 ENGINE_CONFIGS: dict[str, Callable[[Settings], Settings]] = {
-    "engine: khuôn mẫu": lambda s: _engine(s, gap_fill=False),
-    "engine: khuôn mẫu + lấp lỗ": lambda s: _engine(s, gap_fill=True),
+    "engine: khuôn mẫu": lambda s: _engine(s, GapFill.OFF),
+    "engine: khuôn mẫu + lấp lỗ kẹp": lambda s: _engine(s, GapFill.SANDWICH),
+    "engine: khuôn mẫu + lấp lỗ kề đoạn": lambda s: _engine(s, GapFill.ADJACENT),
+    "engine: khuôn mẫu + lấp lỗ kề đoạn ≥ 2": lambda s: _engine(s, GapFill.ADJACENT, 2),
 }
 
 

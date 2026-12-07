@@ -11,11 +11,20 @@ See ARCHITECTURE.md §4 (algorithm), §5 (extraction), §8 (retention, webhook).
 from __future__ import annotations
 
 from datetime import timedelta
+from enum import StrEnum
 from functools import lru_cache
 from pathlib import Path
 from typing import Self
 
-from pydantic import BaseModel, ConfigDict, Field, PositiveInt, SecretStr, model_validator
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    Field,
+    PositiveInt,
+    SecretStr,
+    field_validator,
+    model_validator,
+)
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 Ratio = float  # documented alias: a value in [0, 1]
@@ -326,23 +335,42 @@ class FilterSettings(_Group):
     include_captions: bool = Field(False, description="Also match the caption zone. TẠM.")
 
 
+class GapFill(StrEnum):
+    """When a boilerplate match inside a copied run counts after all (``engine.boilerplate``)."""
+
+    OFF = "off"  # never
+    SANDWICH = "sandwich"  # a counted match of the same run on both sides
+    ADJACENT = "adjacent"  # a counted block of the same run on either side
+
+
+_TRUE = frozenset({"true", "1", "yes", "on"})
+_FALSE = frozenset({"false", "0", "no"})
+
+
 class BoilerplateSettings(_Group):
     """Boilerplate sentences: matched and listed, not counted (M2 task 13, DECISIONS 2026-12-07).
 
     Every sentence is tagged when it is indexed (the phrase lists below are part of the index);
     the switches apply when a check is scored. Table-of-contents and heading tags count on
     either side of a match (check or source sentence); use-case and acknowledgement tags on the
-    check sentence only. ``gap_fill``: a boilerplate match between two counted matches of the
-    same source, in one run of check sentences at most ``align.merge_max_gap_sentences`` apart,
-    counts after all.
+    check sentence only. ``gap_fill`` (``GapFill``) decides when a boilerplate match inside a
+    copied run counts after all; a run is the matches of one source on check sentences at most
+    ``align.merge_max_gap_sentences`` apart.
     """
 
     toc: bool = Field(True, description="Filter matches on table-of-contents lines (dot leaders).")
     heading: bool = Field(True, description="Filter matches on section headings.")
     use_case: bool = Field(True, description="Filter matches on use-case steps and fields.")
     thanks: bool = Field(True, description="Filter matches on acknowledgements / declarations.")
-    gap_fill: bool = Field(
-        True, description="Count a filtered match lying inside a run of counted matches."
+    gap_fill: GapFill = Field(
+        GapFill.SANDWICH,
+        description="When a filtered match inside a run of matches of the same source counts "
+        "after all: off | sandwich | adjacent (true = sandwich, false = off).",
+    )
+    gap_fill_min_counted: PositiveInt = Field(
+        1,
+        description="adjacent: the counted match reached must lie in a block of at least this "
+        "many counted matches next to each other in the run. TẠM.",
     )
     toc_min_leader_dots: PositiveInt = Field(
         4, description="Dots (or 2 ellipses) in a row that make a table-of-contents line."
@@ -420,9 +448,19 @@ class BoilerplateSettings(_Group):
         description="Acknowledgement / declaration phrases anywhere in a sentence (case ignored).",
     )
 
+    @field_validator("gap_fill", mode="before")
+    @classmethod
+    def _gap_fill_bool(cls, v: object) -> object:
+        """``gap_fill`` was a bool before m2.10: true is the sandwich rule, false is off."""
+        if isinstance(v, bool):
+            return GapFill.SANDWICH if v else GapFill.OFF
+        if isinstance(v, str) and v.strip().lower() in _TRUE | _FALSE:
+            return GapFill.SANDWICH if v.strip().lower() in _TRUE else GapFill.OFF
+        return v
+
     def index_part(self) -> dict[str, object]:
         """The settings that change the tags stored in the index (not the switches)."""
-        switches = {"toc", "heading", "use_case", "thanks", "gap_fill"}
+        switches = {"toc", "heading", "use_case", "thanks", "gap_fill", "gap_fill_min_counted"}
         return self.model_dump(mode="json", exclude=switches)
 
 
