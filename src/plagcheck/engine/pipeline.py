@@ -47,7 +47,8 @@ log = structlog.get_logger(__name__)
 # Bump when extraction, zones, normalization, segmentation or fingerprinting change the index.
 # m2.2: ƣ -> ư; m2.3: glued TOC page numbers; m2.4: ð -> đ; m2.5: glued section numbers;
 # m2.6: code by content
-PIPELINE_VERSION = "m2.6"
+# m2.7: a front-matter heading starts with a capital (no sample changes zone)
+PIPELINE_VERSION = "m2.7"
 
 
 def matched_zones(settings: Settings) -> frozenset[Zone]:

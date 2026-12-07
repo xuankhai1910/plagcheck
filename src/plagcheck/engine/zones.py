@@ -189,7 +189,16 @@ def _is_heading(line: Line, settings: ZoneSettings) -> bool:
     return len(line.words) <= settings.heading_max_words and not is_list_line(line)
 
 
+def _starts_lowercase(text: str) -> bool:
+    first = next((ch for ch in text if ch.isalpha()), "")
+    return first.islower()
+
+
 def is_front_matter_heading(line: Line, settings: ZoneSettings) -> bool:
+    """``MỤC LỤC``, ``Lời cảm ơn``, ``CHƯƠNG 1``...: a short line starting with a capital. A
+    wrapped sentence whose last line starts with "danh mục của ..." is not a heading."""
+    if _starts_lowercase(line.text):
+        return False
     text = _norm(line.text)
     return _is_heading(line, settings) and text.startswith(FRONT_MATTER_HEADINGS)
 

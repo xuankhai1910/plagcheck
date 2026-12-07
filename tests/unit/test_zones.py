@@ -263,6 +263,16 @@ def test_cover_has_at_most_max_cover_pages() -> None:
     assert covered == list(range(1, ZS.max_cover_pages + 1))
 
 
+def test_a_wrapped_line_starting_in_lowercase_is_not_a_front_matter_heading() -> None:
+    # The last line of a sentence that wraps before "danh mục của cửa hàng." (synthetic set,
+    # seeds 20261208 / 20261209): pages 1-3 were taken for a cover.
+    wrapped = [*_body_page(), ("danh mục của cửa hàng.", 260)]
+    labelled = _labelled([_body_page(), _body_page(), _body_page(), wrapped])
+    assert {z for _, _, z in labelled} == {Zone.BODY}
+    assert not is_front_matter_heading(_line("danh mục của cửa hàng.", 4, 260), ZS)
+    assert is_front_matter_heading(_line("Danh mục hình ảnh", 4, 260), ZS)
+
+
 def test_no_front_matter_heading_no_cover() -> None:
     labelled = _labelled([_body_page(), _body_page()])
     assert {z for _, _, z in labelled} == {Zone.BODY}
