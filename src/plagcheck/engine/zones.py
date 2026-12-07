@@ -23,7 +23,9 @@ Rules, by priority (a line keeps the first label it gets):
    ``readerId``, ``_context``, ``b.Title``, ``Find(``, ``$x``, no Vietnamese word, indented past
    the page's usual left edge) and at most
    ``code_max_vietnamese_share`` Vietnamese words. A line between two code lines is code, unless
-   it has too many Vietnamese words.
+   it has too many Vietnamese words. A line of Vietnamese prose (``code_prose_guard``: at least
+   ``code_prose_min_tokens`` letter tokens that the quality gate's Vietnamese branch passes) is
+   never code, by any of these rules: prose put in a table stays body.
    ``code_detection``: ``font`` (font or content), ``content`` (content only) or ``off``.
 6. ``caption``: ``Hình 2.1:``, ``Bảng 3.``, ``Figure 4 -``... with a separator, or without one
    when the line is centred and narrower than a full line; centred lines right below continue it.
@@ -40,7 +42,8 @@ from collections import Counter, defaultdict
 from collections.abc import Sequence
 from dataclasses import dataclass
 
-from plagcheck.config import ZoneSettings
+from plagcheck.config import QualitySettings, ZoneSettings
+from plagcheck.engine.extract.quality import is_vietnamese_prose
 from plagcheck.engine.models import CodeDetection, ExtractionResult, Line, Page, Zone
 
 _DASHES = "-" + chr(0x2013) + chr(0x2014)  # hyphen-minus, en dash, em dash
@@ -367,9 +370,11 @@ def _regions(
                 labels[i] = zone
 
 
-def _code(lines: Sequence[Line], labels: list[Zone | None], settings: ZoneSettings) -> None:
+def _code(
+    lines: Sequence[Line], labels: list[Zone | None], prose: set[int], settings: ZoneSettings
+) -> None:
     for i, line in enumerate(lines):
-        if labels[i] is not None:
+        if labels[i] is not None or i in prose:
             continue
         chars = sum(len(w.text) for w in line.words)
         mono = sum(len(w.text) for w in line.words if is_monospace(w.font))
@@ -421,13 +426,34 @@ def _left_edges(lines: Sequence[Line]) -> dict[int, float]:
     return defaultdict(lambda: default, edges)
 
 
+def _prose(
+    lines: Sequence[Line],
+    labels: Sequence[Zone | None],
+    settings: ZoneSettings,
+    quality: QualitySettings,
+) -> set[int]:
+    """Unlabelled lines of Vietnamese prose: never code (``code_prose_guard``)."""
+    if not settings.code_prose_guard:
+        return set()
+    minimum = settings.code_prose_min_tokens
+    return {
+        i
+        for i, line in enumerate(lines)
+        if labels[i] is None and is_vietnamese_prose((w.text for w in line.words), quality, minimum)
+    }
+
+
 def _code_by_content(
-    lines: Sequence[Line], labels: list[Zone | None], pages: dict[int, Page], settings: ZoneSettings
+    lines: Sequence[Line],
+    labels: list[Zone | None],
+    pages: dict[int, Page],
+    prose: set[int],
+    settings: ZoneSettings,
 ) -> None:
     edges = _left_edges(lines)
-    vietnamese: set[int] = set()
+    vietnamese: set[int] = set(prose)
     for i, line in enumerate(lines):
-        if labels[i] is not None:
+        if labels[i] is not None or i in prose:
             continue
         found = code_signals(line, edges[line.page], pages[line.page].width, settings)
         if found < 0:
@@ -474,8 +500,11 @@ def _captions(
 # ----------------------------------------------------------------------------- entry point
 
 
-def label_zones(result: ExtractionResult, settings: ZoneSettings) -> ZoneLabels:
-    """Zone of every line of ``result`` (document order), with counts per zone."""
+def label_zones(
+    result: ExtractionResult, settings: ZoneSettings, quality: QualitySettings | None = None
+) -> ZoneLabels:
+    """Zone of every line of ``result`` (document order), with counts per zone. ``quality``: the
+    gate thresholds of the prose guard (default: the defaults of ``QualitySettings``)."""
     lines = result.lines
     pages = {p.number: p for p in result.pages}
     labels: list[Zone | None] = [None] * len(lines)
@@ -490,10 +519,11 @@ def label_zones(result: ExtractionResult, settings: ZoneSettings) -> ZoneLabels:
     _lists(lines, labels, settings)
     _regions(lines, labels, len(result.pages), settings)
     code_rule_disabled = result.code_rule_disabled
+    prose = _prose(lines, labels, settings, quality or QualitySettings())
     if not code_rule_disabled:
-        _code(lines, labels, settings)
+        _code(lines, labels, prose, settings)
     if settings.code_content_rule:
-        _code_by_content(lines, labels, pages, settings)
+        _code_by_content(lines, labels, pages, prose, settings)
     _captions(lines, labels, pages, settings)
 
     zones = tuple(z if z is not None else Zone.BODY for z in labels)

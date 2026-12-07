@@ -91,3 +91,35 @@ Người làm đọc mẫu ngẫu nhiên 12 dòng mỗi mẫu, chỉ trên máy,
 
 - `make gate-check`: exit 0.
 - `make zone-ranges`: chạy xong. Số câu (mọi vùng): S20 659 → 1.290, S32 1.073 → 870. Câu tăng ở S20 vì mỗi lần đổi vùng giữa `body` và `code` là một lần ngắt câu. Câu vùng `code` không được so trùng.
+
+## 6. Sau khi chủ dự án duyệt (2026-12-07)
+
+Lệnh: `make code-diff`, `make cross-check`, `make test-docker`. `PIPELINE_VERSION` vẫn m2.6.
+
+### 6.1. Chặn văn xuôi tiếng Việt
+
+- Luật: dòng ≥ 8 token chữ mà cổng bước 5 cho qua ở nhánh `vi` (ngưỡng của cổng) không bao giờ là `code`. Áp cho luật font, luật nội dung và bước làm mượt.
+- Test: dòng văn xuôi trong bảng đặt font monospace → `body`; ô văn xuôi ít dấu (2/15 từ có dấu, lọt chặn 20% từ tiếng Việt) kẹp giữa hai dòng code → `body` (tắt chặn thì thành `code`); dòng cột CSDL (`book_id int(11) Not Null`) vẫn `code`.
+- 25 mẫu: **không dòng nào đổi vùng** so với m2.6. Cột "Văn xuôi → code" của `eval/out/code_diff.md` bằng 0 ở mọi mẫu. S32 vẫn 499 dòng `code` theo font.
+- 9 fixture: vẫn 100% so với nguyên truth ở cả hai đường (`code_heavy` 45/45).
+
+### 6.2. `make code-diff`
+
+- Exit 0. Mẫu có `body` → `code` > 5% đều nằm trong danh sách đã duyệt: S02 (6,63%), S20 (43,44%), S30 (5,01%), S32 (41,23%).
+- Mẫu ngoài danh sách cao nhất: S16 4,71%.
+
+### 6.3. `excluded_ratio`
+
+Token của vùng không được so / mọi token của tài liệu (bảng đầy đủ: `eval/out/cross_check.md`). Cờ `high_exclusion` khi tổng > 40% (TẠM).
+
+| Mẫu | Tổng | Vùng lớn nhất | Cờ |
+|---|---|---|---|
+| S30 | 40,28% | `appendix` 32,23% | `high_exclusion` |
+| S32 | 40,13% | `code` 29,66% | `high_exclusion` |
+| S20 | 30,61% | `code` 26,23% | - |
+| S03 | 30,30% | `cover` 14,18% | - |
+| S13 | 29,01% | `header_footer` 12,57% | - |
+| 20 mẫu còn lại | 2,51–27,54% | | - |
+
+- Hai mẫu bị cờ đều sát ngưỡng (40,1–40,3%). Ngưỡng 40% phân tách kém trên bộ này: đổi thành 45% thì không mẫu nào bị cờ.
+- Câu ngắn (< 8 token) và câu `common` không tính vào tỷ lệ này; chúng vẫn ở `excluded`.

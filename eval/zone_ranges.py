@@ -77,7 +77,7 @@ def analyse(pdf: Path, doc_id: str, settings: Settings) -> SampleZones:
     seconds["extract_gate"] = time.perf_counter() - start
 
     start = time.perf_counter()
-    labels = label_zones(result, settings.zones)
+    labels = label_zones(result, settings.zones, settings.quality)
     seconds["zones"] = time.perf_counter() - start
 
     start = time.perf_counter()

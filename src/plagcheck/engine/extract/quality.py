@@ -258,6 +258,16 @@ def judge(
     )
 
 
+def is_vietnamese_prose(tokens: Iterable[str], quality: QualitySettings, min_tokens: int) -> bool:
+    """At least ``min_tokens`` letter tokens that step 5 would pass on the Vietnamese branch,
+    with the gate's own thresholds: a line of Vietnamese prose (DECISIONS 2026-12-07)."""
+    counts = TokenCounts.of(tokens)
+    if counts.letter_tokens < min_tokens:
+        return False
+    verdict = judge(counts, Extractor.PDFPLUMBER, quality)  # the extractor is only recorded
+    return verdict.branch is Branch.VIETNAMESE and verdict.failure is None
+
+
 def measure(pages: Sequence[Page], extractor: Extractor, quality: QualitySettings) -> TextQuality:
     """Step 5 on the words of ``pages``, with the number of text pages whose valid / D is below
     the threshold (stats only: it does not change the verdict)."""

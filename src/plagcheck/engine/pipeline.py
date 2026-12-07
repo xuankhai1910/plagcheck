@@ -76,7 +76,7 @@ def _sentence(
 
 def index_document(doc_id: str, result: ExtractionResult, settings: Settings) -> IndexedDocument:
     """Zones, tokens, sentences and fingerprints of an extraction that passed the gate."""
-    labels = label_zones(result, settings.zones)
+    labels = label_zones(result, settings.zones, settings.quality)
     tokens, _ = normalize(result.lines, labels.zones)
     sentences = segment(tokens, result.lines, labels.zones)
     index_of = {t: i for i, t in enumerate(tokens)}

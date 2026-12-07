@@ -88,6 +88,12 @@ def score(
         len(s.tokens) for i, s in enumerate(check.sentences) if i not in eligible_set
     )
     excluded["common_sentences"] = sum(len(check.sentences[i].tokens) for i in common_ids)
+    total = check.stats.tokens
+    excluded_ratio = {
+        z.value: n / total
+        for z, n in check.stats.tokens_by_zone.items()
+        if z not in matched_zones and n and total
+    }
     coverage = share(len(owner))
     return CheckStats(
         eligible_sentences=len(eligible),
@@ -102,4 +108,6 @@ def score(
         sources=sources,
         common_sentences=common_ids,
         excluded=excluded,
+        excluded_ratio=excluded_ratio,
+        high_exclusion=sum(excluded_ratio.values()) > settings.scoring.high_exclusion_above,
     )

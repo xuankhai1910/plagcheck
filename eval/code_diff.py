@@ -1,12 +1,21 @@
 """Lines that change zone when code is also found by content (``make code-diff``, M2 task 11).
 
-Every sample that passes the gate is extracted once and labelled twice, with the content rule
-off (the zones approved before task 11) and on. Counts only (AGENTS.md §6): changed lines per
-(from zone, to zone), their page ranges, and the share of body lines that become code.
+Every sample that passes the gate is extracted once and labelled twice: with the content rule
+and the prose guard off (the zones approved before task 11), and with the current settings.
+Counts only (AGENTS.md §6): changed lines per (from zone, to zone), their page ranges, and the
+share of body lines that become code.
 
-Stop rule (PLAN M2 task 11, DECISIONS 2026-12-04, M2-Q5): a line that becomes ``code`` from
-another zone than ``body``, or ``body`` -> ``code`` above ``STOP_BODY_SHARE`` of a sample's body
-lines, stops the work before task 12. Output: ``--out/code_diff.md``. Docker image only.
+Violations (exit ``EXIT_STOP``; DECISIONS 2026-12-07, which replaces the stop rule of PLAN M2
+task 11):
+
+- a line that becomes ``code`` from another zone than ``body``;
+- a ``body`` -> ``code`` line that is Vietnamese prose (``quality.is_vietnamese_prose`` with the
+  gate's thresholds and ``zones.code_prose_min_tokens``): the prose guard of ``zones.py`` must
+  make this zero, so a hit here is a bug;
+- ``body`` -> ``code`` above ``STOP_BODY_SHARE`` of a sample's body lines, for a sample that the
+  owner has not looked at (``APPROVED``).
+
+Output: ``--out/code_diff.md``. Docker image only.
 """
 
 from __future__ import annotations
@@ -22,7 +31,7 @@ import structlog
 
 from eval.gate_check import EXIT_UNKNOWN_SAMPLES, UnknownSamplesError, sample_files
 from plagcheck.config import Settings
-from plagcheck.engine.extract.quality import extract_checked
+from plagcheck.engine.extract.quality import extract_checked, is_vietnamese_prose
 from plagcheck.engine.models import Line, PlagcheckError, Zone
 from plagcheck.engine.zones import label_zones, page_ranges
 
@@ -30,6 +39,11 @@ log = structlog.get_logger()
 EXIT_OK, EXIT_STOP = 0, 4
 STOP_BODY_SHARE = 0.05  # PLAN M2 task 11
 WATCHED = ("S20", "S30", "S31", "S32", "S33")
+# Samples whose body -> code share above STOP_BODY_SHARE the owner approved (DECISIONS
+# 2026-12-07): S20 and S32 move real code (PHP / HTML / SQL; LaTeX listing line numbers and
+# brackets); S02 and S30 move tables describing database columns (``varchar(255)``, ``int (11)
+# Not Null``), template tables rather than prose, accepted as code and left out of matching.
+APPROVED = frozenset({"S02", "S20", "S30", "S32"})
 
 
 @dataclass(slots=True)
@@ -43,10 +57,15 @@ class SampleDiff:
     pages: dict[tuple[Zone, Zone], list[tuple[int, int]]] = field(default_factory=dict)
     lines_before: Counter[Zone] = field(default_factory=Counter)
     lines_after: Counter[Zone] = field(default_factory=Counter)
+    prose_to_code: int = 0  # body -> code lines that are Vietnamese prose
 
     @property
     def body_to_code(self) -> int:
         return self.moves[(Zone.BODY, Zone.CODE)]
+
+    @property
+    def body_share(self) -> float:
+        return self.body_to_code / self.body_before if self.body_before else 0.0
 
     @property
     def stops(self) -> list[str]:
@@ -55,13 +74,19 @@ class SampleDiff:
             for (a, b), n in self.moves.items()
             if n and b is Zone.CODE and a is not Zone.BODY
         ]
-        if self.body_before and self.body_to_code / self.body_before > STOP_BODY_SHARE:
+        if self.prose_to_code:
+            out.append(f"prose -> code {self.prose_to_code}")
+        if self.body_share > STOP_BODY_SHARE and self.doc_id not in APPROVED:
             out.append(f"body -> code {self.body_to_code}/{self.body_before}")
         return out
 
 
 def diff_zones(
-    doc_id: str, lines: Sequence[Line], before: Sequence[Zone], after: Sequence[Zone]
+    doc_id: str,
+    lines: Sequence[Line],
+    before: Sequence[Zone],
+    after: Sequence[Zone],
+    settings: Settings,
 ) -> SampleDiff:
     d = SampleDiff(doc_id)
     d.lines_before.update(before)
@@ -73,14 +98,18 @@ def diff_zones(
             d.moves[(a, b)] += 1
             d.words[(a, b)] += len(line.words)
             moved.setdefault((a, b), []).append(line)
+            if (a, b) == (Zone.BODY, Zone.CODE) and is_vietnamese_prose(
+                (w.text for w in line.words), settings.quality, settings.zones.code_prose_min_tokens
+            ):
+                d.prose_to_code += 1
     for key, group in moved.items():
         d.pages[key] = page_ranges(group, [key[1]] * len(group)).get(key[1], [])
     return d
 
 
 def run(files: dict[str, Path], settings: Settings) -> list[SampleDiff]:
-    off = settings.model_copy(
-        update={"zones": settings.zones.model_copy(update={"code_content_rule": False})}
+    approved = settings.zones.model_copy(
+        update={"code_content_rule": False, "code_prose_guard": False}
     )
     out = []
     for doc_id in sorted(files, key=lambda i: int(i[1:])):
@@ -89,9 +118,9 @@ def run(files: dict[str, Path], settings: Settings) -> list[SampleDiff]:
         except PlagcheckError as exc:
             out.append(SampleDiff(doc_id, verdict=exc.error_code.value))
             continue
-        before = label_zones(result, off.zones).zones
-        after = label_zones(result, settings.zones).zones
-        d = diff_zones(doc_id, result.lines, before, after)
+        before = label_zones(result, approved, settings.quality).zones
+        after = label_zones(result, settings.zones, settings.quality).zones
+        d = diff_zones(doc_id, result.lines, before, after, settings)
         d.extractor = result.extractor.value
         out.append(d)
         log.info("code_diff", doc=doc_id, moved=sum(d.moves.values()), stops=len(d.stops))
@@ -105,16 +134,21 @@ def _ranges(runs: list[tuple[int, int]]) -> str:
 def render(diffs: Sequence[SampleDiff]) -> str:
     done = [d for d in diffs if d.verdict == "OK"]
     out = [
-        "Luật code theo nội dung: tắt (vùng đã duyệt) → bật. Chỉ số đếm, không chữ.\n\n",
-        "| ID | Extractor | Dòng body trước | body → code | % body | Đổi khác | Dừng |\n",
-        "|---|---|---|---|---|---|---|\n",
+        "Vùng đã duyệt (luật code theo nội dung và chặn văn xuôi tắt) → cấu hình hiện tại. "
+        "Chỉ số đếm, không chữ. Mẫu đã duyệt (> 5% body → code): "
+        + ", ".join(sorted(APPROVED))
+        + ".\n\n",
+        "| ID | Extractor | Dòng body trước | body → code | % body | Văn xuôi → code | Đổi khác "
+        "| Vi phạm |\n",
+        "|---|---|---|---|---|---|---|---|\n",
     ]
     for d in done:
         others = sum(n for k, n in d.moves.items() if k != (Zone.BODY, Zone.CODE))
-        share = 100 * d.body_to_code / d.body_before if d.body_before else 0.0
+        mark = " (đã duyệt)" if d.doc_id in APPROVED and d.body_share > STOP_BODY_SHARE else ""
         out.append(
-            f"| {d.doc_id} | {d.extractor} | {d.body_before} | {d.body_to_code} | {share:.2f}% "
-            f"| {others} | {'; '.join(d.stops) or '-'} |\n"
+            f"| {d.doc_id} | {d.extractor} | {d.body_before} | {d.body_to_code} "
+            f"| {100 * d.body_share:.2f}%{mark} | {d.prose_to_code} | {others} "
+            f"| {'; '.join(d.stops) or '-'} |\n"
         )
     rejected = [d for d in diffs if d.verdict != "OK"]
     if rejected:

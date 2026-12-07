@@ -451,7 +451,9 @@ class CheckStats:
     """Scores of one check. Counts only, never text (AGENTS.md §6).
 
     ``excluded`` counts tokens left out of the score: every zone that is not matched (by zone
-    name), ``short_sentences`` and ``common_sentences``.
+    name), ``short_sentences`` and ``common_sentences``. ``excluded_ratio``: the tokens of each
+    zone that is not matched over every token of the document; ``high_exclusion`` when their sum
+    is above ``scoring.high_exclusion_above`` (a report must say most of the text was not compared).
     """
 
     eligible_sentences: int
@@ -466,6 +468,8 @@ class CheckStats:
     sources: tuple[SourceShare, ...]
     common_sentences: tuple[int, ...]
     excluded: dict[str, int]
+    excluded_ratio: dict[str, float]
+    high_exclusion: bool
 
 
 @dataclass(frozen=True, slots=True)

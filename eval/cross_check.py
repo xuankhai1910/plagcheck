@@ -49,6 +49,7 @@ from plagcheck.engine.models import (
     IndexedSentence,
     Match,
     PlagcheckError,
+    Zone,
 )
 from plagcheck.engine.pipeline import (
     PIPELINE_VERSION,
@@ -340,6 +341,23 @@ def render(r: Run, settings: Settings) -> str:
         out.append(
             f"| {doc_id} | {base.eligible_words} | {_pct(base.word_coverage)} | {cells} "
             f"| {top or '-'} |\n"
+        )
+
+    out.append(
+        "\n### Vùng không so / tổng token (`excluded_ratio`, cờ `high_exclusion` khi tổng > "
+        f"{_pct(settings.scoring.high_exclusion_above)})\n\n"
+    )
+    excluded_zones = [z for z in Zone if z not in matched_zones(settings)]
+    names = " | ".join(z.value for z in excluded_zones)
+    out.append(f"| Mẫu | Token | {names} | Tổng | Cờ |\n")
+    out.append("|---|---|" + "---|" * len(excluded_zones) + "---|---|\n")
+    for doc_id, doc in r.docs.items():
+        stats = tables["không lọc"][doc_id]
+        ratio = stats.excluded_ratio
+        zone_cells = " | ".join(_pct(ratio.get(z.value, 0.0)) for z in excluded_zones)
+        out.append(
+            f"| {doc_id} | {doc.stats.tokens} | {zone_cells} | {_pct(sum(ratio.values()))} "
+            f"| {'high_exclusion' if stats.high_exclusion else '-'} |\n"
         )
 
     def counts(title: str, key: Callable[[Pair], str], order: Sequence[str]) -> None:

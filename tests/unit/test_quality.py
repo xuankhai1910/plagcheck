@@ -6,6 +6,7 @@ import unicodedata
 
 import pytest
 
+from plagcheck.config import QualitySettings
 from plagcheck.engine.extract.quality import (
     ENGLISH_FUNCTION_WORDS,
     TokenKind,
@@ -13,6 +14,7 @@ from plagcheck.engine.extract.quality import (
     is_accented_syllable,
     is_function_word,
     is_syllable,
+    is_vietnamese_prose,
     split_glued,
 )
 
@@ -85,3 +87,17 @@ def test_accented_syllable() -> None:
     assert is_accented_syllable("đường") and is_accented_syllable("Việt,")
     assert not is_accented_syllable("ca")  # valid but ASCII
     assert not is_accented_syllable("thểnhầm")  # glued, not a syllable
+
+
+@pytest.mark.parametrize(
+    ("text", "prose"),
+    [
+        ("Trường này lưu mã sách và mỗi cuốn sách có một mã riêng", True),
+        ("mã sách", False),  # fewer than 8 letter tokens
+        ("book_id int(11) Not Null primary key auto increment value", False),  # no accent
+        ("The library opens at eight in the morning every day", False),  # English
+        ("Xq7 trb ùzk plw mñò qyt vvb hhk jjr ttq", False),  # garbage: valid / D too low
+    ],
+)
+def test_is_vietnamese_prose(text: str, prose: bool) -> None:
+    assert is_vietnamese_prose(text.split(), QualitySettings(), 8) is prose

@@ -614,7 +614,7 @@ def extract(pdf: Path, doc_id: str, settings: Settings) -> Extracted:
     """``index_pdf`` plus token pages (the normalize step repeated, it is deterministic)."""
     result = extract_checked(pdf, settings)
     doc = index_document(doc_id, result, settings)
-    tokens, _ = normalize(result.lines, label_zones(result, settings.zones).zones)
+    tokens, _ = normalize(result.lines, label_zones(result, settings.zones, settings.quality).zones)
     return Extracted(doc, {i: result.words[t.words[0]].page for i, t in enumerate(tokens)})
 
 

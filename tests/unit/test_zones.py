@@ -473,6 +473,39 @@ def test_vietnamese_lines_are_never_code_by_content() -> None:
     assert code_signals(mixed, 72.0, W, ZS) > 0
 
 
+# Vietnamese prose in a table cell, with code-like marks (DECISIONS 2026-12-07).
+TABLE_PROSE = "Trường này lưu mã sách; mỗi cuốn sách có một mã riêng (khóa chính) = id;"
+
+
+def test_vietnamese_prose_in_a_table_is_never_code() -> None:
+    mono = {"font": "CourierNewPSMT"}
+    # By font: a table typeset in a monospace font.
+    rows: list[Row] = [*_body_page(), (TABLE_PROSE, 300, mono), ("return total;", 320, mono)]
+    zones = label_zones(_result([rows]), ZS, SETTINGS.quality).zones
+    assert zones[3] is Zone.BODY and zones[4] is Zone.CODE
+    off = ZS.model_copy(update={"code_prose_guard": False})
+    assert label_zones(_result([rows]), off, SETTINGS.quality).zones[3] is Zone.CODE
+    # By smoothing: a prose cell between two code rows, even with few Vietnamese words.
+    plain = "Truong nay luu ma sach cua thu vien va moi cuon có một ma rieng;"  # 2 of 15 accented
+    between = [*CODE_ROWS[:2], (plain, 316, {"x0": 96.0}), *CODE_ROWS[2:]]
+    zones = label_zones(_result([[*_body_page(), *between]], Extractor.PDFTOTEXT), ZS).zones
+    assert zones[5] is Zone.BODY
+    zones = label_zones(_result([[*_body_page(), *between]], Extractor.PDFTOTEXT), off).zones
+    assert zones[5] is Zone.CODE  # what the guard stops
+    # A short cell is not prose: the table rule stays as approved.
+    short = [*CODE_ROWS[:2], ("mã sách", 316, {"x0": 96.0}), *CODE_ROWS[2:]]
+    zones = label_zones(_result([[*_body_page(), *short]], Extractor.PDFTOTEXT), ZS).zones
+    assert zones[5] is Zone.BODY  # still blocked by the Vietnamese-word share
+
+
+def test_database_column_rows_stay_code() -> None:
+    rows: list[Row] = [*_body_page()]
+    for n, cell in enumerate(("book_id int(11) Not Null", "title varchar(255) Not Null")):
+        rows.append((cell, 300 + 12 * n, {"x0": 96.0}))
+    zones = label_zones(_result([rows], Extractor.PDFTOTEXT), ZS, SETTINGS.quality).zones
+    assert zones[3:] == (Zone.CODE, Zone.CODE)
+
+
 def test_indented_lines_and_lists_keep_their_labels() -> None:
     indented = _line("return x", 1, 100, {"x0": 120.0})
     assert code_signals(indented, 72.0, W, ZS) == 3  # keyword, no Vietnamese word, indented

@@ -195,6 +195,15 @@ class ZoneSettings(_Group):
         description="Never code by content: more than this share of the words are Vietnamese "
         "(a diacritic or đ). TẠM.",
     )
+    code_prose_guard: bool = Field(
+        True,
+        description="A line of Vietnamese prose (at least code_prose_min_tokens letter tokens "
+        "that the quality gate's Vietnamese branch passes) is never code, by font, content or "
+        "smoothing: prose stuffed into a table stays body. CHỐT 2026-12-07.",
+    )
+    code_prose_min_tokens: PositiveInt = Field(
+        8, description="Letter tokens a line needs to count as Vietnamese prose. CHỐT 2026-12-07."
+    )
     code_indent_share: Ratio = Field(
         0.03,
         gt=0,
@@ -304,6 +313,13 @@ class ScoringSettings(_Group):
 
     level_low_below: Ratio = Field(0.02, ge=0, le=1, description="coverage < this -> low.")
     level_high_above: Ratio = Field(0.15, ge=0, le=1, description="coverage > this -> high.")
+    high_exclusion_above: Ratio = Field(
+        0.40,
+        ge=0,
+        le=1,
+        description="Flag high_exclusion when the zones left out of matching (code, toc, ...) hold "
+        "more than this share of the document's tokens. TẠM (DECISIONS 2026-12-07).",
+    )
 
     @model_validator(mode="after")
     def _ordered(self) -> Self:

@@ -178,6 +178,8 @@ def to_json(
             "verbatim_words": st.verbatim_words,
             "near_verbatim_words": st.near_verbatim_words,
             "excluded_tokens": st.excluded,
+            "excluded_ratio": {z: round(r, 4) for z, r in st.excluded_ratio.items()},
+            "high_exclusion": st.high_exclusion,
         },
         "sources": [
             {
@@ -221,6 +223,9 @@ def render(data: dict[str, Any]) -> str:
         f"từ trùng: {s['matched_words']}",
         "Từ bị loại: "
         + ", ".join(f"{k} {v}" for k, v in sorted(s["excluded_tokens"].items()) if v),
+        "Vùng không so / tổng token: "
+        + (", ".join(f"{k} {_pct(v)}" for k, v in sorted(s["excluded_ratio"].items())) or "0")
+        + (" · high_exclusion" if s["high_exclusion"] else ""),
         "",
         "Theo nguồn:",
     ]

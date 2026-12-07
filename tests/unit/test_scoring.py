@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import random
+from dataclasses import replace
 
 import pytest
 
@@ -86,3 +87,15 @@ def test_levels_at_the_boundaries() -> None:
 def test_empty_document_scores_zero() -> None:
     stats = score(make_doc("Q", ["a b c"]), [], [], (), BODY, SETTINGS)
     assert (stats.word_coverage, stats.sentence_ratio, stats.level) == (0.0, 0.0, Level.LOW)
+
+
+@pytest.mark.parametrize(("code", "toc", "flag"), [(30, 10, False), (30, 11, True), (0, 0, False)])
+def test_excluded_ratio_per_zone_and_high_exclusion(code: int, toc: int, flag: bool) -> None:
+    body = make_doc("Q", [[f"a{j}" for j in range(60)]])
+    by_zone = dict.fromkeys(Zone, 0) | {Zone.BODY: 60, Zone.CODE: code, Zone.TOC: toc}
+    stats = replace(body.stats, tokens=60 + code + toc, tokens_by_zone=by_zone)
+    check = replace(body, stats=stats)
+    result = score(check, [], [], (), BODY, SETTINGS)
+    expected = {z: n / (60 + code + toc) for z, n in (("code", code), ("toc", toc)) if n}
+    assert result.excluded_ratio == pytest.approx(expected)
+    assert result.high_exclusion is flag  # threshold 0.40: 40/100 is not above it, 41/101 is

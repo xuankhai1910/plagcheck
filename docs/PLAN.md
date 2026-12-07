@@ -324,7 +324,11 @@ M1 không chờ mẫu (Q4, Q5). Khi có mẫu: chạy lại `make spike` và `ma
   - [x] Tách tiêu đề có số mục dính chữ (`1.1.2.Tại …`) ở bước cắt câu (m2.5).
   - Số đo: `docs/findings/windows.md` (bộ tổng hợp m2.5: recall trộn nguồn 90,0% → 92,0% nhờ cửa sổ; báo oan câu gốc 27/494).
 - [x] **11. Nhận diện code theo nội dung** (backlog điểm 3 của M1, DECISIONS 2026-12-04).
-  - Đã chạy 2026-12-04 (m2.6): `docs/findings/code-content.md`. `code_heavy` pdftotext 46,7% → 100% so với nguyên truth; 9 fixture 100% cả hai đường. **Điều kiện dừng kích hoạt** (body → code > 5%: S02, S20, S30, S32; không dòng nào sang `code` từ vùng khác): chờ chủ dự án trước task 12.
+  - Đã chạy 2026-12-04 (m2.6): `docs/findings/code-content.md`. `code_heavy` pdftotext 46,7% → 100% so với nguyên truth; 9 fixture 100% cả hai đường. **Điều kiện dừng kích hoạt** (body → code > 5%: S02, S20, S30, S32; không dòng nào sang `code` từ vùng khác).
+  - **Chủ dự án duyệt có điều kiện (2026-12-07, DECISIONS):** S20, S32 là code thật; bảng mô tả CSDL (S02, S30, S09, S10, S16) là `code`.
+    - [x] Văn xuôi tiếng Việt (≥ 8 token chữ, cổng nhánh `vi` cho qua) không bao giờ là `code`, kể cả theo font; test bảng chứa văn xuôi.
+    - [x] `make code-diff`: vi phạm = văn xuôi → `code`, vùng khác → `code`, > 5% ở mẫu ngoài danh sách duyệt (S02, S20, S30, S32). Chạy 2026-12-07: exit 0.
+    - [x] `excluded_ratio` theo vùng trên tổng token, cờ `high_exclusion` khi > 40% (TẠM): S30, S32 bị cờ.
   - Luật `zones._code_by_content` chạy khi không có tên font (`code_detection: content`).
   - Đặc trưng mỗi dòng:
     - mật độ ký tự `{}();=<>[]`;
