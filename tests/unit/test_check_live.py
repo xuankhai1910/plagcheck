@@ -8,7 +8,8 @@ from pathlib import Path
 
 import pytest
 
-from eval.check_live import MESSAGES, main, run_check
+from eval.check_live import EXIT_INTERNAL, MESSAGES, main, run_check
+from plagcheck import cli
 from plagcheck.cli import EXIT_BAD_INPUT, EXIT_REJECTED
 
 
@@ -82,3 +83,27 @@ def test_broken_files_give_a_vietnamese_error_and_a_nonzero_code(
     assert code == EXIT_BAD_INPUT
     assert captured.out == "" and captured.err.startswith("LỖI NOT_PDF: ")
     assert "Traceback" not in captured.err
+
+
+def test_a_run_that_fails_while_writing_leaves_no_result(
+    workspace: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def half_written(out: Path, *args: object, **kwargs: object) -> None:
+        out.mkdir(parents=True, exist_ok=True)
+        (out / "result.json").write_text("{}", encoding="utf-8")
+        raise RuntimeError("report failed")
+
+    monkeypatch.setattr(cli, "write_outputs", half_written)
+    code, text = _run(workspace, workspace / "check" / "bai.pdf")
+    assert code == EXIT_INTERNAL and text == f"LỖI INTERNAL: {MESSAGES['INTERNAL']} (RuntimeError)"
+    assert not list((workspace / "live" / "bai").iterdir())
+
+
+def test_no_corpus_also_clears_the_previous_result(workspace: Path) -> None:
+    stale = workspace / "live" / "bai" / "result.json"
+    stale.parent.mkdir(parents=True)
+    stale.write_text("{}", encoding="utf-8")
+    shutil.rmtree(workspace / "samples")
+    code, text = _run(workspace, workspace / "check" / "bai.pdf")
+    assert code == EXIT_BAD_INPUT and text.startswith("LỖI NO_CORPUS: ")
+    assert not stale.exists()

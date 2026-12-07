@@ -5,9 +5,10 @@ the quality gate, minus the held-out samples (S15, S17, S25). The checked file i
 to it (``check_local`` leaves out a corpus file equal to it, and never caches it).
 
 Outputs go to ``storage/demo/live/<FILE without extension>/`` (git-ignored): result.json,
-report.pdf, highlight.pdf; a new run replaces them, and a failed run removes them so that a
-stale result is never read as current. FILE may be a path or a sample id (``S17``): the folder
-is named after FILE as given, so an id keeps the file name (a student's name) out of it.
+report.pdf, highlight.pdf; a new run replaces them, and a failed run leaves none of them (no
+stale or half-written result is ever read as current). FILE may be a path or a sample id
+(``S17``): the folder is named after FILE as given, so an id keeps the file name (a student's
+name) out of it.
 
 Exit codes (docs/result-schema.md): 0 done, 2 bad input (missing file, not a PDF, no corpus),
 3 the file failed the quality gate, 1 internal error. Errors are one line on stderr,
@@ -34,11 +35,12 @@ from plagcheck.cli import EXIT_BAD_INPUT, EXIT_REJECTED, check_local, read_ids, 
 EXIT_INTERNAL = 1
 NL = chr(10)
 PDF_MAGIC = b"%PDF-"
+HEADER_BYTES = 1024
 
 MESSAGES = {
     "FILE_NOT_FOUND": "không thấy file. Trong Docker chỉ thấy thư mục của repo: đặt file dưới "
     "data/ (ví dụ data/check/bai.pdf), dùng đường dẫn tương đối, tên file chỉ có ký tự ASCII",
-    "NOT_PDF": "file không phải PDF (không bắt đầu bằng %PDF-)",
+    "NOT_PDF": "file không phải PDF (không có %PDF- trong 1 KB đầu)",
     "NO_CORPUS": "không thấy thư mục kho mẫu",
     "SCANNED_PDF": "PDF là bản scan hoặc chữ vẽ thành hình, không có lớp chữ để so (v1 không OCR)",
     "UNREADABLE_TEXT": "lớp chữ của PDF không đọc được (font hỏng, trích ra toàn ký tự rác)",
@@ -69,18 +71,40 @@ def run_check(
     cache: Path,
     exclude: Sequence[str] = HELD_OUT,
 ) -> tuple[int, str]:
-    """Check FILE; returns the exit code and the text for stdout (success) or stderr (error)."""
+    """Check FILE; returns the exit code and the text for stdout (success) or stderr (error).
+
+    The folder of FILE holds the three outputs after a success and none of them otherwise: no
+    result of an earlier run, no result.json of a run that failed while writing the PDFs.
+    """
+    out = out_dir(out_base, given)
+    clear(out)
+    code, text = _run(given, samples, out, ids, new_ids, cache, exclude)
+    if code != 0:
+        clear(out)
+    return code, text
+
+
+def clear(out: Path) -> None:
+    for name in OUTPUTS:
+        (out / name).unlink(missing_ok=True)
+
+
+def _run(
+    given: str,
+    samples: Path,
+    out: Path,
+    ids: Path,
+    new_ids: Path,
+    cache: Path,
+    exclude: Sequence[str],
+) -> tuple[int, str]:
     if not samples.is_dir():
         return EXIT_BAD_INPUT, error("NO_CORPUS", str(samples))
-    known = read_ids(ids)
-    file = resolve_file(Path(given), samples, known)
-    out = out_dir(out_base, given)
-    for name in OUTPUTS:  # a failed run must not leave the previous result behind
-        (out / name).unlink(missing_ok=True)
+    file = resolve_file(Path(given), samples, read_ids(ids))
     if not file.is_file():
         return EXIT_BAD_INPUT, error("FILE_NOT_FOUND")
     with file.open("rb") as f:
-        if f.read(len(PDF_MAGIC)) != PDF_MAGIC:
+        if PDF_MAGIC not in f.read(HEADER_BYTES):  # readers accept the header in the first 1 KiB
             return EXIT_BAD_INPUT, error("NOT_PDF")
 
     printed = io.StringIO()

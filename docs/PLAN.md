@@ -388,7 +388,7 @@ Ngưỡng ghi TẠM là đoán, chưa có dữ liệu. Ngưỡng nào sai hướ
 | # | Tiêu chí | Ngưỡng | Đo bằng |
 |---|---|---|---|
 | 1 | `make lint type test`, `make test-docker`, `make gate-check` xanh; mypy strict cho `engine/`; `engine/` không import service/DB | bắt buộc | Makefile |
-| 2 | `make check FILE=… CORPUS=…` chạy trên mẫu thật, in % và các cặp câu (trang check, mã nguồn, trang nguồn, sim, nhãn) | bắt buộc | task 7, mốc 1 |
+| 2 | `make check FILE=… CORPUS=…` (từ 2026-12-07: `make check-local FILE=… CORPUS=…`) chạy trên mẫu thật, in % và các cặp câu (trang check, mã nguồn, trang nguồn, sim, nhãn) | bắt buộc | task 7, mốc 1 |
 | 3 | Tài liệu check không làm đổi retriever / cache; log không có chữ; output không có tên file mẫu | bắt buộc (test) | task 3, 6, 7 |
 | 4 | Recall **chép nguyên đoạn** (theo câu, đúng tài liệu nguồn) | ≥ 98% (TẠM) | task 10 |
 | 5 | Recall **chép rồi sửa vài từ** (sửa ≤ 25% âm tiết) | ≥ 85% (TẠM) | task 10 |

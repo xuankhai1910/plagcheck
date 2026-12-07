@@ -32,7 +32,7 @@ storage/demo/live/<FILE bỏ thư mục và đuôi>/   result.json  report.pdf  
 ```
 
 - `FILE=data/check/bai.pdf` → `storage/demo/live/bai/`; `FILE=S17` (mã mẫu) → `storage/demo/live/S17/`.
-- Chạy lại thì ghi đè. Lần chạy lỗi **xóa** 3 file cũ của thư mục đó trước, nên có `result.json` nghĩa là lần chạy gần nhất đã thành công.
+- Chạy lại thì ghi đè. Lần chạy lỗi (kể cả lỗi giữa lúc ghi PDF) không để lại file nào trong thư mục đó, nên có `result.json` nghĩa là lần chạy gần nhất đã thành công.
 - Kho: giống `make demo` (22 tài liệu: mẫu `data/samples` qua cổng chất lượng, trừ S15, S17, S25). File đem kiểm tra không bao giờ vào kho; nếu nó trùng byte với một mẫu trong kho thì mẫu đó bị bỏ khỏi lần so (`corpus.left_out_same_file`).
 
 ## 2. Các trường của `result.json`
@@ -148,7 +148,7 @@ Lỗi: stdout trống; trên stderr một dòng bắt đầu bằng `LỖI `, d�
 | Mã lỗi | Mã thoát | Khi nào | Chi tiết |
 |---|---|---|---|
 | `FILE_NOT_FOUND` | 2 | không thấy file (trong Docker chỉ thấy thư mục repo) | |
-| `NOT_PDF` | 2 | file không bắt đầu bằng `%PDF-` | |
+| `NOT_PDF` | 2 | không có `%PDF-` trong 1 KB đầu của file | |
 | `NO_CORPUS` | 2 | không thấy `data/samples` | đường dẫn |
 | `SCANNED_PDF` | 3 | bản scan / chữ vẽ thành hình | `image_pages`, `no_text_layer` |
 | `UNREADABLE_TEXT` | 3 | lớp chữ là rác (font hỏng) | ví dụ `low_syllable_ratio` |
@@ -156,7 +156,7 @@ Lỗi: stdout trống; trên stderr một dòng bắt đầu bằng `LỖI `, d�
 | `TOO_LARGE` | 3 | vượt giới hạn dung lượng / số trang | ví dụ `file_too_large` |
 | `INTERNAL` | 1 | PDF hỏng làm parser lỗi, hoặc lỗi chương trình | tên lớp exception |
 
-Ví dụ: `LỖI NOT_PDF: file không phải PDF (không bắt đầu bằng %PDF-)`.
+Ví dụ: `LỖI NOT_PDF: file không phải PDF (không có %PDF- trong 1 KB đầu)`.
 
 **Mã thoát qua make.** GNU make trả **2** cho mọi lỗi của lệnh con và in thêm `make: *** [Makefile:<dòng>: check] Error <mã thật>` trên stderr. UI cần mã thật thì gọi thẳng (cùng thư mục repo):
 
