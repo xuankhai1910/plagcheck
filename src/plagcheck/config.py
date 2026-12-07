@@ -350,6 +350,24 @@ class WebhookSettings(_Group):
     )
 
 
+class EvaluationSettings(_Group):
+    """Measurement only (``eval/``), never read by the engine or the service."""
+
+    plag_seeds: tuple[int, ...] = Field(
+        (20261204, 20261207, 20261208, 20261209, 20261210),
+        min_length=1,
+        description="Seeds of the synthetic plagiarism sets (make plag-set / eval-plag): one set "
+        "per seed, criterion 6 of PLAN M2 is the mean and the lowest of the per-seed recalls. "
+        "CHỐT 2026-12-07: fixed before the first run, never replaced after it.",
+    )
+    mixed_min_mean_recall: Ratio = Field(
+        0.90, ge=0, le=1, description="Criterion 6: mean of the per-seed mixed recalls. TẠM."
+    )
+    mixed_min_seed_recall: Ratio = Field(
+        0.85, ge=0, le=1, description="Criterion 6: lowest per-seed mixed recall. TẠM."
+    )
+
+
 class InfraSettings(_Group):
     """Connections and paths. Defaults match docker-compose.yml for local development."""
 
@@ -381,6 +399,7 @@ class Settings(BaseSettings):
     scoring: ScoringSettings = Field(default_factory=ScoringSettings)
     retention: RetentionSettings = Field(default_factory=RetentionSettings)
     webhook: WebhookSettings = Field(default_factory=WebhookSettings)
+    evaluation: EvaluationSettings = Field(default_factory=EvaluationSettings)
     infra: InfraSettings = Field(default_factory=InfraSettings)
 
 

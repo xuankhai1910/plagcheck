@@ -28,6 +28,10 @@ Definitions (DECISIONS 2026-12-04, TẠM), over truth sentences of >= ``min_sent
              for the owner in ``eval/out/eval_plag_unlabelled.md`` (WITH TEXT, git-ignored)
   coverage   engine word_coverage minus the share of eligible words that come from copied
              sentences (the engine counts LCS offsets only, so edits read low by design)
+One set per seed of ``Settings.evaluation.plag_seeds`` (``eval/datasets/plag/<seed>/``). Per seed
+and copy type, recall is pooled over the type's documents of that seed; criterion 6 of PLAN M2
+(DECISIONS 2026-12-07) takes the mean and the lowest of the per-seed mixed recalls.
+
 Counts by document id only in ``eval/out/eval_plag.md``; logs carry counts. Docker image only.
 """
 
@@ -42,6 +46,7 @@ from collections import Counter, defaultdict
 from collections.abc import Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
+from typing import Any
 
 import structlog
 
@@ -76,7 +81,7 @@ from plagcheck.engine.retrieval import InMemoryRetriever
 from plagcheck.engine.scoring import counted
 
 log = structlog.get_logger()
-EXIT_OK, EXIT_STALE = 0, 3
+EXIT_OK, EXIT_STALE, EXIT_CRITERION_6 = 0, 3, 5
 DETECTED_SHARE = 0.5
 SHORT = 12  # shared runs of >= 12 tokens always share a fingerprint (k = 5, w = 8)
 
@@ -266,7 +271,7 @@ def _pct(num: int, den: int) -> str:
     return f"{100 * num / den:.1f}% ({num}/{den})" if den else "-"
 
 
-def render(results: Sequence[DocResult]) -> str:
+def render(results: Sequence[DocResult], seed: int = SEED) -> str:
     by_type: defaultdict[str, list[DocResult]] = defaultdict(list)
     for r in results:
         by_type[r.copy_type].append(r)
@@ -276,7 +281,7 @@ def render(results: Sequence[DocResult]) -> str:
 
     out = [
         f"Bộ tổng hợp: {len(results)} tài liệu, kho 22 mẫu, `PIPELINE_VERSION` {PIPELINE_VERSION}, "
-        f"seed {SEED}. Câu ≥ min_sentence_tokens.\n\n",
+        f"seed {seed}. Câu ≥ min_sentence_tokens.\n\n",
         "### Theo kiểu chép\n\n",
         "| Kiểu | Câu chép | Recall (đúng nguồn) | Tìm thấy (nguồn bất kỳ) | Đúng nguồn / tìm thấy "
         "| Đúng trang / phát hiện | Đoạn phát hiện | Câu báo | Precision |\n",
@@ -394,8 +399,126 @@ def labels_from_unlabelled(text: str, split: Split) -> list[PairLabel]:
     return rows
 
 
+@dataclass(frozen=True, slots=True)
+class SeedStats:
+    """Per-seed numbers of one copy type (recall pooled over the type's documents)."""
+
+    seed: int
+    copied: int
+    detected: int
+    found: int
+    reported: int
+    correct: int
+
+    @property
+    def recall(self) -> float:
+        return self.detected / self.copied if self.copied else 0.0
+
+    @property
+    def source_correct(self) -> float:
+        return self.detected / self.found if self.found else 0.0
+
+    @property
+    def precision(self) -> float:
+        return self.correct / self.reported if self.reported else 0.0
+
+
+def seed_stats(seed: int, results: Sequence[DocResult], copy_type: str) -> SeedStats:
+    rs = [r for r in results if r.copy_type == copy_type]
+    return SeedStats(
+        seed,
+        sum(r.copied for r in rs),
+        sum(r.detected for r in rs),
+        sum(r.found for r in rs),
+        sum(r.reported for r in rs),
+        sum(r.correct for r in rs),
+    )
+
+
+def criterion_6(per_seed: dict[int, list[DocResult]], settings: Settings) -> bool:
+    """Mean of the per-seed mixed recalls and the lowest one (DECISIONS 2026-12-07)."""
+    recalls = [seed_stats(s, rs, "mixed").recall for s, rs in per_seed.items()]
+    ev = settings.evaluation
+    return (
+        statistics.mean(recalls) >= ev.mixed_min_mean_recall
+        and min(recalls) >= ev.mixed_min_seed_recall
+    )
+
+
+def _rate(x: float) -> str:
+    return f"{100 * x:.1f}%"
+
+
+def render_seeds(per_seed: dict[int, list[DocResult]], settings: Settings) -> str:
+    """Mean and lowest per-seed numbers per copy type, false alarms per seed."""
+    seeds = list(per_seed)
+    ev = settings.evaluation
+    out = [
+        f"Bộ tổng hợp: {len(seeds)} seed ({', '.join(map(str, seeds))}), mỗi seed "
+        f"{len(next(iter(per_seed.values())))} tài liệu, kho 22 mẫu, `PIPELINE_VERSION` "
+        f"{PIPELINE_VERSION}. Recall của một seed = câu phát hiện / câu chép của các tài liệu "
+        "cùng kiểu trong seed đó; trung bình và thấp nhất lấy trên các seed.\n\n",
+        "### Recall theo kiểu (mỗi seed, trung bình, thấp nhất)\n\n",
+        "| Kiểu | " + " | ".join(str(s) for s in seeds) + " | Trung bình | Thấp nhất |\n",
+        "|---|" + "---|" * (len(seeds) + 2) + "\n",
+    ]
+    for t in COPY_TYPES:
+        st = [seed_stats(s, per_seed[s], t) for s in seeds]
+        cells = " | ".join(f"{_rate(x.recall)} ({x.detected}/{x.copied})" for x in st)
+        recalls = [x.recall for x in st]
+        out.append(
+            f"| {t} | {cells} | {_rate(statistics.mean(recalls))} | {_rate(min(recalls))} |\n"
+        )
+    out.append("\n### Đúng nguồn / tìm thấy và precision (trung bình, thấp nhất)\n\n")
+    out.append("| Kiểu | Đúng nguồn TB | Đúng nguồn min | Precision TB | Precision min |\n")
+    out.append("|---|---|---|---|---|\n")
+    for t in COPY_TYPES:
+        st = [seed_stats(s, per_seed[s], t) for s in seeds]
+        sc, pr = [x.source_correct for x in st], [x.precision for x in st]
+        out.append(
+            f"| {t} | {_rate(statistics.mean(sc))} | {_rate(min(sc))} "
+            f"| {_rate(statistics.mean(pr))} | {_rate(min(pr))} |\n"
+        )
+    mixed = [seed_stats(s, per_seed[s], "mixed").recall for s in seeds]
+    verdict = "ĐẠT" if criterion_6(per_seed, settings) else "**TRƯỢT**"
+    out.append(
+        f"\n**Tiêu chí 6 (trộn nguồn): trung bình {_rate(statistics.mean(mixed))} "
+        f"(cần ≥ {_rate(ev.mixed_min_mean_recall)}), thấp nhất {_rate(min(mixed))} "
+        f"(cần ≥ {_rate(ev.mixed_min_seed_recall)}): {verdict}.**\n"
+    )
+    out.append(
+        "\n### Báo oan trên câu gốc theo seed\n\n"
+        "| Seed | Câu gốc | Bị báo | `chep` (bắt đúng) | Báo oan | `khuon` | Chưa nhãn "
+        "| Báo oan / câu gốc | Nếu chưa nhãn là `chep` | Trên câu không `common` |\n"
+        "|---|---|---|---|---|---|---|---|---|---|\n"
+    )
+    for s in seeds:
+        rs = per_seed[s]
+        originals = sum(r.originals for r in rs)
+        fa = sum(r.false_alarms for r in rs)
+        caught = sum(r.caught_originals for r in rs)
+        unlabelled = sum(len(r.unlabelled) for r in rs)
+        not_common = fa - sum(r.false_alarms_common for r in rs)
+        out.append(
+            f"| {s} | {originals} | {fa + caught} | {caught} | {fa} | {fa - unlabelled} "
+            f"| {unlabelled} | {_pct(fa, originals)} | {_pct(fa - unlabelled, originals)} "
+            f"| {not_common} |\n"
+        )
+    for s in seeds:
+        out.append(f"\n## Seed {s}\n\n")
+        out.append(render(per_seed[s], s).replace("\n### ", "\n#### "))
+    return "".join(out)
+
+
+def read_set(set_dir: Path) -> dict[str, dict[str, Any]]:
+    return {
+        p.name.removesuffix(".truth.json"): json.loads(p.read_text(encoding="utf-8"))
+        for p in sorted(set_dir.glob("*.truth.json"))
+    }
+
+
 def main(argv: Sequence[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(description="precision / recall on the synthetic set")
+    parser = argparse.ArgumentParser(description="precision / recall on the synthetic sets")
     parser.add_argument("--samples", type=Path, default=Path("data/samples"))
     parser.add_argument("--ids", type=Path, default=Path("eval/out/sample_ids.tsv"))
     parser.add_argument("--cache", type=Path, default=Path("storage/cache/index"))
@@ -405,6 +528,9 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser.add_argument(
         "--labels-from", type=Path, help="filled eval_plag_unlabelled.md: add its labels"
     )
+    parser.add_argument(
+        "--seed", type=int, action="append", help="default: Settings.evaluation.plag_seeds"
+    )
     args = parser.parse_args(argv)
     try:
         files = sample_files(args.samples, args.ids)
@@ -412,16 +538,21 @@ def main(argv: Sequence[str] | None = None) -> int:
         log.error("samples_without_id", count=exc.count)
         return EXIT_UNKNOWN_SAMPLES
     settings = Settings()
-    truths = {
-        p.name.removesuffix(".truth.json"): json.loads(p.read_text(encoding="utf-8"))
-        for p in sorted(args.set.glob("*.truth.json"))
-    }
-    generator = {json.dumps(t.get("generator_align"), sort_keys=True) for t in truths.values()}
-    if len(generator) != 1 or None in (t.get("generator_align") for t in truths.values()):
-        log.error("plag_set_stale", reason="generator_align", hint="make plag-set")
+    seeds = args.seed or list(settings.evaluation.plag_seeds)
+    sets = {seed: read_set(args.set / str(seed)) for seed in seeds}
+    truths = [t for ts in sets.values() for t in ts.values()]
+    generator = {json.dumps(t.get("generator_align"), sort_keys=True) for t in truths}
+    if (
+        any(not ts for ts in sets.values())
+        or len(generator) != 1
+        or None in (t.get("generator_align") for t in truths)
+        or any(t.get("seed") != seed for seed, ts in sets.items() for t in ts.values())
+    ):
+        log.error("plag_set_stale", reason="set, seed or generator_align", hint="make plag-set")
         return EXIT_STALE
     align = AlignSettings(**json.loads(generator.pop()))
-    split = load_samples(files, settings.model_copy(update={"align": align}), args.cache)
+    generator_settings = settings.model_copy(update={"align": align})
+    split = load_samples(files, generator_settings, args.cache)
     if align != settings.align:
         log.info("plag_set_built_with_other_align", note="same PDFs, current align measured")
     labels = read_labels(args.labels) if args.labels.exists() else PairLabels([], PIPELINE_VERSION)
@@ -433,34 +564,40 @@ def main(argv: Sequence[str] | None = None) -> int:
         write_labels(args.labels, rows, labels.version or PIPELINE_VERSION)
         log.info("labels_written", added=len(new), pairs=len(rows))
         return EXIT_OK
-    results = []
-    for spec in build_specs(split, settings.model_copy(update={"align": align})):
-        truth = truths[spec.doc_id]
-        try:
-            r = evaluate(spec, truth, args.set / f"{spec.doc_id}.pdf", split, settings, labels)
-        except StaleSetError as exc:
-            log.error("plag_set_stale", doc=str(exc), hint="make plag-set")
-            return EXIT_STALE
-        results.append(r)
-        log.info(
-            "eval_plag_doc",
-            doc=r.doc_id,
-            copy_type=r.copy_type,
-            copied=r.copied,
-            detected=r.detected,
-            reported=r.reported,
-            correct=r.correct,
-            false_alarms=r.false_alarms,
-            caught_originals=r.caught_originals,
-            unlabelled=len(r.unlabelled),
-        )
+    per_seed: dict[int, list[DocResult]] = {}
+    for seed, truth_set in sets.items():
+        results = []
+        for spec in build_specs(split, generator_settings, seed):
+            pdf = args.set / str(seed) / f"{spec.doc_id}.pdf"
+            try:
+                r = evaluate(spec, truth_set[spec.doc_id], pdf, split, settings, labels)
+            except StaleSetError as exc:
+                log.error("plag_set_stale", seed=seed, doc=str(exc), hint="make plag-set")
+                return EXIT_STALE
+            results.append(r)
+            log.info(
+                "eval_plag_doc",
+                seed=seed,
+                doc=r.doc_id,
+                copy_type=r.copy_type,
+                copied=r.copied,
+                detected=r.detected,
+                reported=r.reported,
+                correct=r.correct,
+                false_alarms=r.false_alarms,
+                caught_originals=r.caught_originals,
+                unlabelled=len(r.unlabelled),
+            )
+        per_seed[seed] = results
     args.out.mkdir(parents=True, exist_ok=True)
-    (args.out / "eval_plag.md").write_text(render(results), encoding="utf-8")
+    (args.out / "eval_plag.md").write_text(render_seeds(per_seed, settings), encoding="utf-8")
+    everything = [r for rs in per_seed.values() for r in rs]
     (args.out / "eval_plag_unlabelled.md").write_text(
-        render_unlabelled(results, split), encoding="utf-8"
+        render_unlabelled(everything, split), encoding="utf-8"
     )
-    log.info("eval_plag_done", documents=len(results))
-    return EXIT_OK
+    passed = criterion_6(per_seed, settings)
+    log.info("eval_plag_done", seeds=len(per_seed), documents=len(everything), criterion_6=passed)
+    return EXIT_OK if passed else EXIT_CRITERION_6
 
 
 if __name__ == "__main__":

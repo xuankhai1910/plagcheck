@@ -323,6 +323,9 @@ M1 không chờ mẫu (Q4, Q5). Khi có mẫu: chạy lại `make spike` và `ma
   - [x] Câu bị gộp: so cửa sổ con của câu dài (`docs/findings/windows.md`).
   - [x] Tách tiêu đề có số mục dính chữ (`1.1.2.Tại …`) ở bước cắt câu (m2.5).
   - Số đo: `docs/findings/windows.md` (bộ tổng hợp m2.5: recall trộn nguồn 90,0% → 92,0% nhờ cửa sổ; báo oan câu gốc 27/494).
+- [x] **10b. Đo nhiều seed (chủ dự án, câu 3, 2026-12-07).** 5 bộ, 5 seed cố định trong config; tiêu chí 6 = trung bình ≥ 90% và thấp nhất ≥ 85%.
+  - Đã chạy (m2.7): trộn nguồn trung bình 92,9%, thấp nhất 89,5%: **đạt**. Báo oan câu gốc theo seed 2,9–5,2%. `docs/findings/eval-seeds.md`.
+  - Sửa lỗi phân vùng tìm ra khi sinh bộ: tiêu đề phần đầu phải bắt đầu bằng chữ hoa (m2.7; 25 mẫu không đổi).
 - [x] **11. Nhận diện code theo nội dung** (backlog điểm 3 của M1, DECISIONS 2026-12-04).
   - Đã chạy 2026-12-04 (m2.6): `docs/findings/code-content.md`. `code_heavy` pdftotext 46,7% → 100% so với nguyên truth; 9 fixture 100% cả hai đường. **Điều kiện dừng kích hoạt** (body → code > 5%: S02, S20, S30, S32; không dòng nào sang `code` từ vùng khác).
   - **Chủ dự án duyệt có điều kiện (2026-12-07, DECISIONS):** S20, S32 là code thật; bảng mô tả CSDL (S02, S30, S09, S10, S16) là `code`.
@@ -382,7 +385,7 @@ Ngưỡng ghi TẠM là đoán, chưa có dữ liệu. Ngưỡng nào sai hướ
 | 3 | Tài liệu check không làm đổi retriever / cache; log không có chữ; output không có tên file mẫu | bắt buộc (test) | task 3, 6, 7 |
 | 4 | Recall **chép nguyên đoạn** (theo câu, đúng tài liệu nguồn) | ≥ 98% (TẠM) | task 10 |
 | 5 | Recall **chép rồi sửa vài từ** (sửa ≤ 25% âm tiết) | ≥ 85% (TẠM) | task 10 |
-| 6 | Recall **trộn 2–3 nguồn**; tỷ lệ gán đúng nguồn | ≥ 90%; ≥ 95% (TẠM) | task 10 |
+| 6 | Recall **trộn 2–3 nguồn** trên 5 bộ tổng hợp (5 seed cố định, `evaluation.plag_seeds`): trung bình các seed và seed thấp nhất; tỷ lệ gán đúng nguồn | trung bình ≥ 90% **và** thấp nhất ≥ 85%; ≥ 95% (TẠM; định nghĩa CHỐT 2026-12-07) | task 10, `make eval-plag` (findings/eval-seeds.md) |
 | 7 | Recall **viết lại ý** | chỉ báo số, không chặn (v1 không bắt paraphrase) | task 10 |
 | 8 | Precision theo kiểu: chép nguyên đoạn / sửa vài từ / trộn nguồn (viết lại ý: chỉ báo số); và precision chung | ≥ 98% / ≥ 95% / ≥ 95%; chung ≥ 95% (TẠM) | task 10 |
 | 9 | Báo oan trên câu gốc của bộ tổng hợp (câu không chép mà bị báo) | ≤ 1% (TẠM) | task 10 |

@@ -17,9 +17,10 @@ source is unique), whose characters are all standard and most tokens valid sylla
 end with final punctuation: the set measures matching, not extraction (M2-Q2).
 
 The generation is a pure function of the indexed samples and the seed. The truth JSON carries
-ids, sentence indices, pages and ratios, never text; ``eval_plagiarism`` regenerates the text
-and refuses to run if the pipeline version or the token hash differs. PDFs and truth go to
-``eval/datasets/plag/`` (git-ignored: they hold sample text). Docker image only.
+ids, sentence indices, pages, ratios and the seed, never text; ``eval_plagiarism`` regenerates
+the text and refuses to run if the pipeline version or the token hash differs. One set per seed
+of ``Settings.evaluation.plag_seeds`` (or ``--seed``): PDFs and truth go to
+``eval/datasets/plag/<seed>/`` (git-ignored: they hold sample text). Docker image only.
 """
 
 from __future__ import annotations
@@ -565,7 +566,7 @@ def write_pdf(spec: DocSpec, path: Path) -> list[int]:
 
 
 def truth_of(
-    spec: DocSpec, pages: list[int], split: Split, settings: Settings
+    spec: DocSpec, pages: list[int], split: Split, settings: Settings, seed: int = SEED
 ) -> dict[str, object]:
     def source_page(doc_id: str, index: int) -> int:
         return split.corpus[doc_id].sentences[index].page
@@ -575,7 +576,7 @@ def truth_of(
         "copy_type": spec.copy_type,
         "style": spec.style,
         "held_out": spec.held_id,
-        "seed": SEED,
+        "seed": seed,
         "pipeline_version": PIPELINE_VERSION,
         # the set depends on matching too (shared / common sentences): eval rebuilds it with these
         "generator_align": settings.align.model_dump(),
@@ -684,6 +685,9 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser.add_argument("--ids", type=Path, default=Path("eval/out/sample_ids.tsv"))
     parser.add_argument("--cache", type=Path, default=Path("storage/cache/index"))
     parser.add_argument("--out", type=Path, default=Path("eval/datasets/plag"))
+    parser.add_argument(
+        "--seed", type=int, action="append", help="default: Settings.evaluation.plag_seeds"
+    )
     args = parser.parse_args(argv)
     try:
         files = sample_files(args.samples, args.ids)
@@ -692,13 +696,22 @@ def main(argv: Sequence[str] | None = None) -> int:
         return EXIT_UNKNOWN_SAMPLES
     settings = Settings()
     split = load_samples(files, settings, args.cache)
-    args.out.mkdir(parents=True, exist_ok=True)
     failures = 0
-    for spec in build_specs(split, settings):
-        pdf = args.out / f"{spec.doc_id}.pdf"
+    for seed in args.seed or settings.evaluation.plag_seeds:
+        failures += write_set(seed, args.out / str(seed), split, settings)
+    log.info("plag_set_done", failed_documents=failures, out=str(args.out))
+    return EXIT_ROUND_TRIP if failures else EXIT_OK
+
+
+def write_set(seed: int, out: Path, split: Split, settings: Settings) -> int:
+    """PDFs + truth of one seed; the number of documents that fail the round trip."""
+    out.mkdir(parents=True, exist_ok=True)
+    failures = 0
+    for spec in build_specs(split, settings, seed):
+        pdf = out / f"{spec.doc_id}.pdf"
         pages = write_pdf(spec, pdf)
-        truth = truth_of(spec, pages, split, settings)
-        (args.out / f"{spec.doc_id}.truth.json").write_text(
+        truth = truth_of(spec, pages, split, settings, seed)
+        (out / f"{spec.doc_id}.truth.json").write_text(
             json.dumps(truth, indent=1), encoding="utf-8"
         )
         ex = extract(pdf, spec.doc_id, settings)
@@ -707,6 +720,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         sentences = spec.sentences
         log.info(
             "plag_doc",
+            seed=seed,
             doc=spec.doc_id,
             copy_type=spec.copy_type,
             style=spec.style,
@@ -717,8 +731,7 @@ def main(argv: Sequence[str] | None = None) -> int:
             passages_over_page_break=crosses_page(spec, pages),
             round_trip_failures=len(bad),
         )
-    log.info("plag_set_done", documents=len(DOCUMENTS), failed=failures, out=str(args.out))
-    return EXIT_ROUND_TRIP if failures else EXIT_OK
+    return failures
 
 
 if __name__ == "__main__":

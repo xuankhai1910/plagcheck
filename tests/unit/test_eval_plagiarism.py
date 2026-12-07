@@ -9,11 +9,14 @@ import pytest
 from eval.eval_plagiarism import (
     DocResult,
     StaleSetError,
+    criterion_6,
     evaluate,
     labels_from_unlabelled,
     original_label,
     render,
+    render_seeds,
     render_unlabelled,
+    seed_stats,
 )
 from eval.make_plagiarism import ORIGINAL, SpecSentence, Split, build_specs, truth_of, write_pdf
 from eval.pair_labels import CHEP, KHUON, PairLabel, PairLabels, Side
@@ -34,7 +37,8 @@ def test_verbatim_and_mixed_documents(split: Split, tmp_path: Path) -> None:
     results = []
     for spec in (specs[0], specs[6]):  # verbatim, mixed
         pdf = tmp_path / f"{spec.doc_id}.pdf"
-        truth = truth_of(spec, write_pdf(spec, pdf), split, SETTINGS)
+        truth = truth_of(spec, write_pdf(spec, pdf), split, SETTINGS, seed=3)
+        assert truth["seed"] == 3
         r = evaluate(spec, truth, pdf, split, SETTINGS)
         results.append(r)
         assert r.copied > 0 and r.originals > 0
@@ -81,3 +85,35 @@ def test_reported_originals_use_the_owner_labels(split: Split) -> None:
         ("S15", 4, "S03", 7, KHUON)
     ]
     assert labels_from_unlabelled(render_unlabelled([r], split), split) == []  # empty cell
+
+
+def _mixed(seed_recalls: dict[int, tuple[int, int]]) -> dict[int, list[DocResult]]:
+    """Two mixed documents per seed sharing ``(detected, copied)``."""
+    out = {}
+    for seed, (detected, copied) in seed_recalls.items():
+        first = DocResult("P07", "mixed", copied=copied // 2, detected=detected // 2)
+        second = DocResult(
+            "P08", "mixed", copied=copied - copied // 2, detected=detected - detected // 2
+        )
+        out[seed] = [first, second]
+    return out
+
+
+@pytest.mark.parametrize(
+    ("recalls", "passed"),
+    [
+        ({1: (45, 50), 2: (46, 50), 3: (47, 50)}, True),  # mean 92%, lowest 90%
+        ({1: (42, 50), 2: (50, 50), 3: (50, 50)}, False),  # mean 94.7%, lowest 84% < 85%
+        ({1: (44, 50), 2: (44, 50), 3: (46, 50)}, False),  # lowest 88%, mean 89.3% < 90%
+        ({1: (45, 50), 2: (45, 50)}, True),  # exactly 90%: >= passes
+    ],
+)
+def test_criterion_6_takes_the_mean_and_the_lowest_seed(
+    recalls: dict[int, tuple[int, int]], passed: bool
+) -> None:
+    per_seed = _mixed(recalls)
+    assert seed_stats(1, per_seed[1], "mixed").recall == recalls[1][0] / recalls[1][1]
+    assert criterion_6(per_seed, SETTINGS) is passed
+    table = render_seeds(per_seed, SETTINGS)
+    assert ("ĐẠT" in table) is passed
+    assert "## Seed 1" in table and "| mixed | " in table

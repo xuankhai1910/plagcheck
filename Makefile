@@ -93,12 +93,14 @@ PASSAGES ?= eval/out/cross_check_passages.md
 cross-check-labels:
 	$(IN_DOCKER) python -m eval.cross_check --labels-from $(PASSAGES)
 
-# Synthetic plagiarism set (M2 task 9): 8 PDFs + truth (ids only) in eval/datasets/plag/
-# (git-ignored, holds sample text). Fails if a truth sentence is not found on its page.
+# Synthetic plagiarism sets (M2 task 9): one set of 8 PDFs + truth (ids only) per seed of
+# Settings.evaluation.plag_seeds, in eval/datasets/plag/<seed>/ (git-ignored, holds sample text).
+# Fails if a truth sentence is not found on its page.
 plag-set:
 	$(IN_DOCKER) python -m eval.make_plagiarism
 
-# Precision / recall on the synthetic set (M2 task 10): eval/out/eval_plag.md.
+# Precision / recall on every seed's set (M2 task 10): eval/out/eval_plag.md. Exit 5 when
+# criterion 6 fails (mixed recall: mean over the seeds and lowest seed, DECISIONS 2026-12-07).
 eval-plag:
 	$(IN_DOCKER) python -m eval.eval_plagiarism
 
