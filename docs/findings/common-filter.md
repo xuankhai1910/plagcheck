@@ -39,9 +39,9 @@ Các bộ lọc là luật của script eval (`VARIANTS` trong `eval/cross_check
 
 ## 4. Đưa vào engine (m2.9), 2026-12-07
 
-Cài theo quyết định của chủ dự án: `engine/boilerplate.py`, `Settings.boilerplate` (4 nhóm + `gap_fill`, mặc định bật; danh sách cụm từ trong config).
+Cài theo quyết định của chủ dự án: `engine/boilerplate.py`, `Settings.boilerplate` (4 nhóm + `gap_fill`, mặc định bật; danh sách cụm từ trong config). Từ mục 7: `gap_fill` là chế độ `off` / `sandwich` / `adjacent`.
 
-- **Đổi vị trí so với đề xuất:** use-case và cảm ơn **không** bị loại ở bước phân vùng. Nếu loại ở đó, câu không còn được so khớp nên luật lấp lỗ không có match để cứu (12/14 cặp `chep` bị mất là use-case). Thay vào đó mọi câu được **gắn nhãn khi lập chỉ mục** (lưu trong cache, danh sách cụm từ nằm trong khóa cache). Match trên câu khuôn mẫu vẫn được liệt kê nhưng không tính, như câu `common`. Mục lục và tiêu đề xét cả hai phía (bài và nguồn); use-case và cảm ơn chỉ xét câu bài, đúng luật đã đo.
+- **Đổi vị trí so với đề xuất (CHỐT, chủ dự án 2026-12-07):** use-case và cảm ơn **không** bị loại ở bước phân vùng. Nếu loại ở đó, câu không còn được so khớp nên luật lấp lỗ không có match để cứu (12/14 cặp `chep` bị mất là use-case). Thay vào đó mọi câu được **gắn nhãn khi lập chỉ mục** (lưu trong cache, danh sách cụm từ nằm trong khóa cache). Match trên câu khuôn mẫu vẫn được liệt kê nhưng không tính, như câu `common`. Mục lục và tiêu đề xét cả hai phía (bài và nguồn); use-case và cảm ơn chỉ xét câu bài, đúng luật đã đo.
 - Lấp lỗ: match khuôn mẫu nằm giữa hai match **được tính** cùng nguồn, trong một chuỗi câu bài cách nhau ≤ 2 chỉ số (`align.merge_max_gap_sentences` = 1, trùng với luật nối đoạn để gắn nhãn).
 - Engine cho đúng số của luật eval: cả hai cùng bỏ 14 `chep` / 299 `khuon`.
 
@@ -53,7 +53,7 @@ So chéo 25 mẫu (`make cross-check`, nhãn của chủ dự án) và 5 seed (`
 |---|---|---|---|---|---|---|---|
 | không lọc | 0 | 0 | 0,75% | 2,21% | 99,6% | 92,9% / 89,5% | 2,1–4,2% |
 | lọc khuôn mẫu | 14 | 299 | 0,10% | 0,32% | 99,2% | 92,4% / 89,5% | 0,0–1,4% |
-| **lọc + lấp lỗ** (mặc định) | **11** | 298 | 0,10% | 0,32% | 99,2% | 92,4% / 89,5% | 0,0–1,4% |
+| **lọc + lấp lỗ "kẹp"** (mặc định) | **11** | 298 | 0,10% | 0,32% | 99,2% | 92,4% / 89,5% | 0,0–1,4% |
 | (a) `df câu ≥ 3` | 0 | 5 | 0,75% | 2,13% | 99,6% | 92,9% / 89,5% | 2,1–4,2% |
 
 - Recall sửa vài từ không đổi (TB 99,1%). Bộ lọc làm mất 1 câu nguyên văn (seed 20261209) và 1 câu trộn nguồn (seed 20261210); lấp lỗ không cứu được hai câu này.
@@ -66,9 +66,29 @@ So chéo 25 mẫu (`make cross-check`, nhãn của chủ dự án) và 5 seed (`
 - **3 cặp S09↔S17:** match đứng một mình (một câu bước use-case đánh số, không có câu trùng nào quanh nó). Không luật lấp lỗ nào cứu được.
 - **8 cặp S16↔S25:** ở **cuối** (hoặc đầu) một đoạn chép. Có match được tính ở một phía, phía kia không có, hoặc chỉ có match khuôn mẫu khác.
 
-Biến thể đo thêm (chưa cài): **"kề đoạn"**. Match khuôn mẫu được tính khi, đi qua các match khuôn mẫu liền nhau (mỗi bước ≤ 2 câu), gặp một match được tính cùng nguồn ở **một** phía bất kỳ. Kết quả: cứu 10/14 `chep` (còn 4, đều đứng một mình hoặc ở cạnh), nhưng đưa lại 12 cặp `khuon` (luật "kẹp" hiện tại: 1).
+Biến thể đo thêm bằng script eval (cài ở mục 7): **"kề đoạn"**. Match khuôn mẫu được tính khi, đi qua các match khuôn mẫu liền nhau (mỗi bước ≤ 2 câu), gặp một match được tính cùng nguồn ở **một** phía bất kỳ. Kết quả: cứu 10/14 `chep` (còn 4, đều đứng một mình hoặc ở cạnh), nhưng đưa lại 12 cặp `khuon` (luật "kẹp" hiện tại: 1).
 
 ## 6. Không đưa vào engine
 
 - **(a) hạ ngưỡng `sentence_df`:** ở kho 25 mẫu gần như vô tác dụng (`≥ 3` bỏ 5 cặp `khuon`, báo oan không đổi). Hạ xuống 2 thì bỏ 48 cặp `chep`.
 - **Lọc theo số tài liệu khớp:** cụm S10/S20/S21 chép chung một đoạn, nên `df khớp ≥ 2` bỏ 99 cặp `chep` (mất 34% từ chép). Ở kho thật, nhiều bài chép chung một nguồn là ca cần bắt nhất.
+
+## 7. Lấp lỗ "kề đoạn" (2026-12-07): **không đạt, giữ "kẹp"**
+
+`gap_fill` thành chế độ chọn được (`off` / `sandwich` / `adjacent`; `true` / `false` cũ đọc thành `sandwich` / `off`). `adjacent`: từ match khuôn mẫu, đi xuyên các match khuôn mẫu liền nhau trong chuỗi (bước ≤ 2 câu, cùng nguồn); match **được tính** đầu tiên gặp ở một phía bất kỳ phải nằm trong khối ≥ `gap_fill_min_counted` match được tính liền nhau. `make cross-check` (cột engine) và `make eval-plag` 5 seed, cấu hình đặt qua `PLAGCHECK_BOILERPLATE__GAP_FILL` / `__GAP_FILL_MIN_COUNTED`:
+
+| Cấu hình | `chep` bỏ | `khuon` bỏ | Báo oan so chéo (tc 10) | Trộn nguồn TB / thấp nhất | Nguyên văn TB | Báo oan câu gốc (tc 9) |
+|---|---|---|---|---|---|---|
+| không lọc | 0 | 0 | 0,75% | 92,9% / 89,5% | 99,6% | 2,1–4,2% |
+| lọc, không lấp lỗ (`off`) | 14 | 299 | 0,10% | 92,4% / 89,5% | 99,2% | 0,0–1,4% |
+| **lấp lỗ "kẹp" (`sandwich`, mặc định)** | **11** | 298 | **0,10%** | **92,4% / 89,5%** | 99,2% | **0,0–1,4%** |
+| "kề đoạn" (`adjacent`, khối ≥ 1) | 4 | 287 | 0,18% | 92,9% / 89,5% | 99,6% | 0,0–**2,0%** |
+| "kề đoạn" khối ≥ 2 (`adjacent`, `gap_fill_min_counted=2`) | 4 | 297 | 0,10% | 92,4% / 89,5% | 99,6% | 0,0–**1,6%** |
+
+Điều kiện để đổi mặc định: `chep` bỏ ≤ 5, báo oan so chéo ≤ 0,25%, báo oan câu gốc seed tệ nhất ≤ 1,4%, trộn nguồn không thấp hơn "kẹp".
+
+- **"kề đoạn" khối ≥ 1:** đạt `chep` (4) và so chéo (0,18%), **trượt** câu gốc: seed 20261207 2,0% (10/497; "kẹp" 7/497). Cuối chuỗi khuôn mẫu chỉ cần chạm một match được tính là đủ, nên cả đoạn use-case khuôn mẫu sau một câu trùng lẻ cũng bị tính.
+- **Xem 12 cặp `khuon` lọt vào (bước 4):** 11/12 chỉ kề **một** match lẻ được tính (khối dài 1); cả 7 cặp `chep` được cứu đều kề khối ≥ 2. Vì vậy thử điều kiện "khối ≥ 2".
+- **"kề đoạn" khối ≥ 2:** so chéo như "kẹp" (0,10%, chỉ thêm 1 cặp `khuon` bị tính), vẫn cứu 7 `chep` (còn 4), nhưng câu gốc seed 20261207 **1,6%** (8/497): thêm **đúng 1** câu `khuon` so với "kẹp". Trượt ngưỡng 1,4%.
+- **Kết luận: giữ `sandwich`.** 11 cặp `chep` sót là câu ngắn (bước use-case, tiêu đề) đứng một mình (3 cặp S09↔S17) hoặc ở rìa đoạn chép (8 cặp S16↔S25). Đoạn chép đó vẫn bị phát hiện qua các câu dài: từ `chep` giữ 97,6%, 0 cặp mẫu chép biến mất, nên điểm tổng gần như không đổi.
+- Chế độ `adjacent` và `gap_fill_min_counted` (TẠM = 1) ở lại trong config để chỉnh lại khi có kho thật (M7). Mặc định không đổi nên `PIPELINE_VERSION` giữ m2.9; `make eval-plag` với mặc định cho file kết quả giống hệt lần đo m2.9.

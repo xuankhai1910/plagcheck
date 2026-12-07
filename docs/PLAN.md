@@ -365,9 +365,10 @@ M1 không chờ mẫu (Q4, Q5). Khi có mẫu: chạy lại `make spike` và `ma
     - 25 mẫu OK: 0 trang bị loại oan. In số trang bị loại theo mẫu; chủ dự án xem bằng mắt mọi trang bị loại. S20 (12 trang hợp lệ < 80%) và S32 (code) là ca khó;
     - `make gate-check` vẫn xanh.
   - Trường mới `pages_unreadable`: chỉ thêm, đưa vào contract ở M4 (câu hỏi M2-Q3).
-- [ ] **13. Chỉnh bộ lọc câu phổ biến** theo số của task 8.
+- [x] **13. Chỉnh bộ lọc câu phổ biến** theo số của task 8.
   - Số đo theo nhãn chủ dự án (2026-12-07): `docs/findings/common-filter.md`. Chủ dự án duyệt: tiêu chí 10 theo báo oan (ĐẠT 0,75%), bộ lọc khuôn mẫu vào engine kèm lấp lỗ.
   - Đã cài (m2.9, `engine/boilerplate.py`); số đo 4 cấu hình: findings mục 4. **Điều kiện dừng kích hoạt:** lấp lỗ cứu 3/14, còn 11 cặp `chep` bị bỏ (> 5). Chờ chủ dự án.
+  - Đã đo lấp lỗ "kề đoạn" (`gap_fill` = `adjacent`, có / không điều kiện khối ≥ 2): cả hai trượt báo oan câu gốc (2,0% / 1,6% > 1,4%). **Giữ `sandwich`** (findings mục 7, DECISIONS 2026-12-07). Xong.
   - Xem câu nào gây khớp giả: cam đoan, cảm ơn, danh mục viết tắt, code boilerplate.
   - Đề xuất cách xử lý **kèm số đo**, chờ chủ dự án chọn, vì đây là thuật toán lõi (câu hỏi M2-Q4).
   - Làm theo phương án được chọn, chạy lại task 8 và 10 để chắc bộ lọc không làm tụt recall.
