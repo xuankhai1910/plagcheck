@@ -51,6 +51,42 @@ Dùng dấu `/` trong đường dẫn. Định dạng `result.json`, thư mục 
 | (b) | P01: bài tổng hợp **chép nguyên đoạn** | 29,6% | cao | 4 | 4 đoạn chép nguyên văn từ 4 mẫu, mỗi đoạn 3–8 câu liền nhau; mỗi đoạn ra đúng một đoạn trùng |
 | (c) | S25: đồ án thật **ngoài kho** | 8,2% | trung bình | 39 | 86% phần trùng là chép thật từ S16, phần còn lại là khuôn mẫu lọt lưới, đang tiếp tục lọc. (Chép thật: đặc tả use case, chủ dự án đã gắn nhãn `chep`; khuôn mẫu: 1,1 điểm trong 8,2%. Chi tiết: `docs/findings/demo.md`) |
 
+## Khôi phục bản demo
+
+Bản demo đóng băng ngày 2026-12-08, các thành phần:
+
+| Thành phần | Ở đâu |
+|---|---|
+| Code | tag `demo-2026-12-09` (commit `c5c7fe7`, đã push). Mục này nằm trên nhánh `post-demo`, không nằm trong tag |
+| Docker image | `plagcheck:demo-2026-12-09` (ID `69d64371aced`, bản sao của `plagcheck:dev` lúc đóng băng). Không xóa, không build lại |
+| Kết quả đã chạy | `demo-2026-12-09.zip`, **ngoài repo**: thư mục cha của repo (`C:\Users\xuank\Downloads\plagcheck-starter\demo-2026-12-09.zip`). Bên trong: `demo/` = `storage/demo/` lúc đóng băng (3 ca, ca live `S17`, 4 ảnh chụp) |
+| Đầu vào git-ignored | Không có trong tag lẫn zip: `data/samples/` (25 mẫu), `eval/datasets/plag/20261204/` (bộ tổng hợp), `eval/out/sample_ids.tsv` (bảng mã ↔ tên file). Lấy từ repo chính; mất bộ tổng hợp thì sinh lại bằng `make plag-set SEED=20261204` **ở tag** (bộ sinh sau demo sẽ đổi) |
+
+**1. Lấy code của tag** (thư mục cạnh repo):
+
+```
+git worktree add ../plagcheck-demo demo-2026-12-09
+```
+
+`../plagcheck-demo` đã được tạo sẵn lúc kiểm tra (2026-12-08); nếu còn thì dùng luôn, bỏ qua lệnh trên.
+
+**2. Chạy bằng image đã tag** (PowerShell, trong `../plagcheck-demo`, `$M` = repo chính chứa đầu vào git-ignored):
+
+```
+$M = "C:/Users/xuank/Downloads/plagcheck-starter/plagcheck-starter"
+docker run --rm -v "${PWD}:/app" -w /app `
+  -v "$M/data/samples:/app/data/samples:ro" `
+  -v "$M/eval/datasets/plag/20261204:/app/eval/datasets/plag/20261204:ro" `
+  -v "$M/eval/out/sample_ids.tsv:/app/eval/out/sample_ids.tsv:ro" `
+  plagcheck:demo-2026-12-09 python -m eval.demo
+```
+
+Phải ra đúng 3 số của bảng "3 ca": 32,6% / 21 đoạn, 29,6% / 4 đoạn, 8,2% / 39 đoạn. Kết quả ở `../plagcheck-demo/storage/demo/`. Không dùng `make demo` trong worktree mới: thiếu file stamp nên `make` sẽ build lại image `plagcheck:dev` từ source thay vì dùng image đã tag.
+
+**3. Không chạy được gì cả:** giải nén `demo-2026-12-09.zip`, mở thẳng `report.pdf` / `highlight.pdf` của từng ca.
+
+Kiểm tra ngày 2026-12-08: worktree sạch từ tag + image đã tag cho đúng 3 số trên (cả bằng lệnh ở bước 2). Nhánh `post-demo` có test hồi quy `tests/regression/test_demo_snapshot.py` (chạy bằng `make test-docker`) so 3 ca với `tests/regression/demo_snapshot.json`.
+
 ## Giới hạn hiện tại
 
 - **Chữ bị tách "c ần" trong bài (a), (b)**: lỗi trích xuất có sẵn ở mẫu gốc S15, bộ sinh chép lại y nguyên; không phải lỗi highlight. Sửa sau demo (findings/demo.md mục 2).

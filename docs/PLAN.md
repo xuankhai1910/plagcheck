@@ -451,6 +451,8 @@ Câu hỏi gốc:
 
 ## Demo 2026-12-09 — M5-lite (chủ dự án, 2026-12-07)
 
+**Trạng thái: xong, đóng băng 2026-12-08.** Tag `demo-2026-12-09` (`c5c7fe7`), image `plagcheck:demo-2026-12-09`, kết quả nén ngoài repo; cách khôi phục: `docs/DEMO.md` mục "Khôi phục bản demo". Không sửa `main` trước khi xong buổi demo.
+
 Chủ dự án demo thứ 4 ngày 2026-12-09: thuật toán chạy được và trả về `report.pdf` + `highlight.pdf`. **Hoãn** M2 task 14, M3, M4, M6, M7 cho tới sau demo. Chỉ CLI, kho trong RAM, chạy trong Docker; không Postgres, API, worker, webhook, không chỉnh ngưỡng, không tối ưu tốc độ.
 
 - [x] Thêm `pymupdf` (< 2), `weasyprint`, `jinja2` vào `pyproject.toml` / `uv.lock`.
@@ -462,7 +464,28 @@ Chủ dự án demo thứ 4 ngày 2026-12-09: thuật toán chạy được và 
 - [x] Chuẩn bị UI demo (repo riêng bên ngoài; repo này chỉ có CLI và tài liệu, chủ dự án 2026-12-07): `make check FILE=<pdf>` so một file với kho 22 tài liệu của `make demo`, ra `storage/demo/live/<tên>/` (`eval/check_live.py`; lệnh cũ thành `make check-local`); định dạng `result.json`, thư mục output, mã thoát, bảng màu ở `docs/result-schema.md`.
 - Test: tổng % theo nguồn = % tổng; số thứ tự annotation / bookmark khớp report; bbox nằm trong trang; nội dung PDF gốc không đổi; report có đủ chữ tiếng Việt (`docker`).
 
-## Sau demo — việc đầu tiên (chủ dự án, 2026-12-07)
+## Sau demo (nhánh `post-demo`, đề xuất 2026-12-08, chờ chủ dự án duyệt thứ tự)
+
+Mọi việc sau demo làm trên nhánh `post-demo` (tạo từ tag `demo-2026-12-09`); không merge vào `main` trước khi xong buổi demo 2026-12-09. Mục tiêu: đưa service tới API mà app .NET gọi được (ARCHITECTURE mục 8), không làm lệch số của engine mà không ai biết.
+
+- [x] **0. Đóng băng + test hồi quy.** Tag, image, zip (DEMO.md). `tests/regression/test_demo_snapshot.py` so 3 ca demo (% thô, mức, số đoạn, số tài liệu so) với `tests/regression/demo_snapshot.json`; snapshot có `PIPELINE_VERSION` và sha256 đầu vào. Số đổi có chủ đích: tăng `PIPELINE_VERSION`, chạy lại với `UPDATE_DEMO_SNAPSHOT=1`, ghi lý do vào DECISIONS.
+
+Thứ tự đề xuất (ước lượng là ngày làm của agent, chưa gồm thời gian chờ duyệt):
+
+| # | Việc | Ước lượng | Phụ thuộc | Rủi ro chính |
+|---|---|---|---|---|
+| 1 | Sửa âm tiết bị tách "c ần" (mục 1 bên dưới, chủ dự án đã chốt làm đầu tiên) | 1–1,5 | không | Thuật toán lõi: nối nhầm hai âm tiết thật; đổi số recall và số demo (sinh lại bộ tổng hợp → snapshot báo "đầu vào đổi", phải cập nhật + DECISIONS) |
+| 2 | M2 task 14: đo tốc độ + `findings/eval-v0.md` (mốc trước M3) | 0,5 | 1 | Thấp; số đo trên Windows + Docker Desktop chậm hơn server |
+| 3 | **Cổng duyệt** (chỉ tài liệu, không code): schema 10 bảng của M3; OpenAPI v0 cho .NET (ARCHITECTURE 11 bước 4); dạng `error_detail`; thêm `number` / `color` vào kết quả (DECISIONS 2026-12-07); `RESULT_TTL`, danh sách `source` | 0,5 soạn | không; có thể làm song song 1–2 | Phải chờ chủ dự án + phía .NET (AGENTS 5.7: API contract, schema DB hỏi trước) |
+| 4 | M3: kho Postgres, `PostgresFingerprintRetriever`, ingest / xóa, CLI `import-folder`…, benchmark 1k / 10k | 4–5 | 1, 3 (schema) | Truy vấn chậm ở 10k; kết quả phải trùng `InMemoryRetriever` (dùng snapshot demo làm phép thử) |
+| 5 | M4: FastAPI + Celery, upload, idempotent `request_id`, `openapi.json` | 4–5 | 3 (contract), 4 | Giới hạn file / PDF có mật khẩu; Celery chỉ chạy trong Docker; contract đổi muộn làm .NET sửa lại |
+| 6 | M6: outbox + webhook HMAC, dọn theo `RESULT_TTL`, `/v1/health` | 2–3 | 5 | Chữ ký lệch với cách .NET kiểm: cần test vector chung. **Xong mục này là .NET tích hợp được đầu–cuối** |
+| 7 | Backlog M5: trang xoay / cropbox (không phụ thuộc, chen sớm được nếu gặp PDF thật bị lệch); phần 3, 6 của report; ẩn danh nguồn `private` + metadata (cần 4, 5); logo / mẫu trường (cần chủ dự án gửi file); font mono; ngữ cảnh cột nguồn | 3–4 | xem từng mục | Report đổi thì demo snapshot không đổi (chỉ so số) nhưng ảnh chụp cũ hết đúng |
+| 8 | M7: eval với PDF thật, chỉnh ngưỡng, luật code HTML / PHP, tiêu chí 9, benchmark bài/giờ, PDF độc hại, README tích hợp .NET | 5+ | 5 (benchmark), thêm PDF thật | Thiếu PDF thật có nhãn; chỉnh ngưỡng làm đổi số demo |
+
+Ghi chú: số `[n]` ở lề highlight **đã xong** trước demo (DECISIONS 2026-12-07); còn lại là đưa `number` / `color` vào kết quả (mục 3). Một phương án khác để .NET bắt đầu sớm: chốt OpenAPI v0 (mục 3) rồi dựng API giả trả dữ liệu mẫu trước M3; chủ dự án chọn.
+
+### 1. Sửa âm tiết bị tách (chủ dự án, 2026-12-07)
 
 Làm **trước** benchmark của M3.
 

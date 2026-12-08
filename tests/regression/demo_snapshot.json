@@ -1,0 +1,45 @@
+{
+  "pipeline_version": "m2.10",
+  "seed": 20261204,
+  "inputs": {
+    "a_tron_nguon": {
+      "input": "P07",
+      "sha256": "fe8b9515e01401813a95b356d7fc3cb7bfa3cc2334f4d72d8ab39fdfd1e35b25"
+    },
+    "b_nguyen_doan": {
+      "input": "P01",
+      "sha256": "cd81e1707886f284260458f7ba98d66fde8d3a0cc465c667b8ae01c5aec99969"
+    },
+    "c_ngoai_kho_S25": {
+      "input": "S25",
+      "sha256": "5b72369683e711e2781e4ee6602326d4d3de267386be7600c84f1383d9272514"
+    },
+    "corpus": {
+      "input": "data/samples",
+      "sha256": "d979017d30b080ce391cb25f84d19c3361b9cb12a0cf9810d3883e240a500e50"
+    }
+  },
+  "cases": {
+    "a_tron_nguon": {
+      "word_coverage": 0.3255,
+      "sentence_ratio": 0.2941,
+      "level": "high",
+      "report_passages": 21,
+      "documents_compared": 22
+    },
+    "b_nguyen_doan": {
+      "word_coverage": 0.2963,
+      "sentence_ratio": 0.2697,
+      "level": "high",
+      "report_passages": 4,
+      "documents_compared": 22
+    },
+    "c_ngoai_kho_S25": {
+      "word_coverage": 0.0822,
+      "sentence_ratio": 0.096,
+      "level": "medium",
+      "report_passages": 39,
+      "documents_compared": 22
+    }
+  }
+}
