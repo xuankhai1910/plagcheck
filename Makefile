@@ -23,7 +23,7 @@ SEED_ARG = $(if $(SEED),--seed $(SEED))
 
 CORPUS ?= data/samples
 
-.PHONY: install image quick lint fmt type test cov test-docker test-int check check-local char-scan cross-check cross-check-labels plag-set eval-plag eval-plag-labels demo up down migrate fixtures spike gate-check zone-ranges code-diff page-gate
+.PHONY: install image quick lint fmt type test cov test-docker test-int check check-local char-scan cross-check cross-check-labels plag-set eval-plag eval-plag-labels remap-labels demo up down migrate fixtures spike gate-check zone-ranges code-diff page-gate
 
 install:
 	$(UV) sync
@@ -151,6 +151,12 @@ plag-set: $(DEV_STAMP)
 # criterion 6 fails (mixed recall: mean over the seeds and lowest seed, DECISIONS 2026-12-07).
 eval-plag: $(DEV_STAMP)
 	$(IN_DOCKER) python -m eval.eval_plagiarism $(SEED_ARG)
+
+# Token positions of the owner labels and agent drafts moved from split_join off to on (PLAN
+# "Sau demo" 1 (ii)): counts in eval/out/remap_labels.md, exit 1 if a side cannot be moved.
+# ARGS="--write --version m2.11" rewrites the files (sides that cannot move: *.unmapped.tsv).
+remap-labels: $(DEV_STAMP)
+	$(IN_DOCKER) python -m eval.remap_labels $(ARGS)
 
 # Owner labels of a filled eval/out/eval_plag_unlabelled.md added to eval/labels/ (ids only).
 eval-plag-labels: $(DEV_STAMP)
