@@ -502,6 +502,7 @@ Làm **trước** benchmark của M3.
   - [x] (iii) Bật mặc định, `PIPELINE_VERSION` m2.11 (2026-12-08, số đo: findings/split-syllables.md mục 5); bộ tổng hợp mới 5 seed vào thư mục riêng (`eval/datasets/plag-m2.11/<seed>/`), bộ lọc câu bị tách trong bộ sinh, snapshot riêng cho bộ mới; snapshot demo (vẫn bộ `20261204`) cập nhật + DECISIONS; chạy `test-docker`, `gate-check`, `cross-check`, `eval-plag` 5 seed.
   - [x] Chỉ số `invalid_syllables` trong quality report, cổng chỉ cảnh báo; đo 49 tài liệu (findings/split-syllables.md mục 6).
   - [x] Gắn nhãn 48 cặp so chéo mới (chủ dự án, nhập 2026-12-08 bằng `make cross-check-labels ARGS=--keep-existing`): +48 dòng, 0 dòng đổi, 0 cặp chưa nhãn; tiêu chí 10 vẫn 0,21%. 4 cặp S16 ↔ S25 có nhãn trái nhau, giữ `khuon`, chờ chủ dự án (findings/false-alarms-original.md mục 1).
+  - [x] Nhập 4 nhãn câu gốc (`make eval-plag-labels`: 3 `khuon`, 1 `chep`), chạy lại số m2.11 làm **baseline** (findings/baseline-m2.11.md). **Thuật toán đóng băng** từ 2026-12-08 (DECISIONS).
   - [x] Phân tích báo oan câu gốc ở seed tệ nhất 20261208 (8/460 = 1,7%): 5 khuôn mẫu lọt bộ lọc, 2 trùng mới do nối âm tiết, 0 câu ngắn, 1 khác. Nguyên nhân hay gặp nhất: thẻ `use_case` chỉ có ở câu nguồn (3/8). Đề xuất xét thẻ ở cả hai phía (tốt nhất 1,09%, riêng nó chưa đủ); chưa sửa, chờ chủ dự án (findings/false-alarms-original.md).
   - Ghi chú gốc: nối mảnh khi hai mảnh liền nhau trên một dòng ghép thành một âm tiết hợp lệ mà từng mảnh thì không. Đo trước / sau trên 25 mẫu (số câu có âm tiết bị tách, số âm tiết dính) và recall 5 seed; commit riêng, ngưỡng trong config (AGENTS 5.7).
   - Bộ sinh tổng hợp: không lấy câu gốc / câu chép có âm tiết bị tách; sinh lại bộ tổng hợp 5 seed sau khi sửa, cập nhật số của demo nếu đổi.
@@ -549,7 +550,7 @@ Làm **trước** benchmark của M3.
 - [ ] Luật code cho HTML / PHP (thẻ `<tr>`, `<td>`, `<?php`…): 26 trang của S20 hiện bị cổng trang loại thay vì thành `code` (findings/page-gate.md mục 4)
 - [ ] Chỉnh ngưỡng `high_exclusion` (TẠM 40%) và ngưỡng cổng theo trang
 - Âm tiết bị tách khi trích xuất: đã chuyển lên "Sau demo" (task đầu tiên, chủ dự án 2026-12-07)
-- [ ] Tiêu chí 9 của M2 (báo oan câu gốc ≤ 1%) đang trượt ở seed tệ nhất: 1,6% (seed 20261207, mặc định `gap_fill` = `adjacent` khối ≥ 2, chủ dự án chấp nhận 2026-12-07). Chỉnh lại bộ lọc khuôn mẫu / lấp lỗ khi có PDF thật (findings/common-filter.md mục 8)
+- [ ] Tiêu chí 9 của M2 (báo oan câu gốc ≤ 1%): trượt đã biết, chấp nhận (DECISIONS 2026-12-08). Baseline m2.11: 1,5% (7/460, seed 20261208; findings/baseline-m2.11.md). Khi có PDF thật: phân tích lấp lỗ "kề đoạn ≥ 2" (cứu lại câu khuôn mẫu cạnh câu `khuon` không thẻ) và độ nhiễu của tiêu chí (410–460 câu gốc mỗi seed, mỗi câu ≈ 0,22 điểm %); findings/false-alarms-original.md, common-filter.md mục 8. Phương án `use_case` hai phía đã bị bác
 - [ ] Benchmark số bài/giờ/worker; đề xuất cấu hình server
 - [ ] Test PDF độc hại / treo parser; worker non-root, giới hạn RAM
 - [ ] README triển khai + hướng dẫn tích hợp cho .NET
