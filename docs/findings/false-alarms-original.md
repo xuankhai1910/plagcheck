@@ -7,6 +7,7 @@
 - 47 ô trống của `eval/out/cross_check_passages.md` (chủ dự án điền: 6 `chep`, 41 `khuon`), nhập bằng `make cross-check-labels ARGS=--keep-existing` (mới): chỉ ghi cặp câu **chưa có** nhãn, nhãn đã có giữ nguyên.
 - 324 ô điền sẵn: 0 ô bị sửa. File nhãn: **+48 dòng, 0 dòng đổi** (598 → 646).
 - Cặp câu khớp của so chéo chưa có nhãn: 48 → **0** (khớp con số 48 đã báo; nay 234 `chep` / 377 `khuon`).
+- 6 ô `chep` chỉ cho thêm 2 cặp `chep`: 5/6 ô `chep` là đoạn có cặp trái nhãn (dưới), các cặp còn lại của đoạn đã có nhãn từ trước nên giữ nguyên.
 - **4 cặp câu trái nhãn**, đều S16 ↔ S25: cặp đã có `khuon` (nhãn cũ), ô mới điền `chep` ở D014, D024, D036 + D061 (cùng một cặp), D041; cặp của D014 còn nằm trong D319 (điền sẵn `khuon`). Đang giữ `khuon`; chờ chủ dự án chọn (log `labels_disagree_kept_existing` của lệnh trên in đủ mã đoạn).
 
 Tiêu chí 10 (dòng mặc định "khuôn mẫu + lấp lỗ kề đoạn ≥ 2"):
@@ -21,7 +22,7 @@ Tiêu chí 10 (dòng mặc định "khuôn mẫu + lấp lỗ kề đoạn ≥ 2
 
 (Lật 4 cặp đổi 6 dòng nhãn vì một cặp câu có thể ứng với vài dòng chồng vị trí.) Hai cách chọn đều không đổi kết luận tiêu chí 10. Trung vị không đổi vì trước khi nhập, cặp chưa nhãn đã bị tính là báo oan. 46/48 cặp nay là `khuon`, tức vẫn là báo oan; 31/48 đã bị bộ lọc bỏ.
 
-`make eval-plag` (5 seed, chỉ nhãn đổi): recall không đổi; seed 20261204 hết câu chưa nhãn (0,7% giữ nguyên, 3 `khuon`); seed tệ nhất vẫn **20261208: 8/460 = 1,7%** (4 `khuon`, 4 chưa nhãn).
+`make eval-plag` (5 seed, chỉ nhãn đổi): recall không đổi; seed 20261204 hết câu chưa nhãn (0,7% giữ nguyên, 3 `khuon`); seed tệ nhất vẫn **20261208: 8/460 = 1,7%** (4 `khuon`, 4 chưa nhãn). Lật 4 cặp trái nhãn sang `chep` rồi chạy lại seed này: vẫn 8/460, nên lựa chọn cho 4 cặp không đổi tiêu chí 9.
 
 ## 2. 8 câu báo oan của seed 20261208
 
@@ -67,11 +68,12 @@ Nếu 4 câu chưa nhãn (1, 5, 7, 8) là `chep` thì tỷ lệ còn 4/460 = 0,9
 
 ## 4. Đề xuất (chưa làm): nhắm nhóm khuôn mẫu
 
-Nhóm khuôn mẫu chiếm 5/8 câu, cộng 2 câu "nối âm tiết" cũng có thẻ `use_case` ở nguồn. Gốc chung: **câu use case của một bên không được nhận ra ở bên kia.**
+Nhóm khuôn mẫu lớn nhất (5/8), nhưng một phần do định nghĩa: mọi câu báo oan đã có nhãn đều là `khuon`, nên câu 2, 3 tự vào nhóm. Chia theo **cơ chế** thì nguyên nhân hay gặp nhất là **thẻ `use_case` chỉ có ở câu nguồn**: 3/8 (câu 6, 7, 8; câu 7, 8 xếp vào nhóm nối âm tiết theo thứ tự ưu tiên). Phần còn lại của nhóm khuôn mẫu: văn use case không thẻ 2 (câu 2, 3), câu bị gộp dài 1 (câu 1), lấp lỗ cứu lại 1 (câu 4).
 
 **Phương án A (đề xuất đo trước): xét thẻ `use_case` ở cả hai phía** như `toc` / `heading`, thêm công tắc trong `Settings.boilerplate` (vd. `use_case_either_side`, mặc định tắt khi đo).
 
-- Seed 20261208: trực tiếp nhắm câu 6, 7, 8 (3/8, gồm cả 2 câu nối âm tiết). Nếu bỏ được thêm match `khuon` không thẻ thì câu 4 cũng hết được lấp lỗ cứu. Số chính xác cần chạy `eval-plag` khi đã cài.
+- Seed 20261208: nhắm câu 6, 7, 8. Tốt nhất 8 → 5/460 = **1,09%, vẫn trên 1%**: riêng A không đủ đạt tiêu chí 9 ở seed này (lấp lỗ có thể cứu lại một phần, số chính xác cần chạy `eval-plag` khi đã cài).
+- Nhãn của 4 câu chưa nhãn (1, 5, 7, 8; `eval/out/eval_plag_unlabelled.md`) quyết định đạt / trượt ngang với mọi thay đổi code: nếu cả 4 là `chep` thì 0,9% mà không cần sửa.
 - So chéo, ước lượng trước lấp lỗ: 22 cặp đang được tính có thẻ `use_case` chỉ ở câu nguồn, gồm **17 `khuon`** và **5 `chep`**. Phải đo xem lấp lỗ cứu lại được bao nhiêu `chep` trong 5 cặp đó.
 - Điều kiện giữ, theo tiền lệ findings/common-filter.md mục 7: `chep` bị bỏ không tăng quá 5 so với hiện tại (4), báo oan so chéo không tăng, trộn nguồn không giảm, báo oan câu gốc seed tệ nhất giảm.
 
