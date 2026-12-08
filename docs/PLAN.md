@@ -497,7 +497,10 @@ Ghi chú: số `[n]` ở lề highlight **đã xong** trước demo (DECISIONS 2
 Làm **trước** benchmark của M3.
 
 - [ ] **Sửa âm tiết bị tách khi trích xuất** ("c ần", "hi ển"; chuyển từ M7). **Lý do:** S15 bị tách 578/1567 câu (khoảng 37%; S06 161/573, S24 80/341, S17 47/596; findings/demo.md mục 2). Câu bị tách không khớp với bản viết đúng ở tài liệu khác, và bộ tổng hợp lấy câu gốc từ S15, nên mọi số recall đo trên kho thật hiện đang sai lệch; đo M3 / M7 trước khi sửa thì phải đo lại.
-  - Trích xuất (lõi): nối mảnh khi hai mảnh liền nhau trên một dòng ghép thành một âm tiết hợp lệ mà từng mảnh thì không. Đo trước / sau trên 25 mẫu (số câu có âm tiết bị tách, số âm tiết dính) và recall 5 seed; commit riêng, ngưỡng trong config (AGENTS 5.7).
+  - [x] (i) 2026-12-08: luật nối `extraction.split_join` (khoảng hở ≈ 0 + ghép thành một âm tiết + cùng cỡ chữ; luật "từng mảnh không hợp lệ" cũ bỏ sót `hi|ển`), **mặc định tắt**, đo trước / sau: 3 189 lần nối ở 6 mẫu lỗi, 0 ở 27 mẫu sạch, cổng không đổi (findings/split-syllables.md). S17 (vỡ mảnh cách như dấu cách) và S30 (mất glyph) ngoài luật.
+  - [ ] (ii) Ánh xạ lại vị trí token của nhãn so chéo (và bản nháp nhãn) theo từ, có test; không đổi nhãn nào.
+  - [ ] (iii) Bật mặc định, `PIPELINE_VERSION` m2.11; bộ tổng hợp mới 5 seed vào thư mục riêng (`eval/datasets/plag-m2.11/<seed>/`), bộ lọc câu bị tách trong bộ sinh, snapshot riêng cho bộ mới; snapshot demo (vẫn bộ `20261204`) cập nhật + DECISIONS; chạy `test-docker`, `gate-check`, `cross-check`, `eval-plag` 5 seed.
+  - Ghi chú gốc: nối mảnh khi hai mảnh liền nhau trên một dòng ghép thành một âm tiết hợp lệ mà từng mảnh thì không. Đo trước / sau trên 25 mẫu (số câu có âm tiết bị tách, số âm tiết dính) và recall 5 seed; commit riêng, ngưỡng trong config (AGENTS 5.7).
   - Bộ sinh tổng hợp: không lấy câu gốc / câu chép có âm tiết bị tách; sinh lại bộ tổng hợp 5 seed sau khi sửa, cập nhật số của demo nếu đổi.
 
 ## M3 — Kho tài liệu trên Postgres (tuần 6–7)
