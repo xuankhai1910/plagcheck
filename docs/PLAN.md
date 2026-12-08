@@ -479,7 +479,7 @@ Thứ tự (ước lượng là ngày làm của agent, chưa gồm thời gian 
 | 2 | M2 task 14: đo tốc độ + `findings/eval-v0.md` (mốc trước M3) | 0,5 | 1 | Thấp; số đo trên Windows + Docker Desktop chậm hơn server |
 | 3 | **Contract + API giả.** (a) Soạn OpenAPI v0 (`docs/api/`): nộp file, trạng thái, kết quả, webhook, `error_detail`, `number` / `color`, `RESULT_TTL`; dừng chờ duyệt. (b) Sau khi duyệt: API giả trả `result.json` + PDF của 3 ca demo đúng schema v0, chạy bằng một lệnh Docker. (c) Schema 10 bảng của M3, hỏi trước khi làm M3. Contract có phiên bản + changelog | (a) 0,5; (b) ~1; (c) 0,5 | không; không chặn 1–2 | Phải chờ chủ dự án + phía .NET (AGENTS 5.7) |
 | 4 | M3: kho Postgres, `PostgresFingerprintRetriever`, ingest / xóa, CLI `import-folder`…, benchmark 1k / 10k | 4–5 | 1, 3 (schema) | Truy vấn chậm ở 10k; kết quả phải trùng `InMemoryRetriever` (dùng snapshot demo làm phép thử) |
-| 5 | M4: FastAPI + Celery, upload, idempotent `request_id`, `openapi.json` | 4–5 | 3 (contract), 4 | Giới hạn file / PDF có mật khẩu; Celery chỉ chạy trong Docker; contract đổi muộn làm .NET sửa lại |
+| 5 | M4: FastAPI + Celery, upload, idempotent `request_id`, `openapi.json` (**làm trước M3**, chủ dự án 2026-12-08: kho trong RAM tới M3) | 4–5 | 3 (contract) | Giới hạn file / PDF có mật khẩu; Celery chỉ chạy trong Docker; contract đổi muộn làm .NET sửa lại |
 | 6 | M6: outbox + webhook HMAC, dọn theo `RESULT_TTL`, `/v1/health` | 2–3 | 5 | Chữ ký lệch với cách .NET kiểm: cần test vector chung. **Xong mục này là .NET tích hợp được đầu–cuối** |
 | 7 | Backlog M5: trang xoay / cropbox (không phụ thuộc, chen sớm được nếu gặp PDF thật bị lệch); phần 3, 6 của report; ẩn danh nguồn `private` + metadata (cần 4, 5); logo / mẫu trường (cần chủ dự án gửi file); font mono; ngữ cảnh cột nguồn | 3–4 | xem từng mục | Report đổi thì demo snapshot không đổi (chỉ so số) nhưng ảnh chụp cũ hết đúng |
 | 8 | M7: eval với PDF thật, chỉnh ngưỡng, luật code HTML / PHP, tiêu chí 9, benchmark bài/giờ, PDF độc hại, README tích hợp .NET | 5+ | 5 (benchmark), thêm PDF thật | Thiếu PDF thật có nhãn; chỉnh ngưỡng làm đổi số demo |
@@ -488,8 +488,8 @@ Ghi chú: số `[n]` ở lề highlight **đã xong** trước demo (DECISIONS 2
 
 ### 3. Contract API v0 + API giả (chủ dự án duyệt, 2026-12-08)
 
-- [x] (a) Bản nháp `docs/api/openapi-v0.json` (`0.1.0-draft`) + `docs/api/API-v0.md` (điểm cần quyết D1–D13, chính sách phiên bản, changelog). **Chờ chủ dự án duyệt.**
-- [ ] (b) API giả (sau khi duyệt): trả `result.json` + `report.pdf` + `highlight.pdf` của 3 ca demo đúng schema v0, webhook ký HMAC; một lệnh Docker. Test: response khớp schema.
+- [x] (a) Bản nháp `docs/api/openapi-v0.json` (`0.1.0-draft`) + `docs/api/API-v0.md` (điểm cần quyết D1–D13, chính sách phiên bản, changelog). **Duyệt 2026-12-08 → `0.1.0`** (D5, D7, D8 TẠM chờ .NET).
+- [ ] (b) API giả (đề xuất bỏ vì M4 làm API thật: câu hỏi M4-Q4): trả `result.json` + `report.pdf` + `highlight.pdf` của 3 ca demo đúng schema v0, webhook ký HMAC; một lệnh Docker. Test: response khớp schema.
 - [ ] (c) Schema DB của M3 (hỏi trước).
 
 ### 1. Sửa âm tiết bị tách (chủ dự án, 2026-12-07)
@@ -516,16 +516,95 @@ Làm **trước** benchmark của M3.
 - [ ] Ở kho 1k / 10k: đo lại xem bộ lọc `sentence_df` có tự xử lý được câu khuôn mẫu không; nếu được, cân nhắc tắt nhóm use-case của `Settings.boilerplate` để khỏi bảo trì danh sách cụm từ (chủ dự án, 2026-12-07)
 
 ## M4 — API + worker (tuần 8–9)
-- [ ] FastAPI theo contract `ARCHITECTURE.md` mục 8; auth `X-API-Key`; upload stream xuống đĩa; magic bytes, dung lượng, số trang, mật khẩu
-- [ ] `summary` của check (GET + webhook) có `pages_without_text`, `extractor`
-- [ ] Trường tùy chọn `error_detail` (nullable, chỉ thêm, không đổi trường cũ) cho check/document lỗi (Q2 của M1):
-  lý do của `SCANNED_PDF` (`image_pages` / `no_text_layer`) và `UNREADABLE_TEXT` (nhánh, điều kiện trượt, tỷ lệ).
-  Dạng JSON chốt trong kế hoạch M4
-- [ ] `request_id` idempotent; trạng thái documents/checks đúng sơ đồ
-- [ ] Celery 4 queue, `prefetch=1`, `acks_late`, time limit, `max_tasks_per_child`; lỗi → `failed` + `error_code`
-- [ ] `Storage` Protocol + `LocalStorage`; xóa file bài check ngay sau khi sinh kết quả
-- [ ] Xuất `openapi.json` vào `docs/` cho bên .NET
-- [ ] Nhận tên file có dấu (UTF-8, cả tên dạng NFD) ở upload; giới hạn ASCII của `make check` chỉ dành cho CLI dev (DECISIONS 2026-12-04)
+
+**Trạng thái: kế hoạch chờ duyệt (2026-12-08).** Nhánh `m4-api` tách từ `post-demo` (`01d8a16`). Contract: `docs/api/openapi-v0.json` `0.1.0` (D1–D13 đã duyệt; D5, D7, D8 TẠM chờ bên .NET). Engine đóng băng ở m2.11 (findings/baseline-m2.11.md): M4 không sửa `engine/`.
+
+M4 làm **trước** M3 (chủ dự án, 2026-12-08), nên bảng thứ tự "Sau demo" đổi: M4 không còn chờ kho Postgres.
+
+### Câu hỏi chặn T0–T1 (cần duyệt trước khi viết code)
+
+- **M4-Q1. Schema DB (AGENTS 5.7).** Alembic migration `0001` chỉ tạo 4 bảng M4 cần (ARCHITECTURE 7). Bảng kho (`sources`, `documents`, `document_sentences`, `fingerprints`, `hash_df`, `sentence_df`) để M3.
+  - `api_clients`: `id`, `name`, `key_hash` (sha256 của key), `webhook_url`, `webhook_secret`, `created_at`.
+  - `checks`: `id` (`chk_<ULID>`), `request_id` (unique), `client_id`, `status`, `error_code`, `error_detail` (jsonb), `file_name`, `sha256`, `page_count`, `pages_without_text`, `extractor`, `params` (jsonb: `title`, `author_name`, `sources`, `exclude_external_ids`), `corpus_size`, `pipeline_version`, `timings` (jsonb), `created_at`, `finished_at`, `expires_at`.
+  - `check_results`: `check_id`, `word_coverage`, `sentence_ratio`, `verbatim_coverage`, `near_verbatim_coverage`, `level`, `matched_sources`, `summary` (jsonb), `matches` (jsonb, xóa khi hết TTL), `report_path`, `highlight_path`.
+  - `outbox_events`: `id` (`evt_<ULID>`), `client_id`, `type`, `payload` (jsonb), `attempts`, `next_attempt_at`, `delivered_at`, `given_up_at`, `last_error` (mã lỗi / HTTP status, không có body).
+  - Cột thêm so với ARCHITECTURE 7: `error_detail`, `file_name`, `pipeline_version`, `created_at`, `finished_at`, `verbatim_coverage`, `near_verbatim_coverage`, `given_up_at`, `last_error` (theo D4, D11, D7).
+- **M4-Q2. Kho trước khi có M3.** Đề xuất (TẠM): worker nạp `InMemoryRetriever` khi khởi động, từ cache index của thư mục `Settings.corpus.dir` (như `make demo`), sau Protocol `CandidateRetriever` sẵn có; M3 thay bằng `PostgresFingerprintRetriever` mà không đổi API. Hệ quả:
+  - `/v1/documents*` trả `501 NOT_IMPLEMENTED` tới M3;
+  - `sources[]` (D6): chưa có bảng `sources`, nên kiểm theo danh sách mã trong config (`thesis`, `paper`, `textbook`; mã lạ → `400 UNKNOWN_SOURCE`). Mọi mã đều trỏ về cùng một kho, chưa lọc được;
+  - `exclude_external_ids[]` so với mã tài liệu của kho trong RAM.
+- **M4-Q3. Dependency (AGENTS 2.8).**
+  - Đã có trong ARCHITECTURE 9: FastAPI, Uvicorn, SQLAlchemy 2, Alembic, psycopg 3, Celery, Redis.
+  - **Ngoài danh sách, xin duyệt:**
+    - `python-multipart`: FastAPI cần để nhận `File` / `Form`.
+    - `httpx`: `TestClient` của Starlette cần, và dùng để gửi webhook. Phương án thay để gửi webhook: `urllib` của stdlib (khi đó `httpx` chỉ là dev dependency).
+- **M4-Q4. API giả ("Sau demo" 3(b), D9).** M4 làm API thật, nên đề xuất bỏ 3(b). Nếu bên .NET cần thứ để gọi thử sớm, T1 (luồng tối thiểu) chạy được ngay bằng `make up` + kho mẫu.
+
+### Task (mỗi task: commit riêng, `make lint type test` xanh; task có `integration` thì thêm `make test-int` xanh)
+
+Dữ liệu test của M4 chỉ là PDF tổng hợp sinh từ `tests/fixtures/` (kho + bài nộp), không dùng `data/samples`, để `make test-int` chạy được trên bản checkout sạch (AGENTS 2.6).
+
+- [ ] **T0. Khung.**
+  - Việc:
+    - thêm dependency (sau M4-Q3);
+    - `Settings.api` (`api_key` để seed client dev, `public_base_url`), `Settings.corpus.dir`;
+    - `Settings.webhook`: thêm `timeout_s` 10, `retry_backoff_s` 60/300/1800/7200/21600/86400 (hiện thiếu 6 h, 24 h), `max_clock_skew_s` 300;
+    - app FastAPI, `/v1/health`, Celery app, Alembic `0001` (sau M4-Q1), CLI `add-client`;
+    - `make up` chạy được `api` + `worker`.
+  - Xong khi:
+    - `GET /v1/health` trả `200` với `api_version` = `0.1.0` và `pipeline_version` = `m2.11`;
+    - `alembic upgrade head` rồi `downgrade base` chạy được trên DB trống (`integration`);
+    - unit test ghim giá trị TTL / timeout / retry / lệch giờ trong mô tả của `openapi-v0.json` với mặc định của config (đổi config mà quên contract thì test đỏ).
+- [ ] **T1. Luồng end-to-end tối thiểu** (chạy được đầu tiên).
+  - Việc:
+    - `POST /v1/checks` (`X-API-Key`, ghi stream xuống đĩa, chỉ kiểm `%PDF`) → dòng `checks` `queued` → `202 {check_id}`;
+    - task `check`: trích xuất → so với kho → `report.pdf` + `highlight.pdf` → xóa PDF bài nộp → `check_results` + `outbox_events` trong một transaction;
+    - task `webhook`: gửi `check.completed` có chữ ký, **một lần**;
+    - `GET .../report.pdf`, `GET .../highlight.pdf`;
+    - bộ dữ liệu thử chữ ký D8 (`docs/api/webhook-test-vector.json`: secret, timestamp, body, chữ ký đúng) cho bên .NET.
+  - Xong khi (test `integration` trên compose: api, worker, postgres, redis, và một receiver webhook trong mạng compose):
+    - có key → `202` + `chk_<ULID>`; không có key → `401`;
+    - receiver nhận `check.completed` trong ≤ 60 s. Chữ ký được kiểm bằng code độc lập với `webhook.py`, và cùng code đó cho đúng chữ ký của bộ dữ liệu thử;
+    - tải `files.report`, `files.highlight`: `200`, thân bắt đầu bằng `%PDF`;
+    - `word_coverage`, `sentence_ratio`, số đoạn bằng đúng kết quả gọi `check_document` trực tiếp trên cùng đầu vào (engine đóng băng);
+    - ràng buộc cứng:
+      - trạng thái retriever không đổi sau check (`retriever.state()`), bài nộp không vào kho;
+      - file bài nộp đã bị xóa;
+      - log của lần chạy không chứa câu nào của bài nộp;
+    - contract test cho các đường T1 làm: openapi sinh từ FastAPI khớp `openapi-v0.json` sau chuẩn hóa (path, method, status, trường bắt buộc, kiểu).
+- [ ] **T2. Kiểm upload (D2).**
+  - `413 TOO_LARGE` (quá `limits.max_file_bytes`: dừng khi đang stream; quá `limits.max_pages`), `415 NOT_PDF`, `422 ENCRYPTED_PDF`, body `{error_code, message, error_detail}`.
+  - Tên file UTF-8, cả dạng NFD.
+  - Xong khi: mỗi mã có test; lỗi nào cũng **không** tạo dòng `checks` và không để lại file tạm; upload lớn hơn giới hạn không bị đọc hết vào RAM (test đếm byte đã đọc).
+- [ ] **T3. `request_id` idempotent (D1).** Xong khi: gửi lại cùng file → `200` cùng `check_id`, không job mới (đếm task); khác file → `409 REQUEST_ID_CONFLICT`; hai request song song cùng `request_id` → đúng một check.
+- [ ] **T4. Trạng thái + kết quả (D3, D11).**
+  - `GET /v1/checks/{id}`: trạng thái `queued → extracting → matching → rendering → done | failed`; `summary` có `pages_without_text`, `extractor`, `verbatim_coverage`, `near_verbatim_coverage`, `pipeline_version`.
+  - `GET /v1/checks/{id}/result`: `number` / `color`, **không có văn bản câu** (`result.json` của demo có `check_text` / `source_text`; phải bỏ).
+  - Xong khi:
+    - response hợp lệ theo schema của `openapi-v0.json`;
+    - `/result` không có khóa chữ nào;
+    - `passages[].number` khớp `[n]` của `report.pdf`;
+    - `409` khi chưa xong.
+- [ ] **T5. Nhánh lỗi (D4).**
+  - `SCANNED_PDF`, `UNREADABLE_TEXT` (fixture có sẵn), `INTERNAL` (lỗi bất ngờ, quá time limit) → `failed` + `error_detail` + `check.failed`.
+  - Xong khi: mỗi mã có test `integration`; `error_detail` đúng dạng D4; không có văn bản bài trong `error_detail` / log.
+- [ ] **T6. Retry webhook (D7).** Outbox: timeout, lịch retry, bỏ sau mốc cuối, giao ít nhất một lần.
+  - Xong khi: receiver trả `500` hai lần rồi `200` → nhận đủ, `attempts` = 3, các mốc theo config (test đặt backoff ngắn qua env); receiver luôn lỗi → `given_up_at` có giá trị; `event_id` giữ nguyên giữa các lần.
+- [ ] **T7. TTL (D5).** Celery beat dọn file theo `retention.result_ttl`, giữ cột số.
+  - Xong khi (test đặt TTL vài giây qua env): sau hạn, `report.pdf` / `highlight.pdf` / `/result` trả `410 EXPIRED`, `files` = `null`, `GET` vẫn có `summary`; file trên đĩa đã bị xóa.
+- [ ] **T8. Cứng hóa Celery.** 4 queue, `prefetch=1`, `acks_late`, time limit, `max_tasks_per_child`.
+  - Xong khi: unit test cấu hình; test `integration`: webhook vẫn được gửi trong lúc một check dài đang chạy (queue riêng).
+- [ ] **T9. Xuất `docs/api/openapi.json` + contract test đủ mọi đường.** Xong khi: `make openapi` sinh file; test so với `openapi-v0.json` (chuẩn hóa như T1) xanh cho mọi path, kể cả `/v1/documents*` (`501` tới M3).
+- [ ] **T10. Vận hành tối thiểu.** Log có `check_id`, không có chữ; `/v1/health` báo DB / Redis / kho. Xong khi: test log; health trả `503` khi DB tắt.
+- Cuối M4: `make test-int`, `make test-docker`, `make cov`; báo cáo theo AGENTS mục 7.
+
+### Để sau M4
+
+- `/v1/documents*` thật, lọc theo `sources[]`: M3.
+- Flower: M6.
+- Ẩn danh nguồn `private` (D12): M5.
+
+Ánh xạ việc cũ của M4: FastAPI + upload → T1, T2; `summary` → T4; `error_detail` → T5; `request_id` → T3; Celery → T1, T8; `Storage` → T1; `openapi.json` → T9; tên file có dấu → T2. Từ M6 kéo về: HMAC (T1), retry (T6), dọn theo TTL (T7), `/v1/health` (T0, T10).
 
 ## M5 — Report + highlight (tuần 10–11)
 - [ ] `report.pdf` đủ 7 phần theo `ARCHITECTURE.md` mục 6.1 (mục 1 có số trang không trích được chữ, extractor), nguồn `private` ẩn danh
