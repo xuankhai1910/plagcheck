@@ -1,8 +1,8 @@
-# API v0 (bản nháp, chờ chủ dự án duyệt)
+# API v0 (đã duyệt 2026-12-08)
 
-Contract giữa service và app .NET. File máy đọc: [`openapi-v0.json`](openapi-v0.json) (OpenAPI 3.1, `info.version` = `0.1.0-draft`), để phía .NET sinh client. **Chưa có code nào làm theo contract này.** Nguồn: ARCHITECTURE mục 3.1, 7, 8; định dạng `result.json` của demo (`docs/result-schema.md`).
+Contract giữa service và app .NET. File máy đọc: [`openapi-v0.json`](openapi-v0.json) (OpenAPI 3.1, `info.version` = `0.1.0`), để phía .NET sinh client. M4 làm theo contract này (PLAN M4). Nguồn: ARCHITECTURE mục 3.1, 7, 8; định dạng `result.json` của demo (`docs/result-schema.md`).
 
-Trạng thái: **nháp**. Chủ dự án duyệt các điểm D1–D13 bên dưới → bản `0.1.0` → dựng API giả (PLAN "Sau demo" mục 3), rồi M4 làm thật đúng contract.
+Trạng thái: **đã duyệt** (chủ dự án, 2026-12-08): D1–D13 theo đề xuất ở mục 3. **D5 (TTL), D7 (retry), D8 (chữ ký webhook) là TẠM, chờ bên .NET xác nhận.** Ở phía service, các giá trị này chỉ nằm trong `config.py` (`Settings.retention`, `Settings.webhook`): đổi giá trị chỉ cần sửa config. Contract vẫn ghi các giá trị này trong mô tả webhook, nên đổi giá trị thì phải tăng số cuối của version và thêm một dòng changelog (mục 4); một unit test ghim mô tả với giá trị mặc định của config để không lệch mà không ai biết.
 
 ## 1. Tóm tắt
 
@@ -51,7 +51,9 @@ Trong `GET /v1/checks/{id}/result` (D3):
 
 Mỗi điểm có đề xuất của agent. Điểm có dấu ⚠ là chỗ lệch hoặc thêm so với ARCHITECTURE 8.
 
-| # | Câu hỏi | Đề xuất trong bản nháp |
+Cột "Đề xuất" là quyết định đã duyệt. D5, D7, D8: TẠM, chờ bên .NET xác nhận.
+
+| # | Câu hỏi | Đề xuất (đã duyệt 2026-12-08) |
 |---|---|---|
 | D1 | Gửi lại cùng `request_id` thì sao? | Cùng file (sha256) → `200` trả lại check cũ, không tạo job mới. Khác file → `409 REQUEST_ID_CONFLICT`. Không có hạn, `request_id` unique mãi mãi (theo cột `checks.request_id` unique) |
 | D2 ⚠ | Lỗi nào trả ngay lúc nộp, lỗi nào trả sau? Thêm mã `NOT_PDF`? | Ngay lúc nộp (ARCHITECTURE 3.1): `413 TOO_LARGE`, `415 NOT_PDF` (**mã mới**, danh sách cũ không có), `422 ENCRYPTED_PDF`. Không tạo check. `SCANNED_PDF`, `UNREADABLE_TEXT`, `INTERNAL` do worker phát hiện → check `failed` + webhook `check.failed` |
@@ -79,4 +81,5 @@ Mỗi điểm có đề xuất của agent. Điểm có dấu ⚠ là chỗ lệ
 
 | Version | Ngày | Thay đổi |
 |---|---|---|
+| 0.1.0 | 2026-12-08 | Chủ dự án duyệt D1–D13 theo đề xuất; D5 (`RESULT_TTL` 7 ngày), D7 (timeout 10 s, retry 1m/5m/30m/2h/6h/24h), D8 (`X-Timestamp` unix giây, lệch ≤ 300 s) là TẠM, chờ bên .NET xác nhận. Không đổi schema so với bản nháp |
 | 0.1.0-draft | 2026-12-08 | Bản nháp đầu: theo ARCHITECTURE 8, thêm `/result` (D3), `NOT_PDF` (D2), `error_detail` (D4), `number` / `color`, `expires_at` / `410`, `verbatim_coverage`, `near_verbatim_coverage`, `pipeline_version` (D11) |

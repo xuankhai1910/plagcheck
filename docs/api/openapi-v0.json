@@ -2,8 +2,8 @@
   "openapi": "3.1.0",
   "info": {
     "title": "Swantech Plagiarism Check Service",
-    "version": "0.1.0-draft",
-    "summary": "DRAFT v0 for review: nothing is implemented yet. See docs/api/API-v0.md for open decisions (D1..).",
+    "version": "0.1.0",
+    "summary": "v0, approved 2026-12-08 (docs/api/API-v0.md D1..D13). RESULT_TTL, webhook retry schedule and signature tolerance are provisional until confirmed by the .NET side.",
     "description": "Asynchronous: submit a PDF (202 + check_id), receive a signed webhook when done, then download report.pdf and highlight.pdf. Polling GET /v1/checks/{check_id} is the fallback. Rates are floats 0..1 rounded to 4 decimals. Pages are numbered from 1. Times are RFC 3339 UTC. The checked PDF is never added to the corpus and is deleted once the results are produced."
   },
   "servers": [
