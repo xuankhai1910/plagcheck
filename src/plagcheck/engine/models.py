@@ -430,7 +430,10 @@ class Match:
     """A check sentence and its best sentence in one corpus document.
 
     Sentences are indices into ``IndexedDocument.sentences``; ``matched`` are the offsets of the
-    check sentence's tokens inside the LCS (the words to highlight).
+    check sentence's tokens inside the LCS (the words to highlight). ``source_span``: the
+    ``[start, end)`` token span of the source sentence that was scored (a window when the source
+    sentence is much longer); None means the whole sentence. Source words are highlighted only
+    inside it.
     """
 
     check_sentence: int
@@ -439,6 +442,7 @@ class Match:
     sim: float
     label: MatchLabel
     matched: tuple[int, ...]
+    source_span: tuple[int, int] | None = None
 
 
 @dataclass(frozen=True, slots=True)

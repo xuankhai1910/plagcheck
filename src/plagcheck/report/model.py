@@ -19,7 +19,7 @@ from dataclasses import dataclass
 from datetime import datetime
 
 from plagcheck.config import Settings
-from plagcheck.engine.align import label, matched_offsets
+from plagcheck.engine.align import label, source_offsets
 from plagcheck.engine.models import (
     CheckResult,
     IndexedDocument,
@@ -233,7 +233,7 @@ def build(
             check_words = [
                 joined([w.text for w in layout[q.positions[k]]]) for k in range(len(q.tokens))
             ]
-            source_hits = set(matched_offsets(src.tokens, [q.tokens[k] for k in m.matched]))
+            source_hits = set(source_offsets(m, q.tokens, src.tokens))
             pairs.append(
                 PairView(
                     q.page,

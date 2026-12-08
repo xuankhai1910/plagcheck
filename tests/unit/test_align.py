@@ -14,6 +14,7 @@ from plagcheck.engine.align import (
     merge_passages,
     score_pair,
     similarity,
+    source_offsets,
 )
 from plagcheck.engine.models import Match, MatchLabel
 from plagcheck.engine.normalize import clean_word, token_text
@@ -119,6 +120,22 @@ def test_a_short_check_sentence_inside_a_long_source_sentence() -> None:
     (m,) = _align(check, src)
     assert (m.check_sentence, m.source_sentence, m.sim) == (2, 2, 1.0)
     assert m.matched == tuple(range(30))
+
+
+def test_source_words_are_highlighted_only_inside_the_scored_window() -> None:
+    # Report bug: the source side was re-aligned over the whole sentence, so a word repeated at
+    # its start ("đảm bảo") took the highlight from the copy inside the window.
+    rng = random.Random(7)
+    copied = [rng.choice(VOCAB) for _ in range(24)]  # long enough to share 3 fingerprints
+    src = _sentences(rng, 6)
+    src[2] = [*copied[:2], *(rng.choice(VOCAB) for _ in range(24)), *copied, "tail"]
+    check = [*_sentences(rng, 2), copied, *_sentences(rng, 2)]
+    assert similarity(copied, src[2]) < AS.sim_near_verbatim  # only the window reaches it
+    (m,) = _align(check, src)
+    assert m.source_span == (26, 50) and m.sim == 1.0
+    assert source_offsets(m, check[2], src[2]) == tuple(range(26, 50))
+    whole = Match(m.check_sentence, "S", 2, m.sim, m.label, m.matched)  # no span: whole sentence
+    assert source_offsets(whole, check[2], src[2])[:2] == (0, 1)
 
 
 def test_windows_need_a_shared_fingerprint_a_long_enough_short_side_and_ordered_tokens() -> None:

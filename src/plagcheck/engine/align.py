@@ -44,6 +44,17 @@ def matched_offsets(a: Sequence[str], b: Sequence[str]) -> tuple[int, ...]:
     return tuple(offsets)
 
 
+def source_offsets(
+    match: Match, check_tokens: Sequence[str], source_tokens: Sequence[str]
+) -> tuple[int, ...]:
+    """Offsets of the source sentence's tokens matched by ``match.matched``, looked up only inside
+    ``match.source_span``: outside a scored window, a repeated word ("đảm bảo" at the start of a
+    long source sentence) must not take the highlight."""
+    start, end = match.source_span or (0, len(source_tokens))
+    matched = [check_tokens[k] for k in match.matched]
+    return tuple(start + o for o in matched_offsets(source_tokens[start:end], matched))
+
+
 @dataclass(frozen=True, slots=True)
 class Scored:
     """Similarity of two sentences, over the spans ``[start, end)`` of each that were compared."""
@@ -172,7 +183,7 @@ def align_candidate(
         (qa, qb), (sa, sb) = scored.check_span, scored.source_span
         q, s = check.sentences[qi].tokens, source.sentences[si].tokens
         offsets = tuple(qa + k for k in matched_offsets(q[qa:qb], s[sa:sb]))
-        matches.append(Match(qi, source.doc_id, si, scored.sim, kind, offsets))
+        matches.append(Match(qi, source.doc_id, si, scored.sim, kind, offsets, (sa, sb)))
     return matches
 
 
