@@ -61,14 +61,14 @@ Nối từ `a` với từ kế bên phải `b` trên cùng dòng khi đủ cả 
 
 **So chéo** (`make cross-check`, dòng mặc định "khuôn mẫu + lấp lỗ kề đoạn ≥ 2"):
 
-| | m2.10 | m2.11 |
-|---|---|---|
-| Cặp câu `chep` / `khuon` / chưa nhãn | 238 / 354 / 0 | 232 / 331 / **48** |
-| `chep` bị bỏ | 4 | 4 |
-| Báo oan trung vị (tiêu chí 10, < 1%) | 0,10% | 0,21% (ĐẠT) |
-| Báo oan lớn nhất | 1,92% | 1,52% |
+| | m2.10 | m2.11 | m2.11 sau nhập nhãn (2026-12-08) |
+|---|---|---|---|
+| Cặp câu `chep` / `khuon` / chưa nhãn | 238 / 354 / 0 | 232 / 331 / **48** | 234 / 377 / 0 |
+| `chep` bị bỏ | 4 | 4 | 4 |
+| Báo oan trung vị (tiêu chí 10, < 1%) | 0,10% | 0,21% (ĐẠT) | 0,21% (ĐẠT) |
+| Báo oan lớn nhất | 1,92% | 1,52% | 1,52% |
 
-- 48 cặp chưa nhãn là trùng **mới**: câu của S06 / S12 / S15 / S17 / S24 trước bị tách nên không khớp, nay khớp. Chưa có nhãn nên đang tính là báo oan (đẩy trung vị lên); chờ chủ dự án gắn nhãn (`eval/out/cross_check_passages.md`).
+- 48 cặp chưa nhãn là trùng **mới**: câu của S06 / S12 / S15 / S17 / S24 trước bị tách nên không khớp, nay khớp. Chủ dự án gắn nhãn ngày 2026-12-08: 46 `khuon`, 2 `chep`. 4 cặp S16 ↔ S25 có nhãn trái nhau, đang giữ `khuon` (findings/false-alarms-original.md mục 1).
 - 6 `chep` / 23 `khuon` đã có nhãn không còn xuất hiện: cặp câu đổi do câu được nối (chưa xem từng cặp).
 
 **Demo** (`tests/regression/demo_snapshot.json`, vẫn bộ `20261204` của m2.10): ca (a) 32,55% → 32,45% (21 đoạn), (b) không đổi, (c) S25 8,22% → 8,24%, 39 → 42 đoạn. Bản demo đóng băng (tag) không đổi. Bộ mới: `demo_snapshot_m2.11.json`.
@@ -117,9 +117,10 @@ Nối từ `a` với từ kế bên phải `b` trên cùng dòng khi đủ cả 
 | fixture `blank_pages`, `scanned`, `vector_text`, `encrypted` | SCANNED_PDF / ENCRYPTED_PDF | – | – | – | |
 
 - **S30 sạch trong kho**: cổng giữ bản pdftotext (âm tiết lỗi 1,7%, ngang S31). "Mất glyph" (mục 1, kiểu C) chỉ có ở bản pdfplumber, đã bị cổng bỏ (hợp lệ thô 62%).
-- Cảnh báo ở fixture `english` (chủ yếu tiếng Anh nhưng vào nhánh `vi`): ngưỡng 4% chỉnh ở M7 cùng các ngưỡng cổng.
+- Cảnh báo ở fixture `english`: tài liệu chủ yếu tiếng Anh nhưng bị phân loại sai ngôn ngữ, vào nhánh `vi`. Đã đưa vào backlog M7 (mục 7). Ngưỡng 4% giữ TẠM, xem lại khi kho có khoảng 100 tài liệu (DECISIONS 2026-12-08).
 
 ## 7. Backlog (chưa sửa)
 
 - **S17**: âm tiết vỡ mảnh với khoảng hở như dấu cách (8,3% âm tiết lỗi sau khi bật nối): M7.
+- **Fixture `english`**: phân loại ngôn ngữ sai (vào nhánh `vi`), nên bị cảnh báo âm tiết lỗi 6,1%: M7 (chủ dự án, 2026-12-08).
 - **S30**: mất glyph ở bản pdfplumber; bản trong kho (pdftotext) sạch. Giữ trong kho; xem lại nếu cổng đổi sang giữ pdfplumber: M7.

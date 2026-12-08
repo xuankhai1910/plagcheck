@@ -501,7 +501,8 @@ Làm **trước** benchmark của M3.
   - [x] (ii) Dời vị trí token của nhãn so chéo + nhãn nháp (`make remap-labels`): 793/793 dòng, 0 không dời được, test cùng chuỗi chữ; bản gốc `*.m2.10.orig`.
   - [x] (iii) Bật mặc định, `PIPELINE_VERSION` m2.11 (2026-12-08, số đo: findings/split-syllables.md mục 5); bộ tổng hợp mới 5 seed vào thư mục riêng (`eval/datasets/plag-m2.11/<seed>/`), bộ lọc câu bị tách trong bộ sinh, snapshot riêng cho bộ mới; snapshot demo (vẫn bộ `20261204`) cập nhật + DECISIONS; chạy `test-docker`, `gate-check`, `cross-check`, `eval-plag` 5 seed.
   - [x] Chỉ số `invalid_syllables` trong quality report, cổng chỉ cảnh báo; đo 49 tài liệu (findings/split-syllables.md mục 6).
-  - [ ] Gắn nhãn 48 cặp so chéo mới (chủ dự án): `eval/out/cross_check_passages.md`.
+  - [x] Gắn nhãn 48 cặp so chéo mới (chủ dự án, nhập 2026-12-08 bằng `make cross-check-labels ARGS=--keep-existing`): +48 dòng, 0 dòng đổi, 0 cặp chưa nhãn; tiêu chí 10 vẫn 0,21%. 4 cặp S16 ↔ S25 có nhãn trái nhau, giữ `khuon`, chờ chủ dự án (findings/false-alarms-original.md mục 1).
+  - [x] Phân tích báo oan câu gốc ở seed tệ nhất 20261208 (8/460 = 1,7%): 5 khuôn mẫu lọt bộ lọc, 2 trùng mới do nối âm tiết, 0 câu ngắn, 1 khác. Đề xuất xét thẻ `use_case` ở cả hai phía, chưa sửa, chờ chủ dự án (findings/false-alarms-original.md).
   - Ghi chú gốc: nối mảnh khi hai mảnh liền nhau trên một dòng ghép thành một âm tiết hợp lệ mà từng mảnh thì không. Đo trước / sau trên 25 mẫu (số câu có âm tiết bị tách, số âm tiết dính) và recall 5 seed; commit riêng, ngưỡng trong config (AGENTS 5.7).
   - Bộ sinh tổng hợp: không lấy câu gốc / câu chép có âm tiết bị tách; sinh lại bộ tổng hợp 5 seed sau khi sửa, cập nhật số của demo nếu đổi.
 
@@ -544,7 +545,7 @@ Làm **trước** benchmark của M3.
 
 ## M7 — Cứng hóa + chỉnh ngưỡng (tuần 13–14)
 - [ ] Chạy eval với PDF thật, chỉnh k / w / ngưỡng, ghi `docs/findings/eval-v1.md`
-- [ ] Âm tiết vỡ mảnh cách như dấu cách (S17, 8,3% âm tiết lỗi sau m2.11) và mất glyph ở bản pdfplumber (S30; bản pdftotext trong kho sạch): findings/split-syllables.md mục 7. Chỉnh ngưỡng cảnh báo `warn_invalid_syllable_ratio`
+- [ ] Âm tiết vỡ mảnh cách như dấu cách (S17, 8,3% âm tiết lỗi sau m2.11), mất glyph ở bản pdfplumber (S30; bản pdftotext trong kho sạch) và fixture `english` bị phân loại sai ngôn ngữ (vào nhánh `vi`, cảnh báo 6,1%): findings/split-syllables.md mục 7. Chỉnh ngưỡng cảnh báo `warn_invalid_syllable_ratio` (TẠM 4%) khi kho có khoảng 100 tài liệu
 - [ ] Luật code cho HTML / PHP (thẻ `<tr>`, `<td>`, `<?php`…): 26 trang của S20 hiện bị cổng trang loại thay vì thành `code` (findings/page-gate.md mục 4)
 - [ ] Chỉnh ngưỡng `high_exclusion` (TẠM 40%) và ngưỡng cổng theo trang
 - Âm tiết bị tách khi trích xuất: đã chuyển lên "Sau demo" (task đầu tiên, chủ dự án 2026-12-07)
