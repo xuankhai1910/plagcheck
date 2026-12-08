@@ -60,7 +60,7 @@ Bản demo đóng băng ngày 2026-12-08, các thành phần:
 | Code | tag `demo-2026-12-09` (commit `c5c7fe7`, đã push). Mục này nằm trên nhánh `post-demo`, không nằm trong tag |
 | Docker image | `plagcheck:demo-2026-12-09` (ID `69d64371aced`, bản sao của `plagcheck:dev` lúc đóng băng). Không xóa, không build lại |
 | Kết quả đã chạy | `demo-2026-12-09.zip`, **ngoài repo**: thư mục cha của repo (`C:\Users\xuank\Downloads\plagcheck-starter\demo-2026-12-09.zip`). Bên trong: `demo/` = `storage/demo/` lúc đóng băng (3 ca, ca live `S17`, 4 ảnh chụp) |
-| Đầu vào git-ignored | Không có trong tag lẫn zip: `data/samples/` (25 mẫu), `eval/datasets/plag/20261204/` (bộ tổng hợp), `eval/out/sample_ids.tsv` (bảng mã ↔ tên file). Lấy từ repo chính; mất bộ tổng hợp thì sinh lại bằng `make plag-set SEED=20261204` **ở tag** (bộ sinh sau demo sẽ đổi) |
+| Đầu vào git-ignored | `demo-2026-12-09-inputs.zip`, cạnh zip kết quả (`C:\Users\xuank\Downloads\plagcheck-starter\demo-2026-12-09-inputs.zip`, 235 628 571 byte), **sha256 `fb5391ddf9262e6557f6aba66f3217ca23e22957e2456c5845f6b2f840c54c95`**. Gồm `data/samples/` (33 PDF), `eval/datasets/plag/20261204/` (bộ tổng hợp, 16 file), `eval/out/sample_ids.tsv`; đường dẫn tương đối theo gốc repo. Có tên file thật của sinh viên: không gửi đi, không commit. Bộ `20261204` không bị ghi đè sau demo (bộ tổng hợp mới vào thư mục seed mới) |
 
 **1. Lấy code của tag** (thư mục cạnh repo):
 
@@ -68,24 +68,28 @@ Bản demo đóng băng ngày 2026-12-08, các thành phần:
 git worktree add ../plagcheck-demo demo-2026-12-09
 ```
 
-`../plagcheck-demo` đã được tạo sẵn lúc kiểm tra (2026-12-08); nếu còn thì dùng luôn, bỏ qua lệnh trên.
-
-**2. Chạy bằng image đã tag** (PowerShell, trong `../plagcheck-demo`, `$M` = repo chính chứa đầu vào git-ignored):
+**2. Đặt đầu vào vào worktree.** Dùng bản copy riêng, không symlink hay mount về repo chính, để sửa repo chính không ảnh hưởng bản demo. Kiểm sha256 của zip trước, rồi giải nén vào gốc worktree (PowerShell, từ thư mục cha của repo):
 
 ```
-$M = "C:/Users/xuank/Downloads/plagcheck-starter/plagcheck-starter"
-docker run --rm -v "${PWD}:/app" -w /app `
-  -v "$M/data/samples:/app/data/samples:ro" `
-  -v "$M/eval/datasets/plag/20261204:/app/eval/datasets/plag/20261204:ro" `
-  -v "$M/eval/out/sample_ids.tsv:/app/eval/out/sample_ids.tsv:ro" `
-  plagcheck:demo-2026-12-09 python -m eval.demo
+(Get-FileHash .\demo-2026-12-09-inputs.zip -Algorithm SHA256).Hash   # phải khớp sha256 ở bảng trên
+Expand-Archive .\demo-2026-12-09-inputs.zip -DestinationPath .\plagcheck-demo
+```
+
+Dùng `Expand-Archive`, không dùng `tar -xf` của Windows: `tar` bỏ qua các file có tên tiếng Việt (đã thử 2026-12-08).
+
+`../plagcheck-demo` đã được tạo và giải nén sẵn (2026-12-08); nếu còn thì bỏ qua bước 1–2.
+
+**3. Chạy bằng image đã tag** (PowerShell, trong `../plagcheck-demo`; chỉ mount chính worktree):
+
+```
+docker run --rm -v "${PWD}:/app" -w /app plagcheck:demo-2026-12-09 python -m eval.demo
 ```
 
 Phải ra đúng 3 số của bảng "3 ca": 32,6% / 21 đoạn, 29,6% / 4 đoạn, 8,2% / 39 đoạn. Kết quả ở `../plagcheck-demo/storage/demo/`. Không dùng `make demo` trong worktree mới: thiếu file stamp nên `make` sẽ build lại image `plagcheck:dev` từ source thay vì dùng image đã tag.
 
-**3. Không chạy được gì cả:** giải nén `demo-2026-12-09.zip`, mở thẳng `report.pdf` / `highlight.pdf` của từng ca.
+**4. Không chạy được gì cả:** giải nén `demo-2026-12-09.zip`, mở thẳng `report.pdf` / `highlight.pdf` của từng ca.
 
-Kiểm tra ngày 2026-12-08: worktree sạch từ tag + image đã tag cho đúng 3 số trên (cả bằng lệnh ở bước 2). Nhánh `post-demo` có test hồi quy `tests/regression/test_demo_snapshot.py` (chạy bằng `make test-docker`) so 3 ca với `tests/regression/demo_snapshot.json`.
+Kiểm tra ngày 2026-12-08: worktree sạch từ tag + đầu vào giải nén từ zip + image đã tag (lệnh ở bước 3, không mount gì từ repo chính) cho đúng 3 số trên. Nhánh `post-demo` có test hồi quy `tests/regression/test_demo_snapshot.py` (chạy bằng `make test-docker`) so 3 ca với `tests/regression/demo_snapshot.json`.
 
 ## Giới hạn hiện tại
 
