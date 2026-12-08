@@ -1,5 +1,5 @@
 # Nhãn nháp của agent cho so chéo, chờ chủ dự án duyệt (không có chữ của mẫu)
-# pipeline_version	m2.10
+# pipeline_version	m2.11
 passage	de_xuat	do_chac	ly_do	a	a_sentence	a_first	a_last	b	b_sentence	b_first	b_last
 D002	chep	cao	Đoạn giới thiệu PHP 17 câu liên tiếp giống gần nguyên văn, thuộc cụm S10/S20/S21 đã gắn chep.	S20	13	562	576	S10	17	471	486
 D002	chep	cao	Đoạn giới thiệu PHP 17 câu liên tiếp giống gần nguyên văn, thuộc cụm S10/S20/S21 đã gắn chep.	S20	14	577	606	S10	18	487	548
@@ -127,12 +127,12 @@ D060	chep	thap	2 câu luồng lỗi đăng nhập và hậu điều kiện dài,
 D285	chep	thap	Câu yêu cầu giao diện giống nguyên văn giữa S10 và S21, hai mẫu đã có đoạn chép chung; câu ngắn.	S21	179	4564	4578	S10	75	1654	1684
 D114	chep	vua	Câu về MySQL khớp một vế trong câu dài của S20, cùng cụm giới thiệu PHP/MySQL đã chép.	S10	41	1096	1112	S20	35	1176	1259
 D281	chep	vua	Câu dài về MySQL chứa vế giống câu của S10, cùng cụm giới thiệu PHP/MySQL đã chép.	S20	35	1176	1259	S10	41	1096	1112
-D103	khuon	vua	Bước use case đăng nhập một câu; cách viết lạ giống hệt S17 nên có thể chép, nhưng là bước use case.	S09	86	2185	2195	S17	167	5249	5258
-D108	khuon	vua	Bước use case đăng nhập một câu; cách viết lạ giống hệt S17 nên có thể chép, nhưng là bước use case.	S09	200	4225	4235	S17	167	5249	5258
-D222	khuon	vua	Bước use case đăng nhập một câu; cách viết lạ giống hệt S09 nên có thể chép, nhưng là bước use case.	S17	167	5249	5258	S09	86	2185	2195
-D033	khuon	vua	3 bước use case đăng nhập (yêu cầu nhập, kiểm tra mật khẩu, bắt đầu ca sử dụng) theo khuôn.	S16	105	2870	2890	S12	117	2626	2639
-D033	khuon	vua	3 bước use case đăng nhập (yêu cầu nhập, kiểm tra mật khẩu, bắt đầu ca sử dụng) theo khuôn.	S16	106	2891	2901	S12	102	2393	2403
-D033	khuon	vua	3 bước use case đăng nhập (yêu cầu nhập, kiểm tra mật khẩu, bắt đầu ca sử dụng) theo khuôn.	S16	108	2908	2927	S12	104	2413	2430
+D103	khuon	vua	Bước use case đăng nhập một câu; cách viết lạ giống hệt S17 nên có thể chép, nhưng là bước use case.	S09	86	2185	2195	S17	167	5231	5240
+D108	khuon	vua	Bước use case đăng nhập một câu; cách viết lạ giống hệt S17 nên có thể chép, nhưng là bước use case.	S09	200	4225	4235	S17	167	5231	5240
+D222	khuon	vua	Bước use case đăng nhập một câu; cách viết lạ giống hệt S09 nên có thể chép, nhưng là bước use case.	S17	167	5231	5240	S09	86	2185	2195
+D033	khuon	vua	3 bước use case đăng nhập (yêu cầu nhập, kiểm tra mật khẩu, bắt đầu ca sử dụng) theo khuôn.	S16	105	2870	2890	S12	117	2625	2638
+D033	khuon	vua	3 bước use case đăng nhập (yêu cầu nhập, kiểm tra mật khẩu, bắt đầu ca sử dụng) theo khuôn.	S16	106	2891	2901	S12	102	2392	2402
+D033	khuon	vua	3 bước use case đăng nhập (yêu cầu nhập, kiểm tra mật khẩu, bắt đầu ca sử dụng) theo khuôn.	S16	108	2908	2927	S12	104	2412	2429
 D063	khuon	vua	Mô tả chức năng giỏ hàng một câu khớp một vế của câu dài; chức năng thương mại điện tử phổ biến.	S02	97	2400	2412	S07	262	5994	6025
 D087	khuon	vua	Mô tả chức năng giỏ hàng một câu, ý chung của web bán hàng, chữ không trùng nhiều.	S07	29	1632	1664	S02	97	2400	2412
 D088	khuon	vua	Mô tả use case giỏ hàng khớp một câu chức năng ngắn; ý chung của web bán hàng.	S07	262	5994	6025	S02	97	2400	2412
@@ -140,13 +140,13 @@ D089	khuon	vua	Mô tả use case quản lý khách hàng (xem, thêm, sửa, xó
 D095	khuon	vua	Bảng đặc tả use case quản lý khách hàng khớp câu mô tả CRUD theo khuôn.	S09	165	3438	3522	S07	268	6102	6122
 D118	khuon	vua	Câu ngắn về dịch vụ khách hàng khớp một vế của câu dài; cụm từ phổ biến.	S11	98	3029	3040	S15	111	5502	5556
 D177	khuon	vua	Câu dài về quản lý khách hàng chỉ khớp một cụm phổ biến của câu ngắn bên kia.	S15	111	5502	5556	S11	98	3029	3040
-D126	khuon	vua	Câu mở đầu use case đăng nhập theo khuôn đặc tả.	S12	117	2626	2639	S16	105	2870	2890
+D126	khuon	vua	Câu mở đầu use case đăng nhập theo khuôn đặc tả.	S12	117	2625	2638	S16	105	2870	2890
 D195	khuon	vua	Câu mở đầu luồng chính use case đăng nhập theo khuôn đặc tả.	S16	105	2870	2890	S25	232	5862	5901
 D292	khuon	vua	Câu mở đầu luồng chính use case đăng nhập theo khuôn đặc tả.	S25	232	5862	5901	S16	105	2870	2890
 D197	khuon	vua	Câu liệt kê thao tác thêm/sửa/xóa nhân viên theo khuôn CRUD; chủ dự án đã gắn khuon câu tương tự (D200).	S16	127	3505	3545	S25	243	6177	6195
 D293	khuon	vua	Câu liệt kê thao tác thêm/sửa/xóa nhân viên theo khuôn CRUD; chủ dự án đã gắn khuon câu tương tự (D200).	S25	243	6177	6195	S16	127	3505	3545
-D182	khuon	vua	Câu ngắn về tính chính xác của dữ liệu khớp một vế câu dài; cụm phổ biến.	S15	240	8667	8679	S20	45	1508	1552
-D282	khuon	vua	Câu dài về toàn vẹn dữ liệu chỉ khớp một cụm phổ biến của câu ngắn bên kia.	S20	45	1508	1552	S15	240	8667	8679
+D182	khuon	vua	Câu ngắn về tính chính xác của dữ liệu khớp một vế câu dài; cụm phổ biến.	S15	240	8654	8665	S20	45	1508	1552
+D282	khuon	vua	Câu dài về toàn vẹn dữ liệu chỉ khớp một cụm phổ biến của câu ngắn bên kia.	S20	45	1508	1552	S15	240	8654	8665
 D199	khuon	cao	Tiền điều kiện use case (phải đăng nhập trước khi ca sử dụng bắt đầu) theo khuôn.	S16	176	4962	4981	S25	282	6980	7038
 D208	khuon	cao	Tiền điều kiện use case (phải đăng nhập trước khi ca sử dụng bắt đầu) theo khuôn.	S16	282	7249	7268	S25	282	6980	7038
 D210	khuon	cao	Tiền điều kiện use case (phải đăng nhập trước khi ca sử dụng bắt đầu) theo khuôn.	S16	295	7508	7528	S25	282	6980	7038
@@ -155,19 +155,19 @@ D196	khuon	cao	Câu dài chỉ khớp phần bước chung kiểm tra tính hợ
 D201	khuon	cao	Câu dài chỉ khớp phần bước chung kiểm tra tính hợp lệ của thông tin.	S16	211	5810	5840	S25	381	9080	9091
 D204	khuon	cao	Câu dài chỉ khớp phần bước chung kiểm tra tính hợp lệ của thông tin.	S16	247	6621	6655	S25	381	9080	9091
 D205	khuon	cao	Câu dài chỉ khớp phần bước chung kiểm tra tính hợp lệ của thông tin.	S16	250	6684	6711	S25	381	9080	9091
-D183	khuon	cao	Bước kiểm tra tính hợp lệ của thông tin, câu khuôn của use case.	S15	386	11710	11730	S25	381	9080	9091
-D184	khuon	cao	Bước kiểm tra tính hợp lệ của thông tin, câu khuôn của use case.	S15	434	12703	12721	S25	381	9080	9091
-D185	khuon	cao	Bước kiểm tra tính hợp lệ của thông tin, câu khuôn của use case.	S15	468	13269	13297	S25	381	9080	9091
-D186	khuon	cao	Bước kiểm tra tính hợp lệ của thông tin, câu khuôn của use case.	S15	523	14234	14254	S25	381	9080	9091
-D291	khuon	cao	Bước kiểm tra tính hợp lệ của thông tin, câu khuôn của use case.	S25	381	9080	9091	S15	468	13269	13297
+D183	khuon	cao	Bước kiểm tra tính hợp lệ của thông tin, câu khuôn của use case.	S15	386	11559	11579	S25	381	9080	9091
+D184	khuon	cao	Bước kiểm tra tính hợp lệ của thông tin, câu khuôn của use case.	S15	434	12449	12467	S25	381	9080	9091
+D185	khuon	cao	Bước kiểm tra tính hợp lệ của thông tin, câu khuôn của use case.	S15	468	12973	13001	S25	381	9080	9091
+D186	khuon	cao	Bước kiểm tra tính hợp lệ của thông tin, câu khuôn của use case.	S15	524	13862	13882	S25	381	9080	9091
+D291	khuon	cao	Bước kiểm tra tính hợp lệ của thông tin, câu khuôn của use case.	S25	381	9080	9091	S15	468	12973	13001
 D300	khuon	cao	Bước kiểm tra tính hợp lệ của thông tin, câu khuôn của use case.	S25	381	9080	9091	S30	127	2576	2607
 D351	khuon	cao	Bước kiểm tra tính hợp lệ của thông tin, câu khuôn của use case.	S30	127	2576	2607	S25	381	9080	9091
-D026	khuon	cao	3 bước use case đánh số (hệ thống hiển thị giao diện, gửi mã) theo khuôn.	S06	231	8073	8082	S13	262	5759	5767
-D026	khuon	cao	3 bước use case đánh số (hệ thống hiển thị giao diện, gửi mã) theo khuôn.	S06	233	8106	8114	S13	156	4214	4223
-D026	khuon	cao	3 bước use case đánh số (hệ thống hiển thị giao diện, gửi mã) theo khuôn.	S06	235	8122	8163	S13	200	4901	4912
-D053	khuon	cao	2 bước use case đăng nhập đánh số theo khuôn.	S13	142	4079	4086	S17	176	5422	5427
-D053	khuon	cao	2 bước use case đăng nhập đánh số theo khuôn.	S13	144	4098	4106	S17	167	5249	5258
-D235	khuon	cao	Bước use case kiểm tra thông tin đăng nhập theo khuôn.	S17	167	5249	5258	S13	144	4098	4106
+D026	khuon	cao	3 bước use case đánh số (hệ thống hiển thị giao diện, gửi mã) theo khuôn.	S06	232	7696	7705	S13	262	5759	5767
+D026	khuon	cao	3 bước use case đánh số (hệ thống hiển thị giao diện, gửi mã) theo khuôn.	S06	234	7728	7736	S13	156	4214	4223
+D026	khuon	cao	3 bước use case đánh số (hệ thống hiển thị giao diện, gửi mã) theo khuôn.	S06	236	7744	7783	S13	200	4901	4912
+D053	khuon	cao	2 bước use case đăng nhập đánh số theo khuôn.	S13	142	4079	4086	S17	176	5404	5409
+D053	khuon	cao	2 bước use case đăng nhập đánh số theo khuôn.	S13	144	4098	4106	S17	167	5231	5240
+D235	khuon	cao	Bước use case kiểm tra thông tin đăng nhập theo khuôn.	S17	167	5231	5240	S13	144	4098	4106
 D143	khuon	cao	Bước use case hiển thị danh sách theo khuôn, đối tượng khác nhau.	S13	234	5366	5377	S16	205	5671	5703
 D188	khuon	cao	Bước use case hiển thị danh sách theo khuôn, đối tượng khác nhau.	S16	205	5671	5703	S13	234	5366	5377
 D071	khuon	cao	Bảng đặc tả use case dài khớp giả với một bước hiển thị danh sách ngắn.	S05	391	8639	8761	S13	234	5366	5377
@@ -175,13 +175,13 @@ D072	khuon	cao	Bảng đặc tả use case dài khớp giả với một bước
 D129	khuon	cao	Bước hiển thị danh sách ngắn khớp giả vào bảng đặc tả use case dài.	S13	234	5366	5377	S05	391	8639	8761
 D301	khuon	cao	Bước hiển thị danh sách ngắn khớp giả vào bảng đặc tả use case dài.	S27	371	6163	6174	S05	391	8639	8761
 D302	khuon	cao	Bước hiển thị danh sách ngắn khớp giả vào bảng đặc tả use case dài.	S27	474	7160	7171	S05	391	8639	8761
-D179	khuon	cao	Bước use case xác nhận xóa theo khuôn.	S15	336	10873	10885	S16	217	5964	5996
-D192	khuon	cao	Bước use case xác nhận xóa theo khuôn.	S16	217	5964	5996	S15	336	10873	10885
-D252	khuon	cao	Dòng khuôn của bảng use case: luồng thay thế và ngoại lệ để trống.	S18	180	4661	4674	S06	98	3664	3684
-D253	khuon	cao	Dòng khuôn của bảng use case: luồng thay thế và ngoại lệ để trống.	S18	187	4855	4868	S06	98	3664	3684
-D254	khuon	cao	Dòng khuôn của bảng use case: luồng thay thế và ngoại lệ để trống.	S18	205	5245	5259	S06	98	3664	3684
-D257	khuon	cao	Dòng khuôn của bảng use case: luồng thay thế và ngoại lệ để trống.	S18	242	6086	6100	S06	98	3664	3684
-D260	khuon	cao	Dòng khuôn của bảng use case: luồng thay thế và ngoại lệ để trống.	S18	276	6715	6728	S06	98	3664	3684
+D179	khuon	cao	Bước use case xác nhận xóa theo khuôn.	S15	336	10818	10830	S16	217	5964	5996
+D192	khuon	cao	Bước use case xác nhận xóa theo khuôn.	S16	217	5964	5996	S15	336	10818	10830
+D252	khuon	cao	Dòng khuôn của bảng use case: luồng thay thế và ngoại lệ để trống.	S18	180	4661	4674	S06	99	3541	3559
+D253	khuon	cao	Dòng khuôn của bảng use case: luồng thay thế và ngoại lệ để trống.	S18	187	4855	4868	S06	99	3541	3559
+D254	khuon	cao	Dòng khuôn của bảng use case: luồng thay thế và ngoại lệ để trống.	S18	205	5245	5259	S06	99	3541	3559
+D257	khuon	cao	Dòng khuôn của bảng use case: luồng thay thế và ngoại lệ để trống.	S18	242	6086	6100	S06	99	3541	3559
+D260	khuon	cao	Dòng khuôn của bảng use case: luồng thay thế và ngoại lệ để trống.	S18	276	6715	6728	S06	99	3541	3559
 D275	khuon	cao	Bước use case báo lỗi và yêu cầu nhập lại theo khuôn.	S18	96	3272	3284	S27	277	5240	5261
 D276	khuon	cao	Bước use case báo lỗi và yêu cầu nhập lại theo khuôn.	S18	99	3298	3309	S27	277	5240	5261
 D336	khuon	cao	Bước use case báo lỗi và yêu cầu nhập lại theo khuôn.	S27	277	5240	5261	S18	99	3298	3309

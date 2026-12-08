@@ -18,6 +18,7 @@ from collections.abc import Iterable, Sequence
 from dataclasses import dataclass, replace
 from enum import StrEnum
 from functools import lru_cache
+from itertools import pairwise
 from pathlib import Path
 
 import structlog
@@ -172,6 +173,17 @@ def is_accented_syllable(token: str) -> bool:
 
 
 # ----------------------------------------------------------------------------- split syllables
+
+
+def split_pairs(words: Sequence[str]) -> int:
+    """Neighbouring words that spell one syllable together ("c ần", "hi ển"), whatever the gap:
+    the text-only signature of a split syllable (rare in clean text: "và C")."""
+    n = 0
+    for a, b in pairwise(words):
+        if a[-1:].isalpha() and b[:1].isalpha():
+            left, right = clean(a), clean(b)
+            n += left.isalpha() and right.isalpha() and is_syllable(left + right)
+    return n
 
 
 def _size(word: Word) -> float:

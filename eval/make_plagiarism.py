@@ -20,7 +20,8 @@ The generation is a pure function of the indexed samples and the seed. The truth
 ids, sentence indices, pages, ratios and the seed, never text; ``eval_plagiarism`` regenerates
 the text and refuses to run if the pipeline version or the token hash differs. One set per seed
 of ``Settings.evaluation.plag_seeds`` (or ``--seed``): PDFs and truth go to
-``eval/datasets/plag/<seed>/`` (git-ignored: they hold sample text). Docker image only.
+``eval/datasets/plag-m2.11/<seed>/`` (``PLAG_SETS``; git-ignored: they hold sample text).
+Docker image only.
 """
 
 from __future__ import annotations
@@ -42,7 +43,7 @@ from eval.char_scan import is_standard
 from eval.cross_check import PLAIN, kind
 from eval.gate_check import EXIT_UNKNOWN_SAMPLES, UnknownSamplesError, sample_files
 from plagcheck.config import Settings
-from plagcheck.engine.extract.quality import TokenKind, classify, extract_checked
+from plagcheck.engine.extract.quality import TokenKind, classify, extract_checked, split_pairs
 from plagcheck.engine.models import IndexedDocument, IndexedSentence, PlagcheckError
 from plagcheck.engine.normalize import clean_word, normalize, token_text
 from plagcheck.engine.pipeline import (
@@ -79,6 +80,9 @@ MIXED_SOURCES = (2, 3)
 LIGHT_EDIT_BAND = (0.10, 0.25)
 PARAPHRASE_BAND = (0.30, 0.50)
 MIN_ORIGINAL_SHARE = 0.60
+# Sets of the current pipeline. eval/datasets/plag/ keeps the m2.10 sets of the demo (seed
+# 20261204 is frozen: DECISIONS 2026-12-08); a version that changes the token stream gets its own.
+PLAG_SETS = Path("eval/datasets/plag-m2.11")
 MIN_VALID_SHARE = 0.9  # tokens of a copy source that are valid syllables
 FINAL = (".", "?", "!")
 ROUND_TRIP_MIN = 0.95  # share of a truth sentence's tokens found in the re-extracted PDF
@@ -203,6 +207,8 @@ def is_copy_source(doc_id: str, index: int, s: IndexedSentence, split: Split, mi
     if kind(s, s) != PLAIN or not all(is_standard(ch) for ch in text):
         return False
     words = text.split()
+    if split_pairs(words):  # a split syllable the extraction did not join (S17: findings)
+        return False
     valid = sum(classify(w) is TokenKind.VALID for w in words)
     return valid >= MIN_VALID_SHARE * len(words)
 
@@ -441,6 +447,8 @@ def _originals(split: Split, held_id: str, count: int, rng: random.Random) -> li
     out = []
     for i in range(start, min(len(doc.sentences), start + count)):
         s = doc.sentences[i]
+        if split_pairs(s.text.split()):
+            continue  # drawn as is, a split syllable shows in the PDF ("c ần", findings/demo.md 2)
         out.append(
             SpecSentence(
                 s.text.strip(),
@@ -684,7 +692,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser.add_argument("--samples", type=Path, default=Path("data/samples"))
     parser.add_argument("--ids", type=Path, default=Path("eval/out/sample_ids.tsv"))
     parser.add_argument("--cache", type=Path, default=Path("storage/cache/index"))
-    parser.add_argument("--out", type=Path, default=Path("eval/datasets/plag"))
+    parser.add_argument("--out", type=Path, default=PLAG_SETS)
     parser.add_argument(
         "--seed", type=int, action="append", help="default: Settings.evaluation.plag_seeds"
     )

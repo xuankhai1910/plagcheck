@@ -28,7 +28,7 @@ Definitions (DECISIONS 2026-12-04, TẠM), over truth sentences of >= ``min_sent
              for the owner in ``eval/out/eval_plag_unlabelled.md`` (WITH TEXT, git-ignored)
   coverage   engine word_coverage minus the share of eligible words that come from copied
              sentences (the engine counts LCS offsets only, so edits read low by design)
-One set per seed of ``Settings.evaluation.plag_seeds`` (``eval/datasets/plag/<seed>/``). Per seed
+One set per seed of ``Settings.evaluation.plag_seeds`` (``PLAG_SETS/<seed>/``). Per seed
 and copy type, recall is pooled over the type's documents of that seed; criterion 6 of PLAN M2
 (DECISIONS 2026-12-07) takes the mean and the lowest of the per-seed mixed recalls.
 
@@ -54,6 +54,7 @@ from eval.gate_check import EXIT_UNKNOWN_SAMPLES, UnknownSamplesError, sample_fi
 from eval.make_plagiarism import (
     COPY_TYPES,
     ORIGINAL,
+    PLAG_SETS,
     SEED,
     DocSpec,
     SpecSentence,
@@ -537,7 +538,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser.add_argument("--samples", type=Path, default=Path("data/samples"))
     parser.add_argument("--ids", type=Path, default=Path("eval/out/sample_ids.tsv"))
     parser.add_argument("--cache", type=Path, default=Path("storage/cache/index"))
-    parser.add_argument("--set", type=Path, default=Path("eval/datasets/plag"))
+    parser.add_argument("--set", type=Path, default=PLAG_SETS)
     parser.add_argument("--out", type=Path, default=Path("eval/out"))
     parser.add_argument("--labels", type=Path, default=DEFAULT_PATH)
     parser.add_argument(

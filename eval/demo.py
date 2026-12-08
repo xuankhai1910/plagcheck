@@ -51,7 +51,9 @@ def first_of(set_dir: Path, copy_type: str) -> Path:
 def main(argv: Sequence[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="three demo checks with report and highlight")
     parser.add_argument("--samples", type=Path, default=Path("data/samples"))
-    parser.add_argument("--plag", type=Path, default=Path("eval/datasets/plag"))
+    parser.add_argument(
+        "--plag", type=Path, default=Path("eval/datasets/plag")
+    )  # the m2.10 sets: 20261204 is the frozen demo set (DECISIONS 2026-12-08)
     parser.add_argument("--out", type=Path, default=Path("storage/demo"))
     parser.add_argument("--seed", type=int, default=Settings().evaluation.plag_seeds[0])
     parser.add_argument("--sample", default="S25", choices=sorted(HELD_OUT))

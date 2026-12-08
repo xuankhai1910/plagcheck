@@ -54,7 +54,8 @@ log = structlog.get_logger(__name__)
 # m2.8: per-page gate (zone unreadable)
 # m2.9: boilerplate tags on indexed sentences
 # m2.10: boilerplate gap filling adjacent (block >= 2) by default (check results only)
-PIPELINE_VERSION = "m2.10"
+# m2.11: split syllables of pdfplumber words joined (extraction.split_join): token positions move
+PIPELINE_VERSION = "m2.11"
 
 
 def matched_zones(settings: Settings) -> frozenset[Zone]:

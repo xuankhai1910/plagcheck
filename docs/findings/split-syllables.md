@@ -39,8 +39,87 @@ Nối từ `a` với từ kế bên phải `b` trên cùng dòng khi đủ cả 
 ## 4. Chưa xử lý
 
 - **S17 (kiểu B):** mảnh cách nhau như dấu cách thường, hình học không phân biệt được với hai từ thật. Nối theo chữ (bỏ điều kiện khoảng hở) sẽ nối nhầm `và|c` ở mẫu sạch. Để M7 nếu gặp nhiều PDF như vậy.
-- **S30 (kiểu C, mới):** mất glyph ("của" → "c a"), là lỗi font / trích xuất khác. S30 qua cổng bằng pdftotext (62,4% với pdfplumber). Cần chủ dự án biết: văn bản của S30 trong kho có chữ hỏng.
+- **S30 (kiểu C, mới):** mất glyph ("của" → "c a"), là lỗi font / trích xuất khác. S30 qua cổng bằng pdftotext (62,4% với pdfplumber); bản pdftotext trong kho sạch (mục 6).
 
-## 5. Bật mặc định (chưa làm, cần ở bước sau)
+## 5. Bật mặc định: m2.11 (2026-12-08)
 
-Luật đổi vị trí token của S06, S12, S15, S17, S24 → phải: tăng `PIPELINE_VERSION`; ánh xạ lại nhãn so chéo (`eval/labels/cross_check_labels.tsv`: 37 dòng chạm S06, 36 S12, 44 S15, 73 S17) theo từ, có test; sinh bộ tổng hợp mới vào thư mục riêng (bộ `20261204` của demo giữ nguyên, truth cũ gắn với m2.10 nên eval từ chối chạy trên bộ cũ); cập nhật snapshot demo.
+`extraction.split_join` = true, `PIPELINE_VERSION` m2.11.
+
+**Nhãn so chéo dời vị trí** (`make remap-labels`, `eval/remap_labels.py`; bản gốc `eval/labels/*.m2.10.orig`): 598/598 nhãn chính thức và 195/195 nhãn nháp dời được, **0 không dời được**; 202 đầu nhãn đổi vị trí (S06 45, S12 31, S15 51, S17 75). Test `tests/regression/test_remap_labels_real.py` (docker): mỗi đầu nhãn sau khi dời phủ cùng chuỗi chữ (bỏ khoảng trắng) như trước, tính riêng từ từ cũ và từ mới; file đã ghi bằng đúng kết quả dời từ bản gốc.
+
+**Bộ tổng hợp mới** `eval/datasets/plag-m2.11/<seed>/` (5 seed; bộ `eval/datasets/plag/` của m2.10 giữ nguyên, P07 của `20261204` cùng sha256). Bộ sinh bỏ câu nguồn / câu gốc còn dấu hiệu bị tách (`quality.split_pairs`). Tài liệu của bộ mới khác bộ cũ, nên số theo seed không so cặp được; so trung bình / thấp nhất:
+
+| | m2.10 (bộ cũ) | m2.11 (bộ mới) |
+|---|---|---|
+| Recall chép nguyên đoạn TB / min | 99,6% / 97,9% | 100,0% / 100,0% |
+| Recall sửa nhẹ TB / min | 99,1% / 97,7% | 98,0% / 90,0% |
+| Recall viết lại ý TB / min | 57,5% / 48,9% | 67,9% / 64,7% |
+| Recall trộn nguồn TB / min (tiêu chí 6) | 92,4% / 89,5% | **96,2% / 92,9%** (ĐẠT) |
+| Báo oan câu gốc, seed tệ nhất (tiêu chí 9) | 1,6% | 1,7% (seed 20261208, 4 câu chưa nhãn; nếu là `chep`: 0,9%) |
+
+- Sửa nhẹ min 90,0% (seed 20261207, 27/30): một seed, chưa xem từng câu.
+
+**So chéo** (`make cross-check`, dòng mặc định "khuôn mẫu + lấp lỗ kề đoạn ≥ 2"):
+
+| | m2.10 | m2.11 |
+|---|---|---|
+| Cặp câu `chep` / `khuon` / chưa nhãn | 238 / 354 / 0 | 232 / 331 / **48** |
+| `chep` bị bỏ | 4 | 4 |
+| Báo oan trung vị (tiêu chí 10, < 1%) | 0,10% | 0,21% (ĐẠT) |
+| Báo oan lớn nhất | 1,92% | 1,52% |
+
+- 48 cặp chưa nhãn là trùng **mới**: câu của S06 / S12 / S15 / S17 / S24 trước bị tách nên không khớp, nay khớp. Chưa có nhãn nên đang tính là báo oan (đẩy trung vị lên); chờ chủ dự án gắn nhãn (`eval/out/cross_check_passages.md`).
+- 6 `chep` / 23 `khuon` đã có nhãn không còn xuất hiện: cặp câu đổi do câu được nối (chưa xem từng cặp).
+
+**Demo** (`tests/regression/demo_snapshot.json`, vẫn bộ `20261204` của m2.10): ca (a) 32,55% → 32,45% (21 đoạn), (b) không đổi, (c) S25 8,22% → 8,24%, 39 → 42 đoạn. Bản demo đóng băng (tag) không đổi. Bộ mới: `demo_snapshot_m2.11.json`.
+
+## 6. Chỉ số âm tiết lỗi (`invalid_syllables`, cảnh báo)
+
+`TextQuality.invalid_syllables` / L: token `INVALID` (có chữ Việt, không phải âm tiết) + token ASCII không phải âm tiết dài ≤ 2 chữ ("c", "n", "ng": mảnh âm tiết, glyph mất). Nhánh tiếng Việt, > `quality.warn_invalid_syllable_ratio` (0,04 TẠM) → cảnh báo `high_invalid_syllables` trong `QualityReport.warnings` và log; **không chặn**. Đã thử 2 định nghĩa khác: chỉ `INVALID` (mẫu sạch S16 1,6% cao hơn S15 bị tách 0,3%), mọi token không hợp lệ (tiếng Anh, code: S20 55%) — đều không tách được mẫu lỗi.
+
+49 tài liệu của `make gate-check` (m2.11, nối bật; extractor được giữ). Cột "tắt" đo cùng định nghĩa với `split_join` tắt.
+
+| Tài liệu | Kết luận | Extractor | Âm tiết lỗi (tắt) | Âm tiết lỗi (m2.11) | Cảnh báo |
+|---|---|---|---|---|---|
+| S02 | OK | pdfplumber | 0,4% | 0,4% | |
+| S03 | OK | pdfplumber | 1,5% | 1,5% | |
+| S05 | OK | pdfplumber | 0,9% | 0,9% | |
+| S06 | OK | pdfplumber | 6,9% | 2,4% | |
+| S07 | OK | pdfplumber | 0,1% | 0,1% | |
+| S08 | OK | pdfplumber | 1,2% | 1,2% | |
+| S09 | OK | pdfplumber | 0,4% | 0,4% | |
+| S10 | OK | pdfplumber | 0,5% | 0,5% | |
+| S11 | OK | pdfplumber | 5,6% | 5,6% | có |
+| S12 | OK | pdfplumber | 0,7% | 0,6% | |
+| S13 | OK | pdfplumber | 0,3% | 0,3% | |
+| S14 | OK | pdfplumber | 0,1% | 0,1% | |
+| S15 | OK | pdfplumber | 5,3% | 0,8% | |
+| S16 | OK | pdfplumber | 1,6% | 1,6% | |
+| S17 | OK | pdfplumber | 9,2% | 8,3% | có |
+| S18 | OK | pdfplumber | 3,8% | 3,8% | |
+| S20 | OK | pdfplumber | 8,4% | 8,4% | có (code PHP trong `body`, M7) |
+| S21 | OK | pdfplumber | 1,1% | 1,1% | |
+| S24 | OK | pdfplumber | 8,2% | 3,0% | |
+| S25 | OK | pdfplumber | 1,2% | 1,2% | |
+| S27 | OK | pdfplumber | 0,5% | 0,5% | |
+| S28 | UNREADABLE_TEXT | (pdfplumber) | 54,7% | 54,7% | (bị từ chối) |
+| S30 | OK | **pdftotext** | 1,7% | 1,7% | |
+| S31 | OK | pdfplumber | 1,5% | 1,5% | |
+| S32 | OK | pdfplumber | 1,9% | 1,9% | |
+| S33 | OK | pdfplumber | 0,2% | 0,2% | |
+| S01, S04, S19, S22, S23, S29 | SCANNED_PDF | – | – | – | |
+| S26 | TOO_LARGE | – | – | – | |
+| fixture `english` | OK | pdfplumber | 6,1% | 6,1% | có |
+| fixture `mixed_garbage` | OK | pdfplumber | 6,1% | 6,1% | có |
+| fixture `code_heavy` | OK | pdfplumber | 1,1% | 1,1% | |
+| fixture `ascii_garbage`, `garbage_english`, `legacy_tcvn3` | UNREADABLE_TEXT | – | 15–62% | 15–62% | (bị từ chối) |
+| 6 fixture còn lại qua cổng | OK | pdfplumber | 0,0–0,5% | 0,0–0,5% | |
+| fixture `blank_pages`, `scanned`, `vector_text`, `encrypted` | SCANNED_PDF / ENCRYPTED_PDF | – | – | – | |
+
+- **S30 sạch trong kho**: cổng giữ bản pdftotext (âm tiết lỗi 1,7%, ngang S31). "Mất glyph" (mục 1, kiểu C) chỉ có ở bản pdfplumber, đã bị cổng bỏ (hợp lệ thô 62%).
+- Cảnh báo ở fixture `english` (chủ yếu tiếng Anh nhưng vào nhánh `vi`): ngưỡng 4% chỉnh ở M7 cùng các ngưỡng cổng.
+
+## 7. Backlog (chưa sửa)
+
+- **S17**: âm tiết vỡ mảnh với khoảng hở như dấu cách (8,3% âm tiết lỗi sau khi bật nối): M7.
+- **S30**: mất glyph ở bản pdfplumber; bản trong kho (pdftotext) sạch. Giữ trong kho; xem lại nếu cổng đổi sang giữ pdfplumber: M7.

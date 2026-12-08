@@ -18,13 +18,8 @@ import structlog
 
 from eval.gate_check import sample_files
 from plagcheck.config import Settings
-from plagcheck.engine.extract import plumber
-from plagcheck.engine.extract.quality import (
-    TokenCounts,
-    clean,
-    is_syllable,
-    join_split_syllables,
-)
+from plagcheck.engine.extract import plumber, quality
+from plagcheck.engine.extract.quality import TokenCounts, join_split_syllables
 from plagcheck.engine.models import Page, PlagcheckError
 
 log = structlog.get_logger(__name__)
@@ -33,16 +28,7 @@ NL = chr(10)
 
 def split_pairs(pages: Iterable[Page]) -> int:
     """Neighbour words of a line that spell one syllable together, whatever the gap."""
-    n = 0
-    for page in pages:
-        for line in page.lines:
-            for a, b in zip(line.words, line.words[1:], strict=False):
-                if not (a.text[-1:].isalpha() and b.text[:1].isalpha()):
-                    continue
-                left, right = clean(a.text), clean(b.text)
-                if left.isalpha() and right.isalpha() and is_syllable(left + right):
-                    n += 1
-    return n
+    return sum(quality.split_pairs([w.text for w in line.words]) for p in pages for line in p.lines)
 
 
 def valid_ratio(pages: Iterable[Page]) -> float:

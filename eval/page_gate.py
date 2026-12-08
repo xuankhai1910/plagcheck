@@ -31,6 +31,7 @@ from pathlib import Path
 import structlog
 
 from eval.gate_check import EXIT_UNKNOWN_SAMPLES, UnknownSamplesError, sample_files
+from eval.make_plagiarism import PLAG_SETS
 from plagcheck.config import Settings
 from plagcheck.engine.extract.quality import (
     TokenCounts,
@@ -238,7 +239,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser.add_argument("--samples", type=Path, default=Path("data/samples"))
     parser.add_argument("--ids", type=Path, default=Path("eval/out/sample_ids.tsv"))
     parser.add_argument("--fixtures", type=Path, default=Path("tests/fixtures/out"))
-    parser.add_argument("--plag", type=Path, default=Path("eval/datasets/plag"))
+    parser.add_argument("--plag", type=Path, default=PLAG_SETS)
     parser.add_argument("--out", type=Path, default=Path("eval/out"))
     args = parser.parse_args(argv)
     try:

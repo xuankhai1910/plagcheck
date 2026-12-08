@@ -142,7 +142,8 @@ cross-check-labels: $(DEV_STAMP)
 	$(IN_DOCKER) python -m eval.cross_check --labels-from $(PASSAGES)
 
 # Synthetic plagiarism sets (M2 task 9): one set of 8 PDFs + truth (ids only) per seed of
-# Settings.evaluation.plag_seeds, in eval/datasets/plag/<seed>/ (git-ignored, holds sample text).
+# Settings.evaluation.plag_seeds, in eval/datasets/plag-m2.11/<seed>/ (git-ignored, holds sample
+# text). eval/datasets/plag/ keeps the m2.10 sets: 20261204 is the frozen demo set.
 # Fails if a truth sentence is not found on its page.
 plag-set: $(DEV_STAMP)
 	$(IN_DOCKER) python -m eval.make_plagiarism $(SEED_ARG)

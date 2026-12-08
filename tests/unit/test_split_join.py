@@ -11,7 +11,7 @@ import unicodedata
 import pytest
 
 from plagcheck.config import ExtractionSettings
-from plagcheck.engine.extract.quality import join_split_syllables, joinable
+from plagcheck.engine.extract.quality import join_split_syllables, joinable, split_pairs
 from plagcheck.engine.models import BBox, Line, Page, Word
 
 ON = ExtractionSettings(split_join=True)
@@ -86,9 +86,10 @@ def test_a_subscript_is_not_joined() -> None:
     assert not joinable(words[0], words[1], ON)
 
 
-def test_off_by_default_and_unchanged() -> None:
+def test_on_by_default_and_off_leaves_pages_unchanged() -> None:
+    assert ExtractionSettings().split_join  # PIPELINE_VERSION m2.11
     page = page_of(row(("c", 0), ("ần", 0.0)))
-    pages, joins = join_split_syllables((page,), ExtractionSettings())
+    pages, joins = join_split_syllables((page,), ExtractionSettings(split_join=False))
     assert pages == (page,) and joins == 0
 
 
@@ -117,3 +118,9 @@ def test_gap_bounds_come_from_settings() -> None:
     a, b = row(("c", 0), ("ần", 0.15))
     assert not joinable(a, b, ON)
     assert joinable(a, b, ExtractionSettings(split_join=True, split_join_max_gap=0.2))
+
+
+def test_split_pairs_is_the_text_only_signature() -> None:
+    assert split_pairs(["hệ", "th", "ống", "c", "ần"]) == 2
+    assert split_pairs(["hệ", "thống", "cần"]) == 0
+    assert split_pairs(["c,", "ần"]) == 0  # punctuation at the junction

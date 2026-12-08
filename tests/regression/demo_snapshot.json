@@ -1,5 +1,5 @@
 {
-  "pipeline_version": "m2.10",
+  "pipeline_version": "m2.11",
   "seed": 20261204,
   "inputs": {
     "a_tron_nguon": {
@@ -21,7 +21,7 @@
   },
   "cases": {
     "a_tron_nguon": {
-      "word_coverage": 0.3255,
+      "word_coverage": 0.3245,
       "sentence_ratio": 0.2941,
       "level": "high",
       "report_passages": 21,
@@ -35,10 +35,10 @@
       "documents_compared": 22
     },
     "c_ngoai_kho_S25": {
-      "word_coverage": 0.0822,
+      "word_coverage": 0.0824,
       "sentence_ratio": 0.096,
       "level": "medium",
-      "report_passages": 39,
+      "report_passages": 42,
       "documents_compared": 22
     }
   }

@@ -57,7 +57,7 @@ class ExtractionSettings(_Group):
         "joined, like plain pdftotext does. TẠM.",
     )
     split_join: bool = Field(
-        False,
+        True,
         description="pdfplumber: join two neighbouring words of a line into one when they are "
         "pieces of one split syllable ('c ần', 'hi ển'; findings/split-syllables.md): no "
         "punctuation at the junction, the two pieces spell one valid syllable, the gap is within "
