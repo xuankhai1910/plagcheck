@@ -464,26 +464,33 @@ Chủ dự án demo thứ 4 ngày 2026-12-09: thuật toán chạy được và 
 - [x] Chuẩn bị UI demo (repo riêng bên ngoài; repo này chỉ có CLI và tài liệu, chủ dự án 2026-12-07): `make check FILE=<pdf>` so một file với kho 22 tài liệu của `make demo`, ra `storage/demo/live/<tên>/` (`eval/check_live.py`; lệnh cũ thành `make check-local`); định dạng `result.json`, thư mục output, mã thoát, bảng màu ở `docs/result-schema.md`.
 - Test: tổng % theo nguồn = % tổng; số thứ tự annotation / bookmark khớp report; bbox nằm trong trang; nội dung PDF gốc không đổi; report có đủ chữ tiếng Việt (`docker`).
 
-## Sau demo (nhánh `post-demo`, đề xuất 2026-12-08, chờ chủ dự án duyệt thứ tự)
+## Sau demo (nhánh `post-demo`; thứ tự 1 → 8 chủ dự án duyệt 2026-12-08)
 
 Mọi việc sau demo làm trên nhánh `post-demo` (tạo từ tag `demo-2026-12-09`); không merge vào `main` trước khi xong buổi demo 2026-12-09. Mục tiêu: đưa service tới API mà app .NET gọi được (ARCHITECTURE mục 8), không làm lệch số của engine mà không ai biết.
 
 - [x] **0. Đóng băng + test hồi quy.** Tag, image, zip (DEMO.md). `tests/regression/test_demo_snapshot.py` so 3 ca demo (% thô, mức, số đoạn, số tài liệu so) với `tests/regression/demo_snapshot.json`; snapshot có `PIPELINE_VERSION` và sha256 đầu vào. Số đổi có chủ đích: tăng `PIPELINE_VERSION`, chạy lại với `UPDATE_DEMO_SNAPSHOT=1`, ghi lý do vào DECISIONS.
+- [x] **0b. Đầu vào demo đóng băng riêng** (chủ dự án, 2026-12-08, bắt buộc trước mục 1). `demo-2026-12-09-inputs.zip` ngoài repo (sha256 ở DEMO.md); worktree `../plagcheck-demo` dùng bản copy giải nén, không trỏ về repo chính. Bộ tổng hợp mới vào **thư mục seed mới**, không ghi đè `20261204`; snapshot demo giữ bộ cũ, bộ mới có snapshot riêng.
 
-Thứ tự đề xuất (ước lượng là ngày làm của agent, chưa gồm thời gian chờ duyệt):
+Thứ tự (ước lượng là ngày làm của agent, chưa gồm thời gian chờ duyệt). Trang xoay / cropbox (mục 7) được chen sớm khi có chỗ trống (ước lượng là ngày làm của agent, chưa gồm thời gian chờ duyệt):
 
 | # | Việc | Ước lượng | Phụ thuộc | Rủi ro chính |
 |---|---|---|---|---|
 | 1 | Sửa âm tiết bị tách "c ần" (mục 1 bên dưới, chủ dự án đã chốt làm đầu tiên) | 1–1,5 | không | Thuật toán lõi: nối nhầm hai âm tiết thật; đổi số recall và số demo (sinh lại bộ tổng hợp → snapshot báo "đầu vào đổi", phải cập nhật + DECISIONS) |
 | 2 | M2 task 14: đo tốc độ + `findings/eval-v0.md` (mốc trước M3) | 0,5 | 1 | Thấp; số đo trên Windows + Docker Desktop chậm hơn server |
-| 3 | **Cổng duyệt** (chỉ tài liệu, không code): schema 10 bảng của M3; OpenAPI v0 cho .NET (ARCHITECTURE 11 bước 4); dạng `error_detail`; thêm `number` / `color` vào kết quả (DECISIONS 2026-12-07); `RESULT_TTL`, danh sách `source` | 0,5 soạn | không; có thể làm song song 1–2 | Phải chờ chủ dự án + phía .NET (AGENTS 5.7: API contract, schema DB hỏi trước) |
+| 3 | **Contract + API giả.** (a) Soạn OpenAPI v0 (`docs/api/`): nộp file, trạng thái, kết quả, webhook, `error_detail`, `number` / `color`, `RESULT_TTL`; dừng chờ duyệt. (b) Sau khi duyệt: API giả trả `result.json` + PDF của 3 ca demo đúng schema v0, chạy bằng một lệnh Docker. (c) Schema 10 bảng của M3, hỏi trước khi làm M3. Contract có phiên bản + changelog | (a) 0,5; (b) ~1; (c) 0,5 | không; không chặn 1–2 | Phải chờ chủ dự án + phía .NET (AGENTS 5.7) |
 | 4 | M3: kho Postgres, `PostgresFingerprintRetriever`, ingest / xóa, CLI `import-folder`…, benchmark 1k / 10k | 4–5 | 1, 3 (schema) | Truy vấn chậm ở 10k; kết quả phải trùng `InMemoryRetriever` (dùng snapshot demo làm phép thử) |
 | 5 | M4: FastAPI + Celery, upload, idempotent `request_id`, `openapi.json` | 4–5 | 3 (contract), 4 | Giới hạn file / PDF có mật khẩu; Celery chỉ chạy trong Docker; contract đổi muộn làm .NET sửa lại |
 | 6 | M6: outbox + webhook HMAC, dọn theo `RESULT_TTL`, `/v1/health` | 2–3 | 5 | Chữ ký lệch với cách .NET kiểm: cần test vector chung. **Xong mục này là .NET tích hợp được đầu–cuối** |
 | 7 | Backlog M5: trang xoay / cropbox (không phụ thuộc, chen sớm được nếu gặp PDF thật bị lệch); phần 3, 6 của report; ẩn danh nguồn `private` + metadata (cần 4, 5); logo / mẫu trường (cần chủ dự án gửi file); font mono; ngữ cảnh cột nguồn | 3–4 | xem từng mục | Report đổi thì demo snapshot không đổi (chỉ so số) nhưng ảnh chụp cũ hết đúng |
 | 8 | M7: eval với PDF thật, chỉnh ngưỡng, luật code HTML / PHP, tiêu chí 9, benchmark bài/giờ, PDF độc hại, README tích hợp .NET | 5+ | 5 (benchmark), thêm PDF thật | Thiếu PDF thật có nhãn; chỉnh ngưỡng làm đổi số demo |
 
-Ghi chú: số `[n]` ở lề highlight **đã xong** trước demo (DECISIONS 2026-12-07); còn lại là đưa `number` / `color` vào kết quả (mục 3). Một phương án khác để .NET bắt đầu sớm: chốt OpenAPI v0 (mục 3) rồi dựng API giả trả dữ liệu mẫu trước M3; chủ dự án chọn.
+Ghi chú: số `[n]` ở lề highlight **đã xong** trước demo (DECISIONS 2026-12-07); còn lại là đưa `number` / `color` vào kết quả (mục 3).
+
+### 3. Contract API v0 + API giả (chủ dự án duyệt, 2026-12-08)
+
+- [x] (a) Bản nháp `docs/api/openapi-v0.json` (`0.1.0-draft`) + `docs/api/API-v0.md` (điểm cần quyết D1–D13, chính sách phiên bản, changelog). **Chờ chủ dự án duyệt.**
+- [ ] (b) API giả (sau khi duyệt): trả `result.json` + `report.pdf` + `highlight.pdf` của 3 ca demo đúng schema v0, webhook ký HMAC; một lệnh Docker. Test: response khớp schema.
+- [ ] (c) Schema DB của M3 (hỏi trước).
 
 ### 1. Sửa âm tiết bị tách (chủ dự án, 2026-12-07)
 

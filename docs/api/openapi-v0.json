@@ -1,0 +1,1839 @@
+{
+  "openapi": "3.1.0",
+  "info": {
+    "title": "Swantech Plagiarism Check Service",
+    "version": "0.1.0-draft",
+    "summary": "DRAFT v0 for review: nothing is implemented yet. See docs/api/API-v0.md for open decisions (D1..).",
+    "description": "Asynchronous: submit a PDF (202 + check_id), receive a signed webhook when done, then download report.pdf and highlight.pdf. Polling GET /v1/checks/{check_id} is the fallback. Rates are floats 0..1 rounded to 4 decimals. Pages are numbered from 1. Times are RFC 3339 UTC. The checked PDF is never added to the corpus and is deleted once the results are produced."
+  },
+  "servers": [
+    {
+      "url": "http://localhost:8000",
+      "description": "local (docker compose)"
+    }
+  ],
+  "security": [
+    {
+      "ApiKey": []
+    }
+  ],
+  "tags": [
+    {
+      "name": "checks",
+      "description": "Check a PDF against the corpus."
+    },
+    {
+      "name": "documents",
+      "description": "Manage the corpus (documents compared against)."
+    },
+    {
+      "name": "ops",
+      "description": "Operations."
+    }
+  ],
+  "paths": {
+    "/v1/checks": {
+      "post": {
+        "tags": [
+          "checks"
+        ],
+        "operationId": "createCheck",
+        "summary": "Submit a PDF to check",
+        "description": "The file is streamed to disk and validated (magic bytes %PDF-, size, page count, password) before 202. Text-layer problems (SCANNED_PDF, UNREADABLE_TEXT) are found by the worker and reported as a failed check (GET + webhook check.failed), not here. Idempotent on request_id (D1).",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "$ref": "#/components/schemas/CheckRequest"
+              },
+              "encoding": {
+                "file": {
+                  "contentType": "application/pdf"
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "202": {
+            "description": "Accepted: a new check was queued.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CheckAccepted"
+                }
+              }
+            }
+          },
+          "200": {
+            "description": "Same request_id and same file (sha256) as an earlier call: that check is returned, nothing new is queued (D1).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CheckAccepted"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Missing or invalid field. error_code: VALIDATION_ERROR.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or wrong X-API-Key. error_code: UNAUTHORIZED.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "request_id already used with a different file (D1). error_code: REQUEST_ID_CONFLICT.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "File larger than the limit, or more pages than the limit (D2). error_code: TOO_LARGE.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "Not a PDF (no %PDF- in the first 1 KB) (D2). error_code: NOT_PDF.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Password-protected PDF (D2). error_code: ENCRYPTED_PDF.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/checks/{check_id}": {
+      "get": {
+        "tags": [
+          "checks"
+        ],
+        "operationId": "getCheck",
+        "summary": "Status and summary of a check",
+        "parameters": [
+          {
+            "name": "check_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^chk_[0-9A-HJKMNP-TV-Z]{26}$"
+            },
+            "example": "chk_01JEXAMPLE0000000000000000"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The check.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Check"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or wrong X-API-Key. error_code: UNAUTHORIZED.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Unknown id (or belongs to another client). error_code: NOT_FOUND.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/checks/{check_id}/result": {
+      "get": {
+        "tags": [
+          "checks"
+        ],
+        "operationId": "getCheckResult",
+        "summary": "Detailed result: sources and numbered passages (NEW, not in ARCHITECTURE §8: D3)",
+        "description": "Same numbering [n] and colors as report.pdf / highlight.pdf. Deleted with the files after RESULT_TTL.",
+        "parameters": [
+          {
+            "name": "check_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^chk_[0-9A-HJKMNP-TV-Z]{26}$"
+            },
+            "example": "chk_01JEXAMPLE0000000000000000"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The result.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CheckResult"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or wrong X-API-Key. error_code: UNAUTHORIZED.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Unknown id (or belongs to another client). error_code: NOT_FOUND.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Not done yet, or failed. error_code: NOT_READY, CHECK_FAILED.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "410": {
+            "description": "Deleted after RESULT_TTL. error_code: EXPIRED.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/checks/{check_id}/report.pdf": {
+      "get": {
+        "tags": [
+          "checks"
+        ],
+        "operationId": "getCheckReport",
+        "summary": "Download report.pdf",
+        "parameters": [
+          {
+            "name": "check_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^chk_[0-9A-HJKMNP-TV-Z]{26}$"
+            },
+            "example": "chk_01JEXAMPLE0000000000000000"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The report.",
+            "content": {
+              "application/pdf": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or wrong X-API-Key. error_code: UNAUTHORIZED.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Unknown id (or belongs to another client). error_code: NOT_FOUND.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The check is not done yet, or failed (no file). error_code: NOT_READY, CHECK_FAILED.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "410": {
+            "description": "The file was deleted after RESULT_TTL (expires_at). The numbers stay available on GET /v1/checks/{check_id}. error_code: EXPIRED.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/checks/{check_id}/highlight.pdf": {
+      "get": {
+        "tags": [
+          "checks"
+        ],
+        "operationId": "getCheckHighlight",
+        "summary": "Download highlight.pdf (the submitted PDF with highlight annotations)",
+        "description": "Contains the full text of the submitted work: the .NET app must restrict who can download it.",
+        "parameters": [
+          {
+            "name": "check_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^chk_[0-9A-HJKMNP-TV-Z]{26}$"
+            },
+            "example": "chk_01JEXAMPLE0000000000000000"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The highlighted PDF.",
+            "content": {
+              "application/pdf": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or wrong X-API-Key. error_code: UNAUTHORIZED.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Unknown id (or belongs to another client). error_code: NOT_FOUND.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The check is not done yet, or failed (no file). error_code: NOT_READY, CHECK_FAILED.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "410": {
+            "description": "The file was deleted after RESULT_TTL (expires_at). The numbers stay available on GET /v1/checks/{check_id}. error_code: EXPIRED.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/documents": {
+      "post": {
+        "tags": [
+          "documents"
+        ],
+        "operationId": "createDocument",
+        "summary": "Add a PDF to the corpus (indexed asynchronously)",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "$ref": "#/components/schemas/DocumentRequest"
+              },
+              "encoding": {
+                "file": {
+                  "contentType": "application/pdf"
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "202": {
+            "description": "Accepted.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DocumentAccepted"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Missing or invalid field. error_code: VALIDATION_ERROR, UNKNOWN_SOURCE.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or wrong X-API-Key. error_code: UNAUTHORIZED.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "external_id already exists (use PATCH, or DELETE first). error_code: EXTERNAL_ID_CONFLICT.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "Too large. error_code: TOO_LARGE.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "Not a PDF. error_code: NOT_PDF.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Password-protected PDF. error_code: ENCRYPTED_PDF.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/documents/{external_id}": {
+      "get": {
+        "tags": [
+          "documents"
+        ],
+        "operationId": "getDocument",
+        "summary": "Index status of a corpus document",
+        "parameters": [
+          {
+            "name": "external_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 200
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The document.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Document"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or wrong X-API-Key. error_code: UNAUTHORIZED.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Unknown id (or belongs to another client). error_code: NOT_FOUND.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      },
+      "patch": {
+        "tags": [
+          "documents"
+        ],
+        "operationId": "updateDocument",
+        "summary": "Change metadata / visibility (the text is not re-indexed)",
+        "parameters": [
+          {
+            "name": "external_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 200
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DocumentPatch"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Updated.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Document"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid field. error_code: VALIDATION_ERROR.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or wrong X-API-Key. error_code: UNAUTHORIZED.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Unknown id (or belongs to another client). error_code: NOT_FOUND.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "documents"
+        ],
+        "operationId": "deleteDocument",
+        "summary": "Remove a document from the corpus and the index",
+        "description": "Later checks no longer compare against it. Results already produced are not changed.",
+        "parameters": [
+          {
+            "name": "external_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 200
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Deleted (or already deleted)."
+          },
+          "401": {
+            "description": "Missing or wrong X-API-Key. error_code: UNAUTHORIZED.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Unknown id (or belongs to another client). error_code: NOT_FOUND.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/health": {
+      "get": {
+        "tags": [
+          "ops"
+        ],
+        "operationId": "health",
+        "summary": "Liveness and dependencies",
+        "security": [],
+        "responses": {
+          "200": {
+            "description": "Healthy.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Health"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "A dependency is down.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Health"
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  },
+  "webhooks": {
+    "check.completed": {
+      "post": {
+        "summary": "A check finished",
+        "description": "Sent to the client's registered URL. Headers: X-Timestamp (unix seconds), X-Signature: sha256=<hex HMAC-SHA256(webhook_secret, X-Timestamp + \".\" + raw body)>. Reject if the signature does not match or |now - X-Timestamp| > 300 s. Deduplicate on event_id (at-least-once delivery). Answer 2xx quickly and download files afterwards. Non-2xx or timeout (10 s) -> retry after 1 m, 5 m, 30 m, 2 h, 6 h, 24 h, then given up (D7).",
+        "parameters": [
+          {
+            "name": "X-Timestamp",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "integer"
+            }
+          },
+          {
+            "name": "X-Signature",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^sha256=[0-9a-f]{64}$"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CheckCompletedEvent"
+              }
+            }
+          }
+        },
+        "responses": {
+          "2XX": {
+            "description": "Received."
+          }
+        }
+      }
+    },
+    "check.failed": {
+      "post": {
+        "summary": "A check failed",
+        "description": "Sent to the client's registered URL. Headers: X-Timestamp (unix seconds), X-Signature: sha256=<hex HMAC-SHA256(webhook_secret, X-Timestamp + \".\" + raw body)>. Reject if the signature does not match or |now - X-Timestamp| > 300 s. Deduplicate on event_id (at-least-once delivery). Answer 2xx quickly and download files afterwards. Non-2xx or timeout (10 s) -> retry after 1 m, 5 m, 30 m, 2 h, 6 h, 24 h, then given up (D7).",
+        "parameters": [
+          {
+            "name": "X-Timestamp",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "integer"
+            }
+          },
+          {
+            "name": "X-Signature",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^sha256=[0-9a-f]{64}$"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CheckFailedEvent"
+              }
+            }
+          }
+        },
+        "responses": {
+          "2XX": {
+            "description": "Received."
+          }
+        }
+      }
+    },
+    "document.indexed": {
+      "post": {
+        "summary": "A corpus document was indexed",
+        "description": "Sent to the client's registered URL. Headers: X-Timestamp (unix seconds), X-Signature: sha256=<hex HMAC-SHA256(webhook_secret, X-Timestamp + \".\" + raw body)>. Reject if the signature does not match or |now - X-Timestamp| > 300 s. Deduplicate on event_id (at-least-once delivery). Answer 2xx quickly and download files afterwards. Non-2xx or timeout (10 s) -> retry after 1 m, 5 m, 30 m, 2 h, 6 h, 24 h, then given up (D7).",
+        "parameters": [
+          {
+            "name": "X-Timestamp",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "integer"
+            }
+          },
+          {
+            "name": "X-Signature",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^sha256=[0-9a-f]{64}$"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DocumentIndexedEvent"
+              }
+            }
+          }
+        },
+        "responses": {
+          "2XX": {
+            "description": "Received."
+          }
+        }
+      }
+    },
+    "document.failed": {
+      "post": {
+        "summary": "A corpus document could not be indexed",
+        "description": "Sent to the client's registered URL. Headers: X-Timestamp (unix seconds), X-Signature: sha256=<hex HMAC-SHA256(webhook_secret, X-Timestamp + \".\" + raw body)>. Reject if the signature does not match or |now - X-Timestamp| > 300 s. Deduplicate on event_id (at-least-once delivery). Answer 2xx quickly and download files afterwards. Non-2xx or timeout (10 s) -> retry after 1 m, 5 m, 30 m, 2 h, 6 h, 24 h, then given up (D7).",
+        "parameters": [
+          {
+            "name": "X-Timestamp",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "integer"
+            }
+          },
+          {
+            "name": "X-Signature",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^sha256=[0-9a-f]{64}$"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DocumentFailedEvent"
+              }
+            }
+          }
+        },
+        "responses": {
+          "2XX": {
+            "description": "Received."
+          }
+        }
+      }
+    }
+  },
+  "components": {
+    "securitySchemes": {
+      "ApiKey": {
+        "type": "apiKey",
+        "in": "header",
+        "name": "X-API-Key"
+      }
+    },
+    "schemas": {
+      "ErrorCode": {
+        "type": "string",
+        "description": "Business error codes. SCANNED_PDF covers every PDF without a usable text layer, with or without images. NOT_PDF is new (D2).",
+        "enum": [
+          "SCANNED_PDF",
+          "UNREADABLE_TEXT",
+          "ENCRYPTED_PDF",
+          "TOO_LARGE",
+          "NOT_PDF",
+          "INTERNAL"
+        ]
+      },
+      "ErrorDetail": {
+        "description": "Optional reason of a failure (only added, never changes other fields). null when there is nothing more to say (D4).",
+        "oneOf": [
+          {
+            "$ref": "#/components/schemas/ScannedPdfDetail"
+          },
+          {
+            "$ref": "#/components/schemas/UnreadableTextDetail"
+          },
+          {
+            "$ref": "#/components/schemas/TooLargeDetail"
+          },
+          {
+            "type": "null"
+          }
+        ]
+      },
+      "ScannedPdfDetail": {
+        "type": "object",
+        "required": [
+          "reason"
+        ],
+        "properties": {
+          "reason": {
+            "type": "string",
+            "enum": [
+              "image_pages",
+              "no_text_layer"
+            ],
+            "description": "image_pages: too many pages are images; no_text_layer: too many pages have (almost) no text."
+          },
+          "pages": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "scan_like_pages": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "pages_without_text": {
+            "type": "integer",
+            "minimum": 0
+          }
+        }
+      },
+      "UnreadableTextDetail": {
+        "type": "object",
+        "required": [
+          "reason"
+        ],
+        "properties": {
+          "reason": {
+            "type": "string",
+            "enum": [
+              "low_syllable_ratio",
+              "glued_tokens",
+              "not_vietnamese_or_english"
+            ]
+          },
+          "branch": {
+            "type": "string",
+            "enum": [
+              "vi",
+              "en"
+            ],
+            "description": "Language branch of the quality gate (ARCHITECTURE §5.2)."
+          },
+          "ratios": {
+            "type": "object",
+            "description": "Gate ratios 0..1 of the extractor that was kept.",
+            "properties": {
+              "valid": {
+                "type": "number"
+              },
+              "accented": {
+                "type": "number"
+              },
+              "function_words": {
+                "type": "number"
+              },
+              "glued": {
+                "type": "number"
+              }
+            }
+          }
+        }
+      },
+      "TooLargeDetail": {
+        "type": "object",
+        "required": [
+          "reason"
+        ],
+        "properties": {
+          "reason": {
+            "type": "string",
+            "enum": [
+              "file_too_large",
+              "too_many_pages"
+            ]
+          },
+          "limit": {
+            "type": "integer",
+            "description": "Bytes or pages."
+          },
+          "actual": {
+            "type": "integer"
+          }
+        }
+      },
+      "Error": {
+        "type": "object",
+        "required": [
+          "error_code",
+          "message"
+        ],
+        "properties": {
+          "error_code": {
+            "type": "string",
+            "description": "An ErrorCode, or a request error: VALIDATION_ERROR, UNAUTHORIZED, NOT_FOUND, NOT_READY, CHECK_FAILED, EXPIRED, REQUEST_ID_CONFLICT, EXTERNAL_ID_CONFLICT, UNKNOWN_SOURCE."
+          },
+          "message": {
+            "type": "string",
+            "description": "English, for logs; not for end users."
+          },
+          "error_detail": {
+            "$ref": "#/components/schemas/ErrorDetail"
+          }
+        }
+      },
+      "CheckRequest": {
+        "type": "object",
+        "required": [
+          "file",
+          "request_id"
+        ],
+        "properties": {
+          "file": {
+            "type": "string",
+            "format": "binary",
+            "description": "PDF, at most 50 MiB and 400 pages (config: limits.max_file_bytes, limits.max_pages)."
+          },
+          "request_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200,
+            "description": "Client id of this request; idempotency key (D1)."
+          },
+          "title": {
+            "type": "string",
+            "maxLength": 500,
+            "description": "Shown in report.pdf section 1."
+          },
+          "author_name": {
+            "type": "string",
+            "maxLength": 200,
+            "description": "Shown in report.pdf section 1. Not stored after RESULT_TTL."
+          },
+          "file_name": {
+            "type": "string",
+            "maxLength": 255,
+            "description": "Original file name, UTF-8 (NFC or NFD accepted); defaults to the multipart file name."
+          },
+          "sources": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Source codes to compare against (e.g. thesis, paper, textbook). Empty or missing: all (D6)."
+          },
+          "exclude_external_ids": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Corpus documents to leave out (e.g. an earlier version of the same work)."
+          }
+        }
+      },
+      "CheckStatus": {
+        "type": "string",
+        "enum": [
+          "queued",
+          "extracting",
+          "matching",
+          "rendering",
+          "done",
+          "failed"
+        ],
+        "description": "queued -> extracting -> matching -> rendering -> done, or failed from any state."
+      },
+      "Level": {
+        "type": "string",
+        "enum": [
+          "low",
+          "medium",
+          "high"
+        ],
+        "description": "low: word_coverage < 2%; high: > 15% (config scoring.*)."
+      },
+      "CheckAccepted": {
+        "type": "object",
+        "required": [
+          "check_id",
+          "request_id",
+          "status"
+        ],
+        "properties": {
+          "check_id": {
+            "type": "string"
+          },
+          "request_id": {
+            "type": "string"
+          },
+          "status": {
+            "$ref": "#/components/schemas/CheckStatus"
+          }
+        }
+      },
+      "Summary": {
+        "type": "object",
+        "required": [
+          "word_coverage",
+          "sentence_ratio",
+          "level",
+          "matched_sources",
+          "documents_compared",
+          "pages_without_text",
+          "extractor"
+        ],
+        "properties": {
+          "word_coverage": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 1,
+            "description": "The displayed percentage: matched words / eligible words."
+          },
+          "sentence_ratio": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 1
+          },
+          "level": {
+            "$ref": "#/components/schemas/Level"
+          },
+          "matched_sources": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "documents_compared": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "pages_without_text": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "extractor": {
+            "type": "string",
+            "enum": [
+              "pdfplumber",
+              "pdftotext"
+            ]
+          },
+          "verbatim_coverage": {
+            "type": "number",
+            "description": "Share of word_coverage from verbatim pairs (sim >= 0.90). Added in v0 (D11)."
+          },
+          "near_verbatim_coverage": {
+            "type": "number",
+            "description": "Share from near-verbatim pairs (0.70 <= sim < 0.90). Added in v0 (D11)."
+          }
+        }
+      },
+      "CheckFiles": {
+        "type": [
+          "object",
+          "null"
+        ],
+        "description": "Relative download paths. null before done, after failure, and after expires_at.",
+        "properties": {
+          "report": {
+            "type": "string"
+          },
+          "highlight": {
+            "type": "string"
+          },
+          "result": {
+            "type": "string"
+          }
+        }
+      },
+      "Check": {
+        "type": "object",
+        "required": [
+          "check_id",
+          "request_id",
+          "status",
+          "created_at"
+        ],
+        "properties": {
+          "check_id": {
+            "type": "string"
+          },
+          "request_id": {
+            "type": "string"
+          },
+          "status": {
+            "$ref": "#/components/schemas/CheckStatus"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "finished_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "expires_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time",
+            "description": "finished_at + RESULT_TTL (default 7 days, D5). After it, files and /result return 410; summary stays."
+          },
+          "error_code": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/ErrorCode"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "error_detail": {
+            "$ref": "#/components/schemas/ErrorDetail"
+          },
+          "summary": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Summary"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "files": {
+            "$ref": "#/components/schemas/CheckFiles"
+          },
+          "pipeline_version": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Engine version that produced the result (e.g. m2.10). Added in v0 (D11)."
+          }
+        }
+      },
+      "Color": {
+        "type": "string",
+        "pattern": "^#[0-9a-f]{6}$",
+        "description": "Fill color as in report/highlight. Source i (0-based, sorted by words desc) gets palette[i] for i < 16; others share #bdbdbd ('other')."
+      },
+      "ResultSource": {
+        "type": "object",
+        "required": [
+          "number",
+          "source_ref",
+          "color",
+          "coverage",
+          "words",
+          "sentences",
+          "passages"
+        ],
+        "properties": {
+          "number": {
+            "type": "integer",
+            "minimum": 1,
+            "description": "Row of the source table in report.pdf (1-based, sorted by words desc, then source_ref)."
+          },
+          "source_ref": {
+            "type": "string",
+            "description": "external_id of a public document; for a private one an opaque label such as 'internal-12' (D12)."
+          },
+          "display_name": {
+            "type": "string",
+            "description": "Title for public sources; 'Tài liệu nội bộ #12' (+ year, faculty if allowed) for private ones (D12)."
+          },
+          "source_code": {
+            "type": "string",
+            "description": "Code of its source (thesis, paper, textbook)."
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "internal",
+              "external",
+              "internet"
+            ]
+          },
+          "visibility": {
+            "type": "string",
+            "enum": [
+              "public",
+              "private"
+            ]
+          },
+          "color": {
+            "$ref": "#/components/schemas/Color"
+          },
+          "grouped_as_other": {
+            "type": "boolean",
+            "description": "true from the 17th source on: one 'Other sources' row in the report, gray."
+          },
+          "coverage": {
+            "type": "number",
+            "description": "Share of word_coverage; the sum over sources equals word_coverage (largest remainder rounding at 0.1%)."
+          },
+          "words": {
+            "type": "integer"
+          },
+          "sentences": {
+            "type": "integer"
+          },
+          "passages": {
+            "type": "integer"
+          }
+        }
+      },
+      "ResultMatch": {
+        "type": "object",
+        "required": [
+          "check_page",
+          "source_page",
+          "sim",
+          "label"
+        ],
+        "description": "One sentence pair. No text in v0 (D3): the text is in report.pdf.",
+        "properties": {
+          "check_page": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "check_sentence": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "source_page": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "source_sentence": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "sim": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 1
+          },
+          "label": {
+            "type": "string",
+            "enum": [
+              "verbatim",
+              "near_verbatim"
+            ]
+          }
+        }
+      },
+      "ResultPassage": {
+        "type": "object",
+        "required": [
+          "number",
+          "source_ref",
+          "color",
+          "check_pages",
+          "words",
+          "similarity",
+          "label",
+          "matches"
+        ],
+        "properties": {
+          "number": {
+            "type": "integer",
+            "minimum": 1,
+            "description": "[n] of report.pdf and of the highlight.pdf annotations / margin numbers / bookmarks. Sorted by page of the first highlighted word, then first sentence, then source."
+          },
+          "source_ref": {
+            "type": "string"
+          },
+          "color": {
+            "$ref": "#/components/schemas/Color"
+          },
+          "check_pages": {
+            "type": "array",
+            "items": {
+              "type": "integer"
+            },
+            "description": "Pages of the checked PDF where this passage is highlighted."
+          },
+          "words": {
+            "type": "integer",
+            "description": "Highlighted (counted) words of the passage."
+          },
+          "similarity": {
+            "type": "number",
+            "description": "Mean sim of the pairs weighted by highlighted words."
+          },
+          "label": {
+            "type": "string",
+            "enum": [
+              "verbatim",
+              "near_verbatim"
+            ]
+          },
+          "matches": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ResultMatch"
+            }
+          }
+        }
+      },
+      "CheckResult": {
+        "type": "object",
+        "required": [
+          "check_id",
+          "summary",
+          "sources",
+          "passages"
+        ],
+        "properties": {
+          "check_id": {
+            "type": "string"
+          },
+          "summary": {
+            "$ref": "#/components/schemas/Summary"
+          },
+          "excluded_words": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "integer"
+            },
+            "description": "Words not compared, by kind (cover, toc, references, caption, short_sentences, common_sentences, boilerplate_sentences...)."
+          },
+          "sources": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ResultSource"
+            }
+          },
+          "passages": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ResultPassage"
+            }
+          }
+        }
+      },
+      "Visibility": {
+        "type": "string",
+        "enum": [
+          "public",
+          "private"
+        ]
+      },
+      "DocumentRequest": {
+        "type": "object",
+        "required": [
+          "file",
+          "external_id",
+          "source_code"
+        ],
+        "properties": {
+          "file": {
+            "type": "string",
+            "format": "binary"
+          },
+          "external_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200,
+            "description": "Id of the document in the .NET app; unique."
+          },
+          "source_code": {
+            "type": "string",
+            "description": "thesis, paper, textbook (sources table)."
+          },
+          "collection": {
+            "type": "string"
+          },
+          "visibility": {
+            "description": "Defaults to the source's default_visibility.",
+            "$ref": "#/components/schemas/Visibility"
+          },
+          "title": {
+            "type": "string"
+          },
+          "author": {
+            "type": "string"
+          },
+          "year": {
+            "type": "integer"
+          },
+          "faculty": {
+            "type": "string"
+          }
+        }
+      },
+      "DocumentPatch": {
+        "type": "object",
+        "properties": {
+          "collection": {
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          },
+          "author": {
+            "type": "string"
+          },
+          "year": {
+            "type": "integer"
+          },
+          "faculty": {
+            "type": "string"
+          },
+          "visibility": {
+            "$ref": "#/components/schemas/Visibility"
+          }
+        }
+      },
+      "DocumentStatus": {
+        "type": "string",
+        "enum": [
+          "queued",
+          "extracting",
+          "indexing",
+          "indexed",
+          "failed",
+          "deleted"
+        ]
+      },
+      "DocumentAccepted": {
+        "type": "object",
+        "required": [
+          "document_id",
+          "external_id",
+          "status"
+        ],
+        "properties": {
+          "document_id": {
+            "type": "string"
+          },
+          "external_id": {
+            "type": "string"
+          },
+          "status": {
+            "$ref": "#/components/schemas/DocumentStatus"
+          }
+        }
+      },
+      "Document": {
+        "type": "object",
+        "required": [
+          "document_id",
+          "external_id",
+          "status"
+        ],
+        "properties": {
+          "document_id": {
+            "type": "string"
+          },
+          "external_id": {
+            "type": "string"
+          },
+          "status": {
+            "$ref": "#/components/schemas/DocumentStatus"
+          },
+          "source_code": {
+            "type": "string"
+          },
+          "visibility": {
+            "$ref": "#/components/schemas/Visibility"
+          },
+          "title": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "page_count": {
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "pages_without_text": {
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "extractor": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "pipeline_version": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "error_code": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/ErrorCode"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "error_detail": {
+            "$ref": "#/components/schemas/ErrorDetail"
+          },
+          "indexed_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          }
+        }
+      },
+      "Health": {
+        "type": "object",
+        "required": [
+          "status"
+        ],
+        "properties": {
+          "status": {
+            "type": "string",
+            "enum": [
+              "ok",
+              "degraded"
+            ]
+          },
+          "database": {
+            "type": "string",
+            "enum": [
+              "ok",
+              "down"
+            ]
+          },
+          "queue": {
+            "type": "string",
+            "enum": [
+              "ok",
+              "down"
+            ]
+          },
+          "api_version": {
+            "type": "string",
+            "description": "info.version of this contract."
+          },
+          "pipeline_version": {
+            "type": "string"
+          }
+        }
+      },
+      "EventBase": {
+        "type": "object",
+        "required": [
+          "event_id",
+          "type",
+          "created_at"
+        ],
+        "properties": {
+          "event_id": {
+            "type": "string",
+            "description": "evt_<ULID>; deduplicate on it."
+          },
+          "type": {
+            "type": "string"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "api_version": {
+            "type": "string"
+          }
+        }
+      },
+      "CheckCompletedEvent": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/EventBase"
+          },
+          {
+            "type": "object",
+            "required": [
+              "check_id",
+              "request_id",
+              "summary",
+              "files",
+              "expires_at"
+            ],
+            "properties": {
+              "type": {
+                "const": "check.completed"
+              },
+              "check_id": {
+                "type": "string"
+              },
+              "request_id": {
+                "type": "string"
+              },
+              "summary": {
+                "$ref": "#/components/schemas/Summary"
+              },
+              "files": {
+                "$ref": "#/components/schemas/CheckFiles"
+              },
+              "expires_at": {
+                "type": "string",
+                "format": "date-time"
+              }
+            }
+          }
+        ]
+      },
+      "CheckFailedEvent": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/EventBase"
+          },
+          {
+            "type": "object",
+            "required": [
+              "check_id",
+              "request_id",
+              "error_code"
+            ],
+            "properties": {
+              "type": {
+                "const": "check.failed"
+              },
+              "check_id": {
+                "type": "string"
+              },
+              "request_id": {
+                "type": "string"
+              },
+              "error_code": {
+                "$ref": "#/components/schemas/ErrorCode"
+              },
+              "error_detail": {
+                "$ref": "#/components/schemas/ErrorDetail"
+              }
+            }
+          }
+        ]
+      },
+      "DocumentIndexedEvent": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/EventBase"
+          },
+          {
+            "type": "object",
+            "required": [
+              "document_id",
+              "external_id"
+            ],
+            "properties": {
+              "type": {
+                "const": "document.indexed"
+              },
+              "document_id": {
+                "type": "string"
+              },
+              "external_id": {
+                "type": "string"
+              },
+              "page_count": {
+                "type": "integer"
+              },
+              "pages_without_text": {
+                "type": "integer"
+              },
+              "extractor": {
+                "type": "string"
+              }
+            }
+          }
+        ]
+      },
+      "DocumentFailedEvent": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/EventBase"
+          },
+          {
+            "type": "object",
+            "required": [
+              "document_id",
+              "external_id",
+              "error_code"
+            ],
+            "properties": {
+              "type": {
+                "const": "document.failed"
+              },
+              "document_id": {
+                "type": "string"
+              },
+              "external_id": {
+                "type": "string"
+              },
+              "error_code": {
+                "$ref": "#/components/schemas/ErrorCode"
+              },
+              "error_detail": {
+                "$ref": "#/components/schemas/ErrorDetail"
+              }
+            }
+          }
+        ]
+      }
+    }
+  }
+}
