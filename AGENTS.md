@@ -74,6 +74,7 @@ docs/
    - `make test-docker`: chỉ khi task đụng trích xuất / poppler / font, và một lần cuối milestone. `make cov`: cuối milestone.
    - Eval (`gate-check`, `code-diff`, `page-gate`, `cross-check`, `eval-plag`): chỉ chạy cái bị ảnh hưởng bởi phần đang sửa; `plag-set` / `eval-plag` với 1 seed (`SEED=20261204`). Đủ 5 seed: cuối milestone, hoặc khi đổi matching / cắt câu / fingerprint.
    - Dán kết quả rút gọn vào báo cáo. Không được nói "đã chạy" nếu chưa chạy.
+   - **Kiểm mã thoát thật** (chủ dự án, 2026-12-08). Không pipe `make` qua `tail` / `head` / `grep` khi lệnh đó là cổng trước commit / push: pipe trả mã thoát của lệnh cuối, lệnh đỏ thành xanh. Cần cắt output thì ghi ra file log rồi đọc (`make lint type test > log 2>&1; echo $?`), hoặc `set -o pipefail` trước. Chỉ commit / push khi mã thoát của chính `make` là 0.
 5. **Commit nhỏ, theo task**, kiểu Conventional Commits (`feat(engine): winnowing fingerprinter`). Không commit code đang đỏ.
 6. **Cập nhật tài liệu cùng commit:** tick ô trong `docs/PLAN.md`; quyết định mới ghi vào `docs/DECISIONS.md` (ngày, quyết định, lý do); kết quả đo/thử nghiệm ghi vào `docs/findings/`.
 7. **Gặp điều mơ hồ:** nếu rẻ để đổi lại sau → chọn phương án hợp lý nhất, ghi vào `DECISIONS.md` với nhãn `TẠM`, làm tiếp. API contract, schema DB → hỏi trước rồi mới làm. Thuật toán lõi → được làm trước rồi hỏi sau, **chỉ khi** (a) commit riêng, dễ revert; (b) có số đo trước / sau; (c) ngưỡng nằm trong `config.py`. Thiếu một trong ba → hỏi trước.
