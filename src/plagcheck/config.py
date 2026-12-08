@@ -56,6 +56,35 @@ class ExtractionSettings(_Group):
         "as separate words; neighbours on a line closer than this share of the word height are "
         "joined, like plain pdftotext does. TẠM.",
     )
+    split_join: bool = Field(
+        False,
+        description="pdfplumber: join two neighbouring words of a line into one when they are "
+        "pieces of one split syllable ('c ần', 'hi ển'; findings/split-syllables.md): no "
+        "punctuation at the junction, the two pieces spell one valid syllable, the gap is within "
+        "[split_join_min_gap, split_join_max_gap] of the font size and the sizes match. Repeats, "
+        "so a syllable split in three is joined too.",
+    )
+    split_join_max_gap: float = Field(
+        0.1,
+        ge=0,
+        le=1,
+        description="Largest gap between the pieces, as a share of the larger font size. A word "
+        "space is ~0.2 on the samples, split pieces ~0. TẠM.",
+    )
+    split_join_min_gap: float = Field(
+        -0.1,
+        ge=-1,
+        le=0,
+        description="Smallest (most overlapping) gap, as a share of the larger font size: words "
+        "overlapping more are overprinted text, not pieces. TẠM.",
+    )
+    split_join_min_size_ratio: Ratio = Field(
+        0.9,
+        ge=0,
+        le=1,
+        description="Smaller / larger font size of the pieces at least this (a subscript is "
+        "smaller and is not joined). TẠM.",
+    )
 
 
 class QualitySettings(_Group):

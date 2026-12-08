@@ -22,7 +22,7 @@ from pathlib import Path
 
 import structlog
 
-from plagcheck.config import QualitySettings, Settings
+from plagcheck.config import ExtractionSettings, QualitySettings, Settings
 from plagcheck.engine.extract import plumber, poppler
 from plagcheck.engine.models import (
     Branch,
@@ -30,10 +30,12 @@ from plagcheck.engine.models import (
     ErrorCode,
     ExtractionResult,
     Extractor,
+    Line,
     Page,
     PlagcheckError,
     QualityReport,
     TextQuality,
+    Word,
 )
 
 log = structlog.get_logger(__name__)
@@ -166,6 +168,57 @@ def is_function_word(token: str) -> bool:
 def is_accented_syllable(token: str) -> bool:
     """A valid syllable with a non-ASCII letter (tone mark, â ă ê ô ơ ư, đ)."""
     return classify(token) is TokenKind.VALID and not clean(token).isascii()
+
+
+# ----------------------------------------------------------------------------- split syllables
+
+
+def _size(word: Word) -> float:
+    return word.size if word.size else word.bbox.height
+
+
+def joinable(a: Word, b: Word, settings: ExtractionSettings) -> bool:
+    """True if ``a`` and its right neighbour ``b`` on one line are pieces of one syllable split by
+    the extractor ("c" + "ần", "hi" + "ển"): no punctuation at the junction, both pieces letters
+    only, together one valid syllable, a gap close to zero and the same font size."""
+    if not (a.text and b.text and a.text[-1].isalpha() and b.text[0].isalpha()):
+        return False
+    left, right = clean(a.text), clean(b.text)
+    if not (left.isalpha() and right.isalpha()) or not is_syllable(left + right):
+        return False
+    small, large = sorted((_size(a), _size(b)))
+    if large <= 0 or small / large < settings.split_join_min_size_ratio:
+        return False
+    gap = (b.bbox.x0 - a.bbox.x1) / large
+    return settings.split_join_min_gap <= gap <= settings.split_join_max_gap
+
+
+def join_split_syllables(
+    pages: Sequence[Page], settings: ExtractionSettings
+) -> tuple[tuple[Page, ...], int]:
+    """``pages`` with the pieces of split syllables joined into one word (union bbox, text of
+    the pieces, font of the first) and the number of joins. Left to right, so a joined word can
+    take the next piece too. A word that is not joined is kept as is."""
+    if not settings.split_join:
+        return tuple(pages), 0
+    out: list[Page] = []
+    joins = 0
+    for page in pages:
+        lines: list[Line] = []
+        for line in page.lines:
+            words: list[Word] = [line.words[0]]
+            for word in line.words[1:]:
+                last = words[-1]
+                if joinable(last, word, settings):
+                    words[-1] = replace(
+                        last, text=last.text + word.text, bbox=last.bbox.union(word.bbox)
+                    )
+                    joins += 1
+                else:
+                    words.append(word)
+            lines.append(line if len(words) == len(line.words) else Line(tuple(words)))
+        out.append(replace(page, lines=tuple(lines)))
+    return tuple(out), joins
 
 
 # ----------------------------------------------------------------------------- step 5: readability
@@ -380,7 +433,9 @@ def extract_checked(pdf: Path, settings: Settings, password: str | None = None) 
     SCANNED_PDF (step 2) or UNREADABLE_TEXT (step 5); the last two carry the QualityReport.
     """
     quality = settings.quality
-    pages = plumber.extract(pdf, settings, password)  # steps 1 and 3
+    pages, joins = join_split_syllables(
+        plumber.extract(pdf, settings, password), settings.extraction
+    )
     report = QualityReport(
         pages=len(pages),
         pages_without_text=sum(p.near_empty for p in pages),
@@ -404,6 +459,8 @@ def extract_checked(pdf: Path, settings: Settings, password: str | None = None) 
         _log_report(report, ErrorCode.UNREADABLE_TEXT, kept.failure)
         raise PlagcheckError(ErrorCode.UNREADABLE_TEXT, kept.failure, report)
     _log_report(report, None, None, settings.zones.code_content_rule)
+    if joins:
+        log.info("split_syllables_joined", joins=joins)  # a count, never the words
     if kept.extractor is Extractor.PDFTOTEXT:
         assert fallback is not None  # measured only when pdftotext returned pages
         pages = fallback
