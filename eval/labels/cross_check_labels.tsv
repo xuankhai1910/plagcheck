@@ -1,6 +1,10 @@
 # Nhãn so chéo theo cặp câu (mã mẫu, chỉ số câu, vị trí token; không có chữ)
 # pipeline_version	m2.11
 passage	label	a	a_sentence	a_first	a_last	b	b_sentence	b_first	b_last
+U01	khuon	S15	524	13862	13882	S06	222	7514	7525
+U02	khuon	S15	531	14005	14025	S06	222	7514	7525
+U03	khuon	S25	242	6153	6176	S12	85	2126	2144
+U04	chep	S25	262	6510	6548	S16	168	4628	4710
 D029	khuon	S09	142	3013	3023	S15	867	18724	18731
 D029	khuon	S09	143	3024	3037	S15	865	18707	18715
 D029	khuon	S09	144	3038	3048	S15	340	10922	10933
