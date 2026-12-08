@@ -691,11 +691,16 @@ def labels_from_passages(
     labelled: Sequence[tuple[str, str, str, int, str]],
     docs: dict[str, IndexedDocument],
     labels: PairLabels | None = None,
+    *,
+    keep_existing: bool = False,
 ) -> list[PairLabel]:
     """Passage labels moved onto every sentence pair of the passage. The passages must be the
     ones the labelled file was rendered from: same ids, samples and sizes, in any order (the
     file lists empty cells first). An empty cell is allowed only where ``labels`` already has
-    every pair of the passage (kept as is)."""
+    every pair of the passage (kept as is).
+
+    ``keep_existing``: only pairs ``labels`` has no label for get a row, so a label already
+    given is never changed; ``label_disagreements`` lists where the file says otherwise."""
     by_id = {pid: (a, b, size, label) for pid, a, b, size, label in labelled}
     ids = [f"D{n:03d}" for n in range(1, len(found) + 1)]
     if len(by_id) != len(labelled) or set(by_id) != set(ids):
@@ -710,8 +715,10 @@ def labels_from_passages(
                 continue
             raise StalePassagesError(f"passage {pid} has no label")
         for i, j in ps.links:
-            side_a = Side.of(a, i, docs[a].sentences[i])
-            rows.append(PairLabel(side_a, Side.of(b, j, docs[b].sentences[j]), label, pid))
+            x, y = docs[a].sentences[i], docs[b].sentences[j]
+            if keep_existing and labels is not None and labels.label_of(a, x, b, y) is not None:
+                continue
+            rows.append(PairLabel(Side.of(a, i, x), Side.of(b, j, y), label, pid))
     by_pair: defaultdict[frozenset[tuple[str, int, int]], set[tuple[str, str]]] = defaultdict(set)
     for r in rows:
         pair = frozenset((x.doc_id, x.first, x.last) for x in (r.a, r.b))
@@ -722,6 +729,30 @@ def labels_from_passages(
     if clashes:
         raise ConflictingLabelsError(f"opposite labels on a sentence pair: {', '.join(clashes)}")
     return rows
+
+
+def label_disagreements(
+    found: Sequence[LabelPassage],
+    labelled: Sequence[tuple[str, str, str, int, str]],
+    docs: dict[str, IndexedDocument],
+    labels: PairLabels,
+) -> dict[frozenset[tuple[str, int, int]], set[tuple[str, str]]]:
+    """Sentence pairs whose labels disagree, each with every (passage id, label) given to it:
+    the label ``labels`` already has (passage ``""``) and the filled cells of the file. Ids
+    of this run; no text."""
+    given = {pid: label for pid, _, _, _, label in labelled}
+    by_pair: defaultdict[frozenset[tuple[str, int, int]], set[tuple[str, str]]] = defaultdict(set)
+    for n, ps in enumerate(found, start=1):
+        pid = f"D{n:03d}"
+        for i, j in ps.links:
+            x, y = docs[ps.a].sentences[i], docs[ps.b].sentences[j]
+            key = frozenset({(ps.a, x.positions[0], x.positions[-1]),
+                             (ps.b, y.positions[0], y.positions[-1])})  # fmt: skip
+            if (old := labels.label_of(ps.a, x, ps.b, y)) is not None:
+                by_pair[key].add(("", old))
+            if given.get(pid) in LABELS:
+                by_pair[key].add((pid, given[pid]))
+    return {k: v for k, v in by_pair.items() if len({lb for _, lb in v}) > 1}
 
 
 def render_pairs(r: Run) -> str:
@@ -754,6 +785,11 @@ def main(argv: Sequence[str] | None = None) -> int:
         "--labels-from",
         type=Path,
         help="labelled passages file: move its labels onto sentence pairs (--labels)",
+    )
+    parser.add_argument(
+        "--keep-existing",
+        action="store_true",
+        help="with --labels-from: label only pairs that have none; list disagreements",
     )
     parser.add_argument("--labels", type=Path, default=DEFAULT_PATH)
     parser.add_argument(
@@ -789,8 +825,19 @@ def main(argv: Sequence[str] | None = None) -> int:
         log.info("drafts_written", pairs=len(draft_rows))
         return EXIT_OK
     if labelled is not None:
+        found = label_passages(r.pairs)
+        if args.keep_existing:
+            old = labels or PairLabels([], PIPELINE_VERSION)
+            for given in label_disagreements(found, labelled, r.docs, old).values():
+                log.warning(
+                    "labels_disagree_kept_existing",
+                    labels=sorted(given),
+                    hint="'' = label already in the labels file, kept",
+                )
         try:
-            new = labels_from_passages(label_passages(r.pairs), labelled, r.docs, labels)
+            new = labels_from_passages(
+                found, labelled, r.docs, labels, keep_existing=args.keep_existing
+            )
         except ConflictingLabelsError as exc:
             log.error("conflicting_labels", detail=str(exc), hint="same label on these passages")
             return EXIT_CONFLICTING_LABELS

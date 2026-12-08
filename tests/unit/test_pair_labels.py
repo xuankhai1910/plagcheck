@@ -15,6 +15,7 @@ from eval.cross_check import (
     Run,
     StalePassagesError,
     drafts_from,
+    label_disagreements,
     label_passages,
     labels_from_passages,
     passage_draft,
@@ -158,6 +159,26 @@ def test_opposite_labels_on_one_sentence_pair_are_refused() -> None:
     labelled = [("D001", "S01", "S02", 2, CHEP), ("D002", "S02", "S01", 1, KHUON)]
     with pytest.raises(ConflictingLabelsError, match="D001, D002"):
         labels_from_passages(found, labelled, DOCS)
+
+
+def test_keep_existing_labels_only_new_pairs_and_lists_disagreements() -> None:
+    """A filled cell over a pair that already has the opposite label: the old label stays, no
+    ConflictingLabelsError, and the pair is listed with both labels."""
+    found = [
+        LabelPassage("S01", "S02", ((0, 1), (2, 3))),
+        LabelPassage("S02", "S01", ((1, 0),)),  # the pair (S01 0, S02 1) again
+    ]
+    a, b = DOCS["S01"].sentences, DOCS["S02"].sentences
+    old = PairLabels([PairLabel(Side.of("S01", 0, a[0]), Side.of("S02", 1, b[1]), KHUON, "X")], "m")
+    labelled = [("D001", "S01", "S02", 2, CHEP), ("D002", "S02", "S01", 1, KHUON)]
+    rows = labels_from_passages(found, labelled, DOCS, old, keep_existing=True)
+    assert [(r.a.sentence, r.b.sentence, r.label) for r in rows] == [(2, 3, CHEP)]
+    with pytest.raises(ConflictingLabelsError):  # the default refuses the same file
+        labels_from_passages(found, labelled, DOCS, old)
+    disagree = label_disagreements(found, labelled, DOCS, old)
+    assert list(disagree.values()) == [{("", KHUON), ("D001", CHEP), ("D002", KHUON)}]
+    agreeing = [("D001", "S01", "S02", 2, KHUON), ("D002", "S02", "S01", 1, KHUON)]
+    assert label_disagreements(found, agreeing, DOCS, old) == {}
 
 
 def test_drafts_round_trip_and_never_count_as_labels(tmp_path: Path) -> None:

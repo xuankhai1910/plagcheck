@@ -137,9 +137,10 @@ cross-check: $(DEV_STAMP)
 # Owner labels of a filled passages file moved onto sentence pairs (ids and token positions only):
 # eval/labels/cross_check_labels.tsv. Refuses a passages file from another run or with empty cells;
 # exit 6 when a sentence pair would get chep from one passage and khuon from another.
+# ARGS=--keep-existing: label only pairs that have none, log the disagreements instead.
 PASSAGES ?= eval/out/cross_check_passages.md
 cross-check-labels: $(DEV_STAMP)
-	$(IN_DOCKER) python -m eval.cross_check --labels-from $(PASSAGES)
+	$(IN_DOCKER) python -m eval.cross_check --labels-from $(PASSAGES) $(ARGS)
 
 # Synthetic plagiarism sets (M2 task 9): one set of 8 PDFs + truth (ids only) per seed of
 # Settings.evaluation.plag_seeds, in eval/datasets/plag-m2.11/<seed>/ (git-ignored, holds sample
