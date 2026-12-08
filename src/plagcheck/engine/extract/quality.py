@@ -76,6 +76,7 @@ _EDGE_PUNCT = re.compile(r"^[^\w]+|[^\w]+$")
 _INNER_PUNCT = re.compile(r"[-/]")
 _HAS_DIGIT = re.compile(r"\d")
 MAX_SYLLABLE_LEN = 7  # "nghiêng" is the longest Vietnamese syllable
+SHORT_FRAGMENT_LEN = 2  # ASCII non-syllables this short count as invalid syllables ("c", "ng")
 
 
 class TokenKind(StrEnum):
@@ -234,16 +235,21 @@ class TokenCounts:
     glued: int = 0
     accented: int = 0  # valid syllables with a non-ASCII letter
     function_words: int = 0  # English function words, garbage tokens included in L
+    invalid_syllables: int = 0  # INVALID + ASCII non-syllables of <= 2 letters (TextQuality)
 
     @classmethod
     def of(cls, tokens: Iterable[str]) -> TokenCounts:
         kinds: Counter[TokenKind] = Counter()
-        accented = function_words = 0
+        accented = function_words = invalid = 0
         for token in tokens:
             kind = classify(token)
             kinds[kind] += 1
             if kind is TokenKind.SKIP:
                 continue
+            if kind is TokenKind.INVALID or (
+                kind is TokenKind.ASCII_OTHER and len(clean(token)) <= SHORT_FRAGMENT_LEN
+            ):
+                invalid += 1
             if kind is TokenKind.VALID and not clean(token).isascii():
                 accented += 1
             if is_function_word(token):
@@ -255,6 +261,7 @@ class TokenCounts:
             glued=kinds[TokenKind.GLUED],
             accented=accented,
             function_words=function_words,
+            invalid_syllables=invalid,
         )
 
     def __add__(self, other: TokenCounts) -> TokenCounts:
@@ -265,6 +272,7 @@ class TokenCounts:
             self.glued + other.glued,
             self.accented + other.accented,
             self.function_words + other.function_words,
+            self.invalid_syllables + other.invalid_syllables,
         )
 
     @property
@@ -308,6 +316,7 @@ def judge(
         low_valid_pages=low_valid_pages,
         branch=Branch.VIETNAMESE if vietnamese else Branch.OTHER,
         failure=failure,
+        invalid_syllables=counts.invalid_syllables,
     )
 
 
@@ -395,6 +404,16 @@ def scan_verdict(
     return None
 
 
+def quality_warnings(kept: TextQuality, quality: QualitySettings) -> tuple[str, ...]:
+    """Warnings on a text that passed step 5 (they never reject it): ``high_invalid_syllables``
+    when the Vietnamese branch has more invalid syllables than ``warn_invalid_syllable_ratio``."""
+    share = kept.invalid_syllable_share
+    vietnamese = kept.branch is Branch.VIETNAMESE
+    if vietnamese and share is not None and share > quality.warn_invalid_syllable_ratio:
+        return ("high_invalid_syllables",)
+    return ()
+
+
 # ----------------------------------------------------------------------------- the gate
 
 
@@ -458,7 +477,12 @@ def extract_checked(pdf: Path, settings: Settings, password: str | None = None) 
     if kept.failure is not None:
         _log_report(report, ErrorCode.UNREADABLE_TEXT, kept.failure)
         raise PlagcheckError(ErrorCode.UNREADABLE_TEXT, kept.failure, report)
+    report = replace(report, warnings=quality_warnings(kept, quality))
     _log_report(report, None, None, settings.zones.code_content_rule)
+    for warning in report.warnings:
+        log.warning(
+            "quality_warning", warning=warning, invalid_syllables=kept.invalid_syllable_share
+        )
     if joins:
         log.info("split_syllables_joined", joins=joins)  # a count, never the words
     if kept.extractor is Extractor.PDFTOTEXT:

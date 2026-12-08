@@ -123,6 +123,7 @@ def test_text_quality_ratios_use_the_documented_denominators() -> None:
         "accented",
         "valid",
         "function_words",
+        "invalid_syllables",
     }
 
 

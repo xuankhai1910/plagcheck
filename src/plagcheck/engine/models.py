@@ -194,6 +194,9 @@ class TextQuality:
     low_valid_pages: int  # text pages whose valid / D is below the threshold (stats only)
     branch: Branch
     failure: str | None  # None: passes step 5
+    # INVALID tokens and ASCII non-syllables of <= 2 letters ("c", "n", "ng"): pieces of split
+    # syllables or missing glyphs (findings/split-syllables.md). Warning only, never a failure.
+    invalid_syllables: int = 0
 
     @property
     def passed(self) -> bool:
@@ -230,6 +233,10 @@ class TextQuality:
     def valid_share(self) -> float | None:
         return self.valid / self.denominator if self.denominator else None
 
+    @property
+    def invalid_syllable_share(self) -> float | None:
+        return self._over_letters(self.invalid_syllables)
+
     def ratios(self) -> dict[str, float | None]:
         """Every ratio of ARCHITECTURE.md §5.2, for stats and logs."""
         return {
@@ -239,6 +246,7 @@ class TextQuality:
             "accented": self.accented_share,
             "valid": self.valid_share,
             "function_words": self.function_word_share,
+            "invalid_syllables": self.invalid_syllable_share,
         }
 
 
@@ -255,6 +263,7 @@ class QualityReport:
     scan_like_pages: int
     kept: TextQuality | None = None
     other: TextQuality | None = None
+    warnings: tuple[str, ...] = ()  # e.g. "high_invalid_syllables": the text passed, but look
 
     @property
     def extractor(self) -> Extractor | None:

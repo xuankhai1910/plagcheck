@@ -101,6 +101,14 @@ class QualitySettings(_Group):
         description="Raw ratio valid / L below this: re-extract with pdftotext. Vietnamese branch: "
         "valid / D below this -> UNREADABLE_TEXT. TẠM.",
     )
+    warn_invalid_syllable_ratio: Ratio = Field(
+        0.04,
+        ge=0,
+        le=1,
+        description="Vietnamese branch: invalid syllables (INVALID tokens and ASCII non-syllables "
+        "of <= 2 letters, over L) above this -> warning high_invalid_syllables in the quality "
+        "report and the log; never rejects (findings/split-syllables.md 6). TẠM.",
+    )
     scanned_page_ratio: Ratio = Field(
         0.30, ge=0, le=1, description="More than this share of scan-like pages -> SCANNED_PDF."
     )

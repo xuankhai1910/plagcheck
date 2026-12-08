@@ -265,8 +265,8 @@ def _expected_text(want: Expected | None) -> str:
 
 TABLE_HEADER = (
     "| ID | Bắt buộc | Mong đợi | Verdict | Lý do | Nhánh | Extractor (bản kia: thô) "
-    "| code_detection | Thô | D/L | Có dấu/L | Hợp lệ/D | Dính/L | Hư từ/L | Trang "
-    "| Trang không chữ | Trang hợp lệ < 80% | s | Kết quả |\n" + "|---" * 19 + "|\n"
+    "| code_detection | Thô | D/L | Có dấu/L | Hợp lệ/D | Dính/L | Hư từ/L | Âm tiết lỗi/L "
+    "| Trang | Trang không chữ | Trang hợp lệ < 80% | s | Kết quả |\n" + "|---" * 20 + "|\n"
 )
 
 
@@ -279,7 +279,7 @@ def render(rows: Sequence[Row]) -> str:
             doc_id = got.doc_id if got else (want.doc_id if want else "?")
             required = "có" if want and want.required else ""
             if got is None:
-                cells = ["missing"] + ["-"] * 14
+                cells = ["missing"] + ["-"] * 15
             else:
                 r = got.ratios
                 extractor = got.extractor
@@ -297,6 +297,7 @@ def render(rows: Sequence[Row]) -> str:
                     _pct(r.get("valid")),
                     _pct(r.get("glued")),
                     _pct(r.get("function_words")),
+                    _pct(r.get("invalid_syllables")),
                     _num(got.pages),
                     _num(got.pages_without_text),
                     _num(got.low_valid_pages),

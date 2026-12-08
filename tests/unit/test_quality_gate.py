@@ -10,7 +10,7 @@ from typing import Any
 import pytest
 from structlog.testing import capture_logs
 
-from plagcheck.config import Settings
+from plagcheck.config import QualitySettings, Settings
 from plagcheck.engine.extract import plumber, poppler
 from plagcheck.engine.extract.quality import (
     TokenCounts,
@@ -19,6 +19,7 @@ from plagcheck.engine.extract.quality import (
     judge,
     measure,
     needs_fallback,
+    quality_warnings,
     scan_verdict,
 )
 from plagcheck.engine.models import (
@@ -60,10 +61,16 @@ def _shown(q: TextQuality) -> str:
 def test_token_counts() -> None:
     counts = TokenCounts.of(["hệ", "thống", "the", "database", "thểnhầm", "2026", "ﬁle", "(cid:3)"])
     assert counts == TokenCounts(
-        letter_tokens=6, valid=3, ascii_other=1, glued=1, accented=2, function_words=1
+        letter_tokens=6,
+        valid=3,
+        ascii_other=1,
+        glued=1,
+        accented=2,
+        function_words=1,
+        invalid_syllables=1,
     )  # "the" is a valid syllable and a function word; "ﬁle" (ligature) is invalid
     assert counts.denominator == 5
-    assert counts + counts == TokenCounts(12, 6, 2, 2, 4, 2)
+    assert counts + counts == TokenCounts(12, 6, 2, 2, 4, 2, 2)
     assert TokenCounts.of([]) == TokenCounts()
 
 
@@ -418,3 +425,42 @@ def test_every_text_fixture_gets_its_verdict_from_either_extractor(
             assert measure(pages, extractor, QUALITY).failure == failure, (name, extractor)
         checked.append(name)
     assert len(checked) == 12  # 15 fixtures minus 3 without a text layer
+
+
+# ----------------------------------------------------------------------------- invalid syllables
+
+
+def test_invalid_syllables_count_short_ascii_pieces_and_invalid_tokens() -> None:
+    """Pieces of split syllables ("c", "ng") and broken tokens count; English words, code
+    identifiers and valid syllables do not."""
+    counts = TokenCounts.of(["c", "ần", "ng", "ười", "ﬁle", "database", "the", "hệ", "x"])
+    assert counts.invalid_syllables == 4  # c, ng, ﬁle, x
+
+
+@pytest.mark.parametrize(
+    ("invalid", "branch", "warned"),
+    [
+        (3, Branch.VIETNAMESE, False),  # 3% <= 4%
+        (5, Branch.VIETNAMESE, True),
+        (50, Branch.OTHER, False),  # English text: the ratio means nothing there
+    ],
+)
+def test_quality_warning_only_on_the_vietnamese_branch(
+    invalid: int, branch: Branch, warned: bool
+) -> None:
+    kept = TextQuality(
+        Extractor.PDFPLUMBER,
+        letter_tokens=100,
+        valid=90,
+        ascii_other=5,
+        glued=0,
+        accented=60,
+        function_words=1,
+        low_valid_pages=0,
+        branch=branch,
+        failure=None,
+        invalid_syllables=invalid,
+    )
+    got = quality_warnings(kept, QualitySettings())
+    assert got == (("high_invalid_syllables",) if warned else ())
+    assert kept.passed  # a warning never rejects
