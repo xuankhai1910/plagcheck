@@ -3,7 +3,8 @@
 Reads the m2.10 originals (``eval/labels/*.m2.10.orig``), extracts every labelled sample with the
 join off and on, and checks that every side moves (none is guessed) and covers the same characters
 (whitespace removed) as before, computed separately from the old and the new words. Once the label
-files are rewritten (version header no longer m2.10), they must equal the moved originals.
+files are rewritten (version header no longer m2.10), they must hold the moved originals unchanged
+and in order; labels of new sentence pairs given later may be added.
 
 Needs the samples and pdftotext (S30): Docker image only, skipped without the samples.
 """
@@ -46,5 +47,14 @@ def test_every_label_moves_to_the_same_text() -> None:
             assert new[a.doc_id].text(a.first, a.last) == old[b.doc_id].text(b.first, b.last)
     current_labels, current_drafts = read_labels(LABELS), read_drafts(DRAFTS)
     if current_labels.version != "m2.10":
-        assert list(current_labels.rows) == out.labels
+        # labels given after the remap (new sentence pairs only, --keep-existing) may be added;
+        # every moved original stays, unchanged and in order
+        moved_set = set(out.labels)
+        assert [r for r in current_labels.rows if r in moved_set] == out.labels
+        keys = {_pair_key(r) for r in out.labels}
+        assert not [r for r in current_labels.rows if r not in moved_set and _pair_key(r) in keys]
         assert list(current_drafts.rows) == out.drafts
+
+
+def _pair_key(r: PairLabel) -> frozenset[tuple[str, int, int]]:
+    return frozenset({(s.doc_id, s.first, s.last) for s in (r.a, r.b)})
