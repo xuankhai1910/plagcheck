@@ -19,7 +19,7 @@ from sqlalchemy.orm import Session, sessionmaker
 from plagcheck.config import get_settings
 from plagcheck.engine.retrieval import InMemoryRetriever
 from plagcheck.service.checks import run_check
-from plagcheck.service.corpus import load_retriever
+from plagcheck.service.corpus import load_retriever, startup_retriever
 from plagcheck.service.db.models import ApiClient, OutboxEvent
 from plagcheck.service.db.session import make_engine, make_sessionmaker
 from plagcheck.service.storage import LocalStorage
@@ -53,7 +53,14 @@ def sessions() -> sessionmaker[Session]:
 
 @signals.worker_init.connect
 def _load_corpus(**_: Any) -> None:
-    retriever()
+    """Celery's Signal.send catches and only logs an Exception of a receiver: SystemExit gets
+    through, so a worker that cannot load its corpus stops (and fails its healthcheck) instead
+    of letting each child load it lazily."""
+    try:
+        _Process.retriever = startup_retriever(get_settings())
+    except Exception as exc:
+        log.error("corpus_load_failed", error=type(exc).__name__)
+        raise SystemExit(1) from exc
 
 
 @app.task(name="plagcheck.check")

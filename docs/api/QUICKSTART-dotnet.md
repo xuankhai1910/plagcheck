@@ -15,7 +15,7 @@ curl http://localhost:8000/v1/health
 # {"status":"ok","api_version":"0.2.1","pipeline_version":"m2.11"}
 ```
 
-Kho so sánh (tới M3) là các file PDF trong thư mục `CORPUS_HOST_DIR` (mặc định `./storage/corpus`), mount chỉ đọc vào worker. Worker index kho **một lần khi khởi động** (lần đầu có thể mất vài phút; có cache). Thêm / bớt PDF thì chạy lại `make up`.
+Kho so sánh (tới M3) là các file PDF trong thư mục `CORPUS_HOST_DIR` (mặc định `./storage/corpus`), mount chỉ đọc vào worker. Worker index kho **một lần khi khởi động** (lần đầu có thể mất vài phút; có cache). Thêm / bớt PDF thì khởi động lại worker: `docker compose restart worker`. Kho rỗng (ví dụ `CORPUS_HOST_DIR` trỏ sai): ở `dev` worker chỉ cảnh báo `corpus_empty` trong log và mọi bài ra ~0 %; với `PLAGCHECK_INFRA__ENVIRONMENT=production` worker dừng ngay khi khởi động.
 
 ## 2. Tạo API client
 

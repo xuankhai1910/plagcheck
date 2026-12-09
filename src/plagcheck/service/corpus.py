@@ -12,7 +12,7 @@ from pathlib import Path
 
 import structlog
 
-from plagcheck.config import Settings
+from plagcheck.config import Environment, Settings
 from plagcheck.engine.models import IndexedDocument, PlagcheckError
 from plagcheck.engine.pipeline import index_corpus_file
 from plagcheck.engine.retrieval import InMemoryRetriever
@@ -42,3 +42,19 @@ def load_retriever(settings: Settings) -> InMemoryRetriever:
         seconds=round(time.perf_counter() - start, 3),
     )
     return InMemoryRetriever(docs, settings.retrieval)
+
+
+class EmptyCorpusError(Exception):
+    """No corpus document loaded outside dev: every check would come back ~0 %."""
+
+
+def startup_retriever(settings: Settings) -> InMemoryRetriever:
+    """``load_retriever`` for the worker's start: an empty corpus is an error outside
+    ``infra.environment=dev`` (a mount that points nowhere gives false negatives), a warning in
+    dev."""
+    retriever = load_retriever(settings)
+    if not retriever.doc_ids:
+        if settings.infra.environment is not Environment.DEV:
+            raise EmptyCorpusError("no corpus document loaded from corpus.dir")
+        log.warning("corpus_empty", environment=settings.infra.environment.value)
+    return retriever
