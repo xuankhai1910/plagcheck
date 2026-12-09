@@ -83,14 +83,25 @@ def test_upgrade_matches_models_then_downgrade(db_url: str) -> None:
             ids = conn.execute(text("SELECT id FROM api_clients ORDER BY name")).scalars().all()
             insert = text(
                 "INSERT INTO checks (id, request_id, client_id, status, sha256, params_sha256,"
-                " params) VALUES (:id, 'r1', :c, :s, :h, :h, '{}')"
+                " params) VALUES (:id, :r, :c, :s, :h, :h, '{}')"
             )
-            conn.execute(insert, {"id": "chk_1", "c": ids[0], "s": "queued", "h": "0" * 64})
-            conn.execute(insert, {"id": "chk_2", "c": ids[1], "s": "queued", "h": "0" * 64})
-        with pytest.raises(IntegrityError), engine.begin() as conn:
-            conn.execute(insert, {"id": "chk_3", "c": ids[0], "s": "queued", "h": "0" * 64})
-        with pytest.raises(IntegrityError), engine.begin() as conn:
-            conn.execute(insert, {"id": "chk_4", "c": ids[0], "s": "waiting", "h": "1" * 64})
+            row = {"r": "r1", "s": "queued", "h": "0" * 64}
+            conn.execute(insert, {**row, "id": "chk_1", "c": ids[0]})
+            conn.execute(insert, {**row, "id": "chk_2", "c": ids[1]})
+        with (
+            pytest.raises(IntegrityError, match="uq_checks_client_id_request_id"),
+            engine.begin() as conn,
+        ):
+            conn.execute(insert, {**row, "id": "chk_3", "c": ids[0]})
+        # compare_metadata does not compare CHECK constraints or index predicates: test them.
+        with pytest.raises(IntegrityError, match="ck_checks_status"), engine.begin() as conn:
+            conn.execute(insert, {**row, "id": "chk_4", "c": ids[0], "r": "r2", "s": "waiting"})
+        with engine.connect() as conn:
+            indexdef = conn.execute(
+                text("SELECT indexdef FROM pg_indexes WHERE indexname = 'ix_outbox_events_pending'")
+            ).scalar_one()
+        assert "(next_attempt_at)" in indexdef
+        assert "WHERE ((delivered_at IS NULL) AND (given_up_at IS NULL))" in indexdef
     finally:
         engine.dispose()
     command.downgrade(config, "base")

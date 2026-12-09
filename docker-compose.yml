@@ -71,6 +71,13 @@ services:
     <<: *app
     command: ["celery", "-A", "plagcheck.service.worker.app", "worker",
               "-Q", "check,ingest,webhook,maintenance", "--prefetch-multiplier=1"]
+    # make up --wait counts the worker ready only once it answers a ping (a crash-looping worker
+    # is "running" between restarts).
+    healthcheck:
+      test: ["CMD-SHELL", "celery -A plagcheck.service.worker.app inspect ping -d celery@$$HOSTNAME -t 5"]
+      interval: 10s
+      timeout: 15s
+      retries: 12
 
   beat:
     <<: *app
