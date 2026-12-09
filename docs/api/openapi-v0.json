@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "Swantech Plagiarism Check Service",
-    "version": "0.2.1",
+    "version": "0.2.2",
     "summary": "v0, approved 2026-12-08 (docs/api/API-v0.md D1..D13), 0.2.x on 2026-12-09 (idempotency per client and on file + parameters; /v1/documents* 501 until the corpus store exists). RESULT_TTL, webhook retry schedule and signature tolerance are provisional until confirmed by the .NET side.",
     "description": "Asynchronous: submit a PDF (202 + check_id), receive a signed webhook when done, then download report.pdf and highlight.pdf. Polling GET /v1/checks/{check_id} is the fallback. Rates are floats 0..1 rounded to 4 decimals. Pages are numbered from 1. Times are RFC 3339 UTC. The checked PDF is never added to the corpus and is deleted once the results are produced."
   },
@@ -77,7 +77,7 @@
             }
           },
           "400": {
-            "description": "Missing or invalid field. error_code: VALIDATION_ERROR.",
+            "description": "Missing or invalid field, or not a multipart/form-data body. error_code: VALIDATION_ERROR, UNKNOWN_SOURCE.",
             "content": {
               "application/json": {
                 "schema": {

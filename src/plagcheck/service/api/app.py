@@ -7,27 +7,46 @@ folder (PLAN M4-Q2). The API never reads the corpus: checks are queued for the w
 # No "from __future__ import annotations": FastAPI resolves the Annotated dependencies of the
 # routes defined inside create_app at definition time.
 
-import hashlib
 import unicodedata
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Annotated, Any
 
+import anyio.to_thread
 import structlog
-from fastapi import Depends, FastAPI, File, Form, Request, UploadFile
+from fastapi import Depends, FastAPI, Request
 from fastapi import Path as PathParam
 from fastapi.exceptions import RequestValidationError
 from fastapi.openapi.utils import get_openapi
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi.security import APIKeyHeader
+from pydantic import ValidationError
 from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from plagcheck.config import Settings, get_settings
 from plagcheck.engine.pipeline import PIPELINE_VERSION
-from plagcheck.service.api.schemas import API_VERSION, ApiError, CheckAccepted, Error, Health
+from plagcheck.service.api.schemas import (
+    API_VERSION,
+    CHECK_REQUEST,
+    CHECK_REQUEST_BODY,
+    FORM_LISTS,
+    ApiError,
+    CheckAccepted,
+    CheckForm,
+    Error,
+    Health,
+)
+from plagcheck.service.api.upload import (
+    STATE_CLIENT_ID,
+    Received,
+    UploadGuard,
+    client_lookup,
+    inspect_pdf,
+    receive_form,
+)
 from plagcheck.service.db.models import ApiClient, Check, CheckResult
 from plagcheck.service.db.repositories import client_by_key
 from plagcheck.service.db.session import make_engine, make_sessionmaker
@@ -38,9 +57,7 @@ from plagcheck.service.worker.app import create_celery
 
 log = structlog.get_logger(__name__)
 
-CHUNK = 1024 * 1024
-PDF_MAGIC = b"%PDF-"
-HEADER_BYTES = 1024  # readers accept the header anywhere in the first KiB
+UPLOAD_ROUTES = frozenset({("POST", "/v1/checks")})
 CHECK_ID = r"^chk_[0-9A-HJKMNP-TV-Z]{26}$"
 CheckIdParam = Annotated[str, PathParam(pattern=CHECK_ID)]
 
@@ -55,7 +72,8 @@ def _nfc(text: str | None) -> str | None:
     return None if text is None else unicodedata.normalize("NFC", text)
 
 
-def create_app(settings: Settings) -> FastAPI:
+def create_app(settings: Settings, *, lookup: Callable[[str], int | None] | None = None) -> FastAPI:
+    """``lookup`` (X-API-Key -> client id) defaults to the database; tests may stub it."""
     app = FastAPI(
         title="Swantech Plagiarism Check Service",
         version=API_VERSION,
@@ -67,6 +85,12 @@ def create_app(settings: Settings) -> FastAPI:
     storage = LocalStorage(settings)
     celery = create_celery(settings)
     app.state.settings = settings
+    app.add_middleware(
+        UploadGuard,
+        routes=UPLOAD_ROUTES,
+        lookup=lookup or client_lookup(sessions),
+        limits=settings.limits,
+    )
 
     @app.exception_handler(ApiError)
     async def _api_error(_: Request, exc: ApiError) -> JSONResponse:
@@ -117,67 +141,86 @@ def create_app(settings: Settings) -> FastAPI:
         status_code=202,
         response_model=CheckAccepted,
         responses={200: {"model": CheckAccepted}, **_errors(400, 401, 409, 413, 415, 422)},
+        openapi_extra={"requestBody": CHECK_REQUEST_BODY},
     )
-    def create_check(
-        caller: Annotated[ApiClient, Depends(client)],
-        db: Annotated[Session, Depends(session)],
-        file: Annotated[UploadFile, File()],
-        request_id: Annotated[str, Form(min_length=1, max_length=200)],
-        title: Annotated[str | None, Form(max_length=500)] = None,
-        author_name: Annotated[str | None, Form(max_length=200)] = None,
-        file_name: Annotated[str | None, Form(max_length=255)] = None,
-        sources: Annotated[list[str] | None, Form()] = None,
-        exclude_external_ids: Annotated[list[str] | None, Form()] = None,
+    async def create_check(
+        request: Request,
+        _key: Annotated[str | None, Depends(api_key_header)],  # checked by UploadGuard
     ) -> Any:
-        unknown = sorted(set(sources or ()) - set(settings.corpus.source_codes))
-        if unknown:
-            raise ApiError(400, "UNKNOWN_SOURCE", "unknown source code", {"sources": unknown})
+        """The body is streamed (api/upload.py), not parsed by FastAPI: 401 / 413 come before
+        any byte is read. Only the stream loop runs on the event loop; the rest in threads."""
+        client_id: int = getattr(request.state, STATE_CLIENT_ID)
         check_id = new_check_id()
         upload = storage.upload_path(check_id)
-        digest = _save(file, upload)
+        part = upload.with_suffix(".part")
+        received = await receive_form(request, part, settings.limits)
+        try:
+            form = _form(received.fields)
+            unknown = sorted(set(form.sources) - set(settings.corpus.source_codes))
+            if unknown:
+                raise ApiError(400, "UNKNOWN_SOURCE", "unknown source code", {"sources": unknown})
+            await anyio.to_thread.run_sync(inspect_pdf, part, received.head, settings.limits)
+            part.replace(upload)
+        except BaseException:
+            part.unlink(missing_ok=True)
+            raise
+        try:
+            return await anyio.to_thread.run_sync(
+                _register, client_id, check_id, upload, received, form
+            )
+        except BaseException:
+            upload.unlink(missing_ok=True)  # kept only when a new check row points at it
+            raise
+
+    def _register(
+        client_id: int, check_id: str, upload: Path, received: Received, form: CheckForm
+    ) -> Any:
         params = {
-            "title": _nfc(title),
-            "author_name": _nfc(author_name),
-            "sources": [_nfc(s) for s in sources or ()],
-            "exclude_external_ids": [_nfc(s) for s in exclude_external_ids or ()],
+            "title": _nfc(form.title),
+            "author_name": _nfc(form.author_name),
+            "sources": [_nfc(s) for s in form.sources],
+            "exclude_external_ids": [_nfc(s) for s in form.exclude_external_ids],
         }
         p_hash = params_sha256(**params)  # type: ignore[arg-type]
         row = Check(
             id=check_id,
-            request_id=request_id,
-            client_id=caller.id,
+            request_id=form.request_id,
+            client_id=client_id,
             status="queued",
-            file_name=_nfc(file_name or file.filename),
-            sha256=digest,
+            file_name=_nfc(form.file_name or received.file_name),
+            sha256=received.sha256,
             params_sha256=p_hash,
             params=params,
         )
-        try:
-            existing = _earlier(db, caller.id, request_id)
-            if existing is None:
-                db.add(row)
-                db.commit()
-        except IntegrityError:  # the same request_id raced in: answer like a replay
-            db.rollback()
-            existing = _earlier(db, caller.id, request_id)
-        if existing is not None:
-            upload.unlink(missing_ok=True)
-            if (existing.sha256, existing.params_sha256) != (digest, p_hash):
-                raise ApiError(
-                    409, "REQUEST_ID_CONFLICT", "request_id used with another file or parameters"
+        with sessions() as db:
+            try:
+                existing = _earlier(db, client_id, form.request_id)
+                if existing is None:
+                    db.add(row)
+                    db.commit()
+            except IntegrityError:  # the same request_id raced in: answer like a replay
+                db.rollback()
+                existing = _earlier(db, client_id, form.request_id)
+            if existing is not None:
+                upload.unlink(missing_ok=True)
+                if (existing.sha256, existing.params_sha256) != (received.sha256, p_hash):
+                    raise ApiError(
+                        409,
+                        "REQUEST_ID_CONFLICT",
+                        "request_id used with another file or parameters",
+                    )
+                accepted = CheckAccepted(
+                    check_id=existing.id,
+                    request_id=form.request_id,
+                    status=existing.status,  # type: ignore[arg-type]
                 )
-            accepted = CheckAccepted(
-                check_id=existing.id,
-                request_id=request_id,
-                status=existing.status,  # type: ignore[arg-type]
-            )
-            return JSONResponse(accepted.model_dump(), status_code=200)
+                return JSONResponse(accepted.model_dump(), status_code=200)
         try:
             celery.send_task("plagcheck.check", args=[check_id])
-        except Exception as exc:  # the row stays queued; the outbox / sweep of T6 re-sends
+        except Exception as exc:  # the row stays queued; the sweeper of T5 re-sends
             log.error("enqueue_failed", check_id=check_id, error=type(exc).__name__)
-        log.info("check_queued", check_id=check_id, client_id=caller.id)
-        return CheckAccepted(check_id=check_id, request_id=request_id, status="queued")
+        log.info("check_queued", check_id=check_id, client_id=client_id)
+        return CheckAccepted(check_id=check_id, request_id=form.request_id, status="queued")
 
     def _file(name: str, caller: ApiClient, db: Session, check_id: str) -> FileResponse:
         row = db.get(Check, check_id)
@@ -240,6 +283,7 @@ def create_app(settings: Settings) -> FastAPI:
                         del op["responses"]["422"]
             for name in ("HTTPValidationError", "ValidationError"):
                 schema["components"]["schemas"].pop(name, None)
+            schema["components"]["schemas"]["CheckRequest"] = CHECK_REQUEST
             app.openapi_schema = schema
         return app.openapi_schema
 
@@ -253,22 +297,22 @@ def _earlier(db: Session, client_id: int, request_id: str) -> Check | None:
     )
 
 
-def _save(file: UploadFile, dest: Path) -> str:
-    """Copy the upload to ``dest`` in chunks; sha256 of the bytes. Not a PDF -> 415 (nothing
-    kept). Size / page limits and encryption: PLAN M4 T2."""
-    dest.parent.mkdir(parents=True, exist_ok=True)
-    digest = hashlib.sha256()
-    head = b""
-    with dest.open("wb") as out:
-        while chunk := file.file.read(CHUNK):
-            if len(head) < HEADER_BYTES:
-                head += chunk[: HEADER_BYTES - len(head)]
-            digest.update(chunk)
-            out.write(chunk)
-    if PDF_MAGIC not in head:
-        dest.unlink(missing_ok=True)
-        raise ApiError(415, "NOT_PDF", "the file is not a PDF")
-    return digest.hexdigest()
+def _form(fields: dict[str, list[str]]) -> CheckForm:
+    """Text fields -> CheckForm: a repeated scalar keeps its last value (as FastAPI did), an
+    empty optional scalar counts as missing. Invalid -> 400 VALIDATION_ERROR with the names."""
+    data: dict[str, Any] = {}
+    for name, values in fields.items():
+        if name in FORM_LISTS:
+            data[name] = values
+        elif values[-1] != "" or name == "request_id":
+            data[name] = values[-1]
+    try:
+        return CheckForm.model_validate(data)
+    except ValidationError as exc:
+        names = sorted({str(e["loc"][0]) for e in exc.errors()})
+        raise ApiError(
+            400, "VALIDATION_ERROR", "missing or invalid field", {"fields": names}
+        ) from None
 
 
 app = create_app(get_settings())

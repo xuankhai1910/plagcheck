@@ -578,7 +578,7 @@ Dữ liệu test của M4 chỉ là PDF tổng hợp sinh từ `tests/fixtures/`
       - file bài nộp đã bị xóa;
       - log của lần chạy không chứa câu nào của bài nộp;
     - contract test cho các đường T1 làm: openapi sinh từ FastAPI khớp `openapi-v0.json` sau chuẩn hóa (path, method, status, trường bắt buộc, kiểu).
-- [ ] **T2. Kiểm upload (D2).**
+- [x] **T2. Kiểm upload (D2).** (2026-12-09: middleware ASGI `UploadGuard` + parser streaming `api/upload.py`; test `tests/unit/test_upload.py`, `tests/integration/test_upload_errors.py`)
   - `413 TOO_LARGE` (quá `limits.max_file_bytes`: dừng khi đang stream; quá `limits.max_pages`), `415 NOT_PDF`, `422 ENCRYPTED_PDF`, body `{error_code, message, error_detail}`.
   - Tên file UTF-8, cả dạng NFD.
   - Xong khi: mỗi mã có test; lỗi nào cũng **không** tạo dòng `checks` và không để lại file tạm; upload lớn hơn giới hạn không bị đọc hết vào RAM (test đếm byte đã đọc).

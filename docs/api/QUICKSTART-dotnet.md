@@ -1,6 +1,6 @@
 # Chạy thử service cho bên .NET (M4 T1)
 
-Hướng dẫn gọi thử API thật trên máy dev, thay cho API giả đã bỏ (PLAN M4-Q4). Contract: [`openapi-v0.json`](openapi-v0.json) (`0.2.1`), giải thích ở [`API-v0.md`](API-v0.md).
+Hướng dẫn gọi thử API thật trên máy dev, thay cho API giả đã bỏ (PLAN M4-Q4). Contract: [`openapi-v0.json`](openapi-v0.json) (`0.2.2`), giải thích ở [`API-v0.md`](API-v0.md).
 
 Đã chạy được ở T1: nộp bài, nhận webhook `check.completed` có chữ ký, tải `report.pdf` / `highlight.pdf`. Chưa có: `GET /v1/checks/{id}` và `/result` (T4), lỗi upload chi tiết (T2), retry webhook (T6), dọn theo TTL (T7). `/v1/documents*` trả `501` tới M3.
 
@@ -15,7 +15,7 @@ cp .env.example .env      # sửa CORPUS_HOST_DIR nếu cần
 #   docker compose down && docker volume rm plagcheck_storage
 make up                   # build image, postgres + redis, migrate, api + worker
 curl http://localhost:8000/v1/health
-# {"status":"ok","api_version":"0.2.1","pipeline_version":"m2.11"}
+# {"status":"ok","api_version":"0.2.2","pipeline_version":"m2.11"}
 ```
 
 Kho so sánh (tới M3) là các file PDF trong thư mục `CORPUS_HOST_DIR` (mặc định `./storage/corpus`), mount chỉ đọc vào worker. Worker index kho **một lần khi khởi động** (lần đầu có thể mất vài phút; có cache). Thêm / bớt PDF thì khởi động lại worker: `docker compose restart worker`. Kho rỗng (ví dụ `CORPUS_HOST_DIR` trỏ sai): ở `dev` worker chỉ cảnh báo `corpus_empty` trong log và mọi bài ra ~0 %; với `PLAGCHECK_INFRA__ENVIRONMENT=production` worker dừng ngay khi khởi động.

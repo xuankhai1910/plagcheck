@@ -81,6 +81,7 @@ Cột "Đề xuất" là quyết định đã duyệt. D5, D7, D8: TẠM, chờ 
 
 | Version | Ngày | Thay đổi |
 |---|---|---|
+| 0.2.2 | 2026-12-09 | `400` của `POST /v1/checks` ghi thêm `UNKNOWN_SOURCE` (code đã trả từ T1; D6 đã ghi) và trường hợp body không phải multipart. Chỉ đổi mô tả |
 | 0.2.1 | 2026-12-09 | Idempotent không so `file_name` (file đã có sha256; tên multipart dễ lệch giữa các client). Chỉ đổi mô tả `200` |
 | 0.2.0 | 2026-12-09 | M4-Q1: idempotent theo `(client, request_id)`, cùng file **và** cùng tham số mới trả `200`; khác tham số → `409` (trước chỉ so file: thu hẹp hành vi nên tăng số giữa). `title`, `author_name`, `file_name` không giữ sau `RESULT_TTL`. `/v1/documents*` thêm `501 NOT_IMPLEMENTED` tới M3; `NOT_IMPLEMENTED` vào danh sách mã lỗi. `sources[]` ghi rõ chưa lọc tới M3. Mức tăng `0.2.0` do chủ dự án chọn |
 | 0.1.0 | 2026-12-08 | Chủ dự án duyệt D1–D13 theo đề xuất; D5 (`RESULT_TTL` 7 ngày), D7 (timeout 10 s, retry 1m/5m/30m/2h/6h/24h), D8 (`X-Timestamp` unix giây, lệch ≤ 300 s) là TẠM, chờ bên .NET xác nhận. Không đổi schema so với bản nháp |
