@@ -489,7 +489,7 @@ Ghi chú: số `[n]` ở lề highlight **đã xong** trước demo (DECISIONS 2
 ### 3. Contract API v0 + API giả (chủ dự án duyệt, 2026-12-08)
 
 - [x] (a) Bản nháp `docs/api/openapi-v0.json` (`0.1.0-draft`) + `docs/api/API-v0.md` (điểm cần quyết D1–D13, chính sách phiên bản, changelog). **Duyệt 2026-12-08 → `0.1.0`** (D5, D7, D8 TẠM chờ .NET).
-- [ ] (b) API giả (đề xuất bỏ vì M4 làm API thật: câu hỏi M4-Q4): trả `result.json` + `report.pdf` + `highlight.pdf` của 3 ca demo đúng schema v0, webhook ký HMAC; một lệnh Docker. Test: response khớp schema.
+- [x] ~~(b) API giả~~ **bỏ** (chủ dự án duyệt M4-Q4, 2026-12-09: M4 làm API thật; T1 kèm `make up` + `curl` mẫu cho .NET). Mô tả cũ: trả `result.json` + `report.pdf` + `highlight.pdf` của 3 ca demo đúng schema v0, webhook ký HMAC; một lệnh Docker. Test: response khớp schema.
 - [ ] (c) Schema DB của M3 (hỏi trước).
 
 ### 1. Sửa âm tiết bị tách (chủ dự án, 2026-12-07)
@@ -517,28 +517,32 @@ Làm **trước** benchmark của M3.
 
 ## M4 — API + worker (tuần 8–9)
 
-**Trạng thái: kế hoạch chờ duyệt (2026-12-08).** Nhánh `m4-api` tách từ `post-demo` (`01d8a16`). Contract: `docs/api/openapi-v0.json` `0.1.0` (D1–D13 đã duyệt; D5, D7, D8 TẠM chờ bên .NET). Engine đóng băng ở m2.11 (findings/baseline-m2.11.md): M4 không sửa `engine/`.
+**Trạng thái: kế hoạch duyệt 2026-12-09** (M4-Q1..Q4 kèm sửa, bên dưới). Nhánh `m4-api` tách từ `post-demo` (`01d8a16`). Contract: `docs/api/openapi-v0.json` **`0.2.0`** (D1 sửa theo M4-Q1, `/v1/documents*` `501` tới M3; D5, D7, D8 TẠM chờ bên .NET). Engine đóng băng ở m2.11 (findings/baseline-m2.11.md): M4 không sửa `engine/`.
 
 M4 làm **trước** M3 (chủ dự án, 2026-12-08), nên bảng thứ tự "Sau demo" đổi: M4 không còn chờ kho Postgres.
 
-### Câu hỏi chặn T0–T1 (cần duyệt trước khi viết code)
+### Câu hỏi chặn T0–T1 (đã duyệt 2026-12-09, chi tiết ở DECISIONS)
 
-- **M4-Q1. Schema DB (AGENTS 5.7).** Alembic migration `0001` chỉ tạo 4 bảng M4 cần (ARCHITECTURE 7). Bảng kho (`sources`, `documents`, `document_sentences`, `fingerprints`, `hash_df`, `sentence_df`) để M3.
-  - `api_clients`: `id`, `name`, `key_hash` (sha256 của key), `webhook_url`, `webhook_secret`, `created_at`.
-  - `checks`: `id` (`chk_<ULID>`), `request_id` (unique), `client_id`, `status`, `error_code`, `error_detail` (jsonb), `file_name`, `sha256`, `page_count`, `pages_without_text`, `extractor`, `params` (jsonb: `title`, `author_name`, `sources`, `exclude_external_ids`), `corpus_size`, `pipeline_version`, `timings` (jsonb), `created_at`, `finished_at`, `expires_at`.
+- **M4-Q1. Schema DB: duyệt kèm sửa.** Alembic migration `0001` chỉ tạo 4 bảng M4 cần (ARCHITECTURE 7). Bảng kho (`sources`, `documents`, `document_sentences`, `fingerprints`, `hash_df`, `sentence_df`) để M3.
+  - `api_clients`: `id`, `name`, `key_hash` (sha256 của key), `webhook_url`, `webhook_secret` (**lưu đọc lại được**, vì phải dùng để ký), `created_at`.
+  - `checks`: `id` (`chk_<ULID>`), `request_id`, `client_id`, `status` (text + `CHECK` trên tập trạng thái), `error_code`, `error_detail` (jsonb), `file_name`, `sha256`, `params_sha256`, `page_count`, `pages_without_text`, `extractor`, `params` (jsonb: `title`, `author_name`, `sources`, `exclude_external_ids`), `corpus_size`, `pipeline_version`, `timings` (jsonb), `created_at`, `finished_at`, `expires_at`.
+    - **Unique `(client_id, request_id)`**, không unique `request_id` toàn bảng.
+    - Idempotent "cùng request" = cùng `sha256` file **và** cùng `params_sha256` (sha256 của tham số chuẩn hóa lúc nộp: `title`, `author_name`, `file_name`, `sources`, `exclude_external_ids`); khác một trong hai → `409 REQUEST_ID_CONFLICT`. `params_sha256` không bị xóa khi hết TTL, nên gửi lại sau TTL vẫn ra `200` (chủ dự án chọn, 2026-12-09).
+    - Hết TTL: null `author_name`, `title` (trong `params`), `file_name`, cùng `matches`.
   - `check_results`: `check_id`, `word_coverage`, `sentence_ratio`, `verbatim_coverage`, `near_verbatim_coverage`, `level`, `matched_sources`, `summary` (jsonb), `matches` (jsonb, xóa khi hết TTL), `report_path`, `highlight_path`.
   - `outbox_events`: `id` (`evt_<ULID>`), `client_id`, `type`, `payload` (jsonb), `attempts`, `next_attempt_at`, `delivered_at`, `given_up_at`, `last_error` (mã lỗi / HTTP status, không có body).
-  - Cột thêm so với ARCHITECTURE 7: `error_detail`, `file_name`, `pipeline_version`, `created_at`, `finished_at`, `verbatim_coverage`, `near_verbatim_coverage`, `given_up_at`, `last_error` (theo D4, D11, D7).
-- **M4-Q2. Kho trước khi có M3.** Đề xuất (TẠM): worker nạp `InMemoryRetriever` khi khởi động, từ cache index của thư mục `Settings.corpus.dir` (như `make demo`), sau Protocol `CandidateRetriever` sẵn có; M3 thay bằng `PostgresFingerprintRetriever` mà không đổi API. Hệ quả:
-  - `/v1/documents*` trả `501 NOT_IMPLEMENTED` tới M3;
-  - `sources[]` (D6): chưa có bảng `sources`, nên kiểm theo danh sách mã trong config (`thesis`, `paper`, `textbook`; mã lạ → `400 UNKNOWN_SOURCE`). Mọi mã đều trỏ về cùng một kho, chưa lọc được;
-  - `exclude_external_ids[]` so với mã tài liệu của kho trong RAM.
-- **M4-Q3. Dependency (AGENTS 2.8).**
-  - Đã có trong ARCHITECTURE 9: FastAPI, Uvicorn, SQLAlchemy 2, Alembic, psycopg 3, Celery, Redis.
-  - **Ngoài danh sách, xin duyệt:**
-    - `python-multipart`: FastAPI cần để nhận `File` / `Form`.
-    - `httpx`: `TestClient` của Starlette cần, và dùng để gửi webhook. Phương án thay để gửi webhook: `urllib` của stdlib (khi đó `httpx` chỉ là dev dependency).
-- **M4-Q4. API giả ("Sau demo" 3(b), D9).** M4 làm API thật, nên đề xuất bỏ 3(b). Nếu bên .NET cần thứ để gọi thử sớm, T1 (luồng tối thiểu) chạy được ngay bằng `make up` + kho mẫu.
+  - Index: `outbox_events (next_attempt_at)` partial `WHERE delivered_at IS NULL AND given_up_at IS NULL`; `checks (expires_at)`; `checks (status)`.
+  - Test: `matches` jsonb không chứa chữ của bài (chỉ số / chỉ mục / trang).
+  - Cột thêm so với ARCHITECTURE 7: `error_detail`, `file_name`, `params_sha256`, `pipeline_version`, `created_at`, `finished_at`, `verbatim_coverage`, `near_verbatim_coverage`, `given_up_at`, `last_error` (theo D4, D11, D7, D1).
+- **M4-Q2. Kho trước khi có M3: duyệt TẠM.** Worker nạp `InMemoryRetriever` khi khởi động, từ cache index của thư mục `Settings.corpus.dir` (như `make demo`), sau Protocol `CandidateRetriever` sẵn có; M3 thay bằng `PostgresFingerprintRetriever` mà không đổi API. Hệ quả:
+  - `/v1/documents*` trả `501 NOT_IMPLEMENTED` tới M3 (có trong contract `0.2.0`);
+  - `sources[]` (D6): kiểm theo danh sách mã trong config (`thesis`, `paper`, `textbook`; mã lạ → `400 UNKNOWN_SOURCE`), mọi mã trỏ về cùng một kho, **chưa lọc tới M3** (ghi ở API-v0.md D6 và mô tả `sources` của contract);
+  - `exclude_external_ids[]` so với mã tài liệu của kho trong RAM;
+  - thư mục kết quả và thư mục upload tạm phải nằm **ngoài** `corpus.dir` và ngược lại (kiểm khi khởi động + unit test): bài nộp không bao giờ lọt vào kho, dọn TTL không bao giờ xóa file kho;
+  - `highlight.pdf` là bản sao bài nộp (toàn văn), chịu `RESULT_TTL` như `report.pdf`;
+  - RAM: mỗi tiến trình con của worker giữ một `InMemoryRetriever` riêng, nên RAM ≈ concurrency × cỡ chỉ mục; `max_tasks_per_child` (T8) làm tiến trình con mới nạp lại kho. Số đo RAM / worker ghi ở `docs/findings/` khi làm T1 (chưa đo).
+- **M4-Q3. Dependency: duyệt.** `python-multipart` và `httpx` vào dependency **runtime** (cùng FastAPI, Uvicorn, SQLAlchemy 2, Alembic, psycopg 3, Celery, Redis của ARCHITECTURE 9). Webhook gửi bằng `httpx`, `follow_redirects=False`, timeout lấy từ `Settings.webhook.timeout_s`.
+- **M4-Q4. API giả: bỏ "Sau demo" 3(b).** T1 kèm hướng dẫn `make up` + `curl` mẫu cho bên .NET. Mục M6 gỡ các việc đã kéo về M4, chỉ còn Flower.
 
 ### Task (mỗi task: commit riêng, `make lint type test` xanh; task có `integration` thì thêm `make test-int` xanh)
 
@@ -546,14 +550,14 @@ Dữ liệu test của M4 chỉ là PDF tổng hợp sinh từ `tests/fixtures/`
 
 - [ ] **T0. Khung.**
   - Việc:
-    - thêm dependency (sau M4-Q3);
-    - `Settings.api` (`api_key` để seed client dev, `public_base_url`), `Settings.corpus.dir`;
+    - thêm dependency (M4-Q3): FastAPI, Uvicorn, SQLAlchemy 2, Alembic, psycopg 3, Celery, Redis, `python-multipart`, `httpx` (runtime);
+    - `Settings.api` (`api_key` để seed client dev, `public_base_url`), `Settings.corpus.dir`; kiểm khi khởi động: thư mục kết quả / upload tạm nằm ngoài `corpus.dir` và ngược lại (M4-Q2);
     - `Settings.webhook`: thêm `timeout_s` 10, `retry_backoff_s` 60/300/1800/7200/21600/86400 (hiện thiếu 6 h, 24 h), `max_clock_skew_s` 300;
-    - app FastAPI, `/v1/health`, Celery app, Alembic `0001` (sau M4-Q1), CLI `add-client`;
-    - `make up` chạy được `api` + `worker`.
+    - app FastAPI, `/v1/health`, Celery app, Alembic `0001` (M4-Q1: unique `(client_id, request_id)`, `params_sha256`, `status` text + `CHECK`, index), CLI `add-client`;
+    - `make up` chạy được `api` + `worker` (bỏ profile `app` khỏi hai service này).
   - Xong khi:
-    - `GET /v1/health` trả `200` với `api_version` = `0.1.0` và `pipeline_version` = `m2.11`;
-    - `alembic upgrade head` rồi `downgrade base` chạy được trên DB trống (`integration`);
+    - `GET /v1/health` trả `200` với `api_version` = `0.2.0` (hằng số trong code, unit test so với `info.version` của `openapi-v0.json`) và `pipeline_version` = `m2.11`;
+    - `alembic upgrade head` rồi `downgrade base` chạy được trên DB trống do test tự tạo / xóa, không đụng DB dev (`integration`);
     - unit test ghim giá trị TTL / timeout / retry / lệch giờ trong mô tả của `openapi-v0.json` với mặc định của config (đổi config mà quên contract thì test đỏ).
 - [ ] **T1. Luồng end-to-end tối thiểu** (chạy được đầu tiên).
   - Việc:
@@ -561,7 +565,9 @@ Dữ liệu test của M4 chỉ là PDF tổng hợp sinh từ `tests/fixtures/`
     - task `check`: trích xuất → so với kho → `report.pdf` + `highlight.pdf` → xóa PDF bài nộp → `check_results` + `outbox_events` trong một transaction;
     - task `webhook`: gửi `check.completed` có chữ ký, **một lần**;
     - `GET .../report.pdf`, `GET .../highlight.pdf`;
-    - bộ dữ liệu thử chữ ký D8 (`docs/api/webhook-test-vector.json`: secret, timestamp, body, chữ ký đúng) cho bên .NET.
+    - bộ dữ liệu thử chữ ký D8 (`docs/api/webhook-test-vector.json`: secret, timestamp, body, chữ ký đúng) cho bên .NET;
+    - hướng dẫn cho bên .NET: `make up` + `curl` mẫu (nộp, xem trạng thái, tải file) (M4-Q4);
+    - đo RAM / worker với kho mẫu, ghi `docs/findings/` (M4-Q2).
   - Xong khi (test `integration` trên compose: api, worker, postgres, redis, và một receiver webhook trong mạng compose):
     - có key → `202` + `chk_<ULID>`; không có key → `401`;
     - receiver nhận `check.completed` trong ≤ 60 s. Chữ ký được kiểm bằng code độc lập với `webhook.py`, và cùng code đó cho đúng chữ ký của bộ dữ liệu thử;
@@ -602,6 +608,7 @@ Dữ liệu test của M4 chỉ là PDF tổng hợp sinh từ `tests/fixtures/`
 
 - `/v1/documents*` thật, lọc theo `sources[]`: M3.
 - Flower: M6.
+- `sources[]` lọc thật (D6): M3.
 - Ẩn danh nguồn `private` (D12): M5.
 
 Ánh xạ việc cũ của M4: FastAPI + upload → T1, T2; `summary` → T4; `error_detail` → T5; `request_id` → T3; Celery → T1, T8; `Storage` → T1; `openapi.json` → T9; tên file có dấu → T2. Từ M6 kéo về: HMAC (T1), retry (T6), dọn theo TTL (T7), `/v1/health` (T0, T10).
@@ -619,9 +626,8 @@ Dữ liệu test của M4 chỉ là PDF tổng hợp sinh từ `tests/fixtures/`
   - [ ] Ngữ cảnh quanh câu trùng ở cột nguồn; tô từ nguồn theo đúng cửa sổ so khớp (hiện LCS lại với các từ trùng của bài)
 
 ## M6 — Webhook + vận hành (tuần 12)
-- [ ] Outbox cùng transaction, HMAC-SHA256 `timestamp.body`, retry backoff 1m/5m/30m/2h…
-- [ ] Celery beat dọn file theo `RESULT_TTL`, giữ cột số
-- [ ] `/v1/health`, Flower, log có `check_id`
+- [ ] Flower
+- Đã kéo về M4 (M4-Q4, 2026-12-09): outbox + HMAC (T1), retry backoff (T6), dọn theo `RESULT_TTL` (T7), `/v1/health` + log có `check_id` (T0, T10)
 
 ## M7 — Cứng hóa + chỉnh ngưỡng (tuần 13–14)
 - [ ] Chạy eval với PDF thật, chỉnh k / w / ngưỡng, ghi `docs/findings/eval-v1.md`

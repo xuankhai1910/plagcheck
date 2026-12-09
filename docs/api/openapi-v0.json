@@ -2,8 +2,8 @@
   "openapi": "3.1.0",
   "info": {
     "title": "Swantech Plagiarism Check Service",
-    "version": "0.1.0",
-    "summary": "v0, approved 2026-12-08 (docs/api/API-v0.md D1..D13). RESULT_TTL, webhook retry schedule and signature tolerance are provisional until confirmed by the .NET side.",
+    "version": "0.2.0",
+    "summary": "v0, approved 2026-12-08 (docs/api/API-v0.md D1..D13), 0.2.0 on 2026-12-09 (idempotency per client and on file + parameters; /v1/documents* 501 until the corpus store exists). RESULT_TTL, webhook retry schedule and signature tolerance are provisional until confirmed by the .NET side.",
     "description": "Asynchronous: submit a PDF (202 + check_id), receive a signed webhook when done, then download report.pdf and highlight.pdf. Polling GET /v1/checks/{check_id} is the fallback. Rates are floats 0..1 rounded to 4 decimals. Pages are numbered from 1. Times are RFC 3339 UTC. The checked PDF is never added to the corpus and is deleted once the results are produced."
   },
   "servers": [
@@ -39,7 +39,7 @@
         ],
         "operationId": "createCheck",
         "summary": "Submit a PDF to check",
-        "description": "The file is streamed to disk and validated (magic bytes %PDF-, size, page count, password) before 202. Text-layer problems (SCANNED_PDF, UNREADABLE_TEXT) are found by the worker and reported as a failed check (GET + webhook check.failed), not here. Idempotent on request_id (D1).",
+        "description": "The file is streamed to disk and validated (magic bytes %PDF-, size, page count, password) before 202. Text-layer problems (SCANNED_PDF, UNREADABLE_TEXT) are found by the worker and reported as a failed check (GET + webhook check.failed), not here. Idempotent on (API client, request_id) (D1): the same client sending the same request_id again with the same file (sha256) and the same parameters gets the earlier check back; request_ids of different clients never collide.",
         "requestBody": {
           "required": true,
           "content": {
@@ -67,7 +67,7 @@
             }
           },
           "200": {
-            "description": "Same request_id and same file (sha256) as an earlier call: that check is returned, nothing new is queued (D1).",
+            "description": "Same API client, same request_id, same file (sha256) and same parameters (title, author_name, file_name, sources, exclude_external_ids) as an earlier call: that check is returned, nothing new is queued (D1). Also after RESULT_TTL.",
             "content": {
               "application/json": {
                 "schema": {
@@ -97,7 +97,7 @@
             }
           },
           "409": {
-            "description": "request_id already used with a different file (D1). error_code: REQUEST_ID_CONFLICT.",
+            "description": "request_id already used by this API client with a different file or different parameters (D1). error_code: REQUEST_ID_CONFLICT.",
             "content": {
               "application/json": {
                 "schema": {
@@ -507,6 +507,16 @@
                 }
               }
             }
+          },
+          "501": {
+            "description": "Not implemented yet: the corpus store comes with milestone M3. error_code: NOT_IMPLEMENTED.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
           }
         }
       }
@@ -553,6 +563,16 @@
           },
           "404": {
             "description": "Unknown id (or belongs to another client). error_code: NOT_FOUND.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "501": {
+            "description": "Not implemented yet: the corpus store comes with milestone M3. error_code: NOT_IMPLEMENTED.",
             "content": {
               "application/json": {
                 "schema": {
@@ -631,6 +651,16 @@
                 }
               }
             }
+          },
+          "501": {
+            "description": "Not implemented yet: the corpus store comes with milestone M3. error_code: NOT_IMPLEMENTED.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
           }
         }
       },
@@ -669,6 +699,16 @@
           },
           "404": {
             "description": "Unknown id (or belongs to another client). error_code: NOT_FOUND.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "501": {
+            "description": "Not implemented yet: the corpus store comes with milestone M3. error_code: NOT_IMPLEMENTED.",
             "content": {
               "application/json": {
                 "schema": {
@@ -1014,7 +1054,7 @@
         "properties": {
           "error_code": {
             "type": "string",
-            "description": "An ErrorCode, or a request error: VALIDATION_ERROR, UNAUTHORIZED, NOT_FOUND, NOT_READY, CHECK_FAILED, EXPIRED, REQUEST_ID_CONFLICT, EXTERNAL_ID_CONFLICT, UNKNOWN_SOURCE."
+            "description": "An ErrorCode, or a request error: VALIDATION_ERROR, UNAUTHORIZED, NOT_FOUND, NOT_READY, CHECK_FAILED, EXPIRED, REQUEST_ID_CONFLICT, EXTERNAL_ID_CONFLICT, UNKNOWN_SOURCE, NOT_IMPLEMENTED."
           },
           "message": {
             "type": "string",
@@ -1041,12 +1081,12 @@
             "type": "string",
             "minLength": 1,
             "maxLength": 200,
-            "description": "Client id of this request; idempotency key (D1)."
+            "description": "Client id of this request; idempotency key, unique per API client (D1)."
           },
           "title": {
             "type": "string",
             "maxLength": 500,
-            "description": "Shown in report.pdf section 1."
+            "description": "Shown in report.pdf section 1. Not stored after RESULT_TTL."
           },
           "author_name": {
             "type": "string",
@@ -1056,14 +1096,14 @@
           "file_name": {
             "type": "string",
             "maxLength": 255,
-            "description": "Original file name, UTF-8 (NFC or NFD accepted); defaults to the multipart file name."
+            "description": "Original file name, UTF-8 (NFC or NFD accepted); defaults to the multipart file name. Not stored after RESULT_TTL."
           },
           "sources": {
             "type": "array",
             "items": {
               "type": "string"
             },
-            "description": "Source codes to compare against (e.g. thesis, paper, textbook). Empty or missing: all (D6)."
+            "description": "Source codes to compare against (e.g. thesis, paper, textbook). Empty or missing: all (D6). Until the corpus store exists (M3) codes are validated but every code compares against the whole corpus."
           },
           "exclude_external_ids": {
             "type": "array",

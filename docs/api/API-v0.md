@@ -2,7 +2,7 @@
 
 Contract giữa service và app .NET. File máy đọc: [`openapi-v0.json`](openapi-v0.json) (OpenAPI 3.1, `info.version` = `0.1.0`), để phía .NET sinh client. M4 làm theo contract này (PLAN M4). Nguồn: ARCHITECTURE mục 3.1, 7, 8; định dạng `result.json` của demo (`docs/result-schema.md`).
 
-Trạng thái: **đã duyệt** (chủ dự án, 2026-12-08): D1–D13 theo đề xuất ở mục 3. **D5 (TTL), D7 (retry), D8 (chữ ký webhook) là TẠM, chờ bên .NET xác nhận.** Ở phía service, các giá trị này chỉ nằm trong `config.py` (`Settings.retention`, `Settings.webhook`): đổi giá trị chỉ cần sửa config. Contract vẫn ghi các giá trị này trong mô tả webhook, nên đổi giá trị thì phải tăng số cuối của version và thêm một dòng changelog (mục 4); một unit test ghim mô tả với giá trị mặc định của config để không lệch mà không ai biết.
+Trạng thái: **đã duyệt** (chủ dự án, 2026-12-08): D1–D13 theo đề xuất ở mục 3. **`0.2.0` (2026-12-09)**: D1 sửa theo M4-Q1, `/v1/documents*` trả `501` tới M3 (changelog mục 4). **D5 (TTL), D7 (retry), D8 (chữ ký webhook) là TẠM, chờ bên .NET xác nhận.** Ở phía service, các giá trị này chỉ nằm trong `config.py` (`Settings.retention`, `Settings.webhook`): đổi giá trị chỉ cần sửa config. Contract vẫn ghi các giá trị này trong mô tả webhook, nên đổi giá trị thì phải tăng số cuối của version và thêm một dòng changelog (mục 4); một unit test ghim mô tả với giá trị mặc định của config để không lệch mà không ai biết.
 
 ## 1. Tóm tắt
 
@@ -55,15 +55,15 @@ Cột "Đề xuất" là quyết định đã duyệt. D5, D7, D8: TẠM, chờ 
 
 | # | Câu hỏi | Đề xuất (đã duyệt 2026-12-08) |
 |---|---|---|
-| D1 | Gửi lại cùng `request_id` thì sao? | Cùng file (sha256) → `200` trả lại check cũ, không tạo job mới. Khác file → `409 REQUEST_ID_CONFLICT`. Không có hạn, `request_id` unique mãi mãi (theo cột `checks.request_id` unique) |
+| D1 | Gửi lại cùng `request_id` thì sao? | **Sửa ở `0.2.0` (M4-Q1, 2026-12-09):** `request_id` unique theo từng API client (`(client_id, request_id)`), hai client không đụng nhau. Cùng client, cùng file (sha256) **và** cùng tham số (`title`, `author_name`, `file_name`, `sources`, `exclude_external_ids`) → `200` trả lại check cũ, không tạo job mới. Khác file hoặc khác tham số → `409 REQUEST_ID_CONFLICT`. Không có hạn, kể cả sau `RESULT_TTL` (so bằng hash của tham số, không so bản rõ đã bị xóa). Bản `0.1.0`: unique toàn bảng, chỉ so file |
 | D2 ⚠ | Lỗi nào trả ngay lúc nộp, lỗi nào trả sau? Thêm mã `NOT_PDF`? | Ngay lúc nộp (ARCHITECTURE 3.1): `413 TOO_LARGE`, `415 NOT_PDF` (**mã mới**, danh sách cũ không có), `422 ENCRYPTED_PDF`. Không tạo check. `SCANNED_PDF`, `UNREADABLE_TEXT`, `INTERNAL` do worker phát hiện → check `failed` + webhook `check.failed` |
 | D3 ⚠ | Có thêm `GET /v1/checks/{id}/result` (JSON chi tiết, có `number` / `color`) không? Có chứa văn bản câu không? | Thêm, vì UI Angular cần bảng nguồn / danh sách đoạn mà không phải đọc PDF. **Không** có văn bản câu ở v0 (chỉ trang, chỉ số câu, sim): văn bản nằm trong report.pdf, nguồn `private` không bị lộ qua JSON. Xóa cùng file khi hết TTL |
 | D4 | Dạng `error_detail` như mục 2 được không? | Như mục 2. `ratios` chỉ là thông tin chẩn đoán, có thể thêm khóa sau mà không tăng version lớn |
 | D5 | `RESULT_TTL` 7 ngày, tính từ `finished_at`, đủ cho .NET tải file? | 7 ngày, `410` sau hạn. Cần phía .NET xác nhận (ARCHITECTURE 11 còn mở) |
-| D6 | `sources[]` khi nộp nghĩa là gì? | Mã của bảng `sources` (`thesis`, `paper`, `textbook`); rỗng = so với tất cả. Mã lạ → `400 UNKNOWN_SOURCE` |
+| D6 | `sources[]` khi nộp nghĩa là gì? | Mã của bảng `sources` (`thesis`, `paper`, `textbook`); rỗng = so với tất cả. Mã lạ → `400 UNKNOWN_SOURCE`. **Tới M3 chưa lọc** (M4-Q2, 2026-12-09): mã được kiểm theo danh sách trong config, nhưng mọi mã đều so với toàn bộ kho, vì chưa có bảng `sources` |
 | D7 | Lịch retry webhook, timeout | Timeout 10 s; retry sau 1 phút, 5 phút, 30 phút, 2 giờ, 6 giờ, 24 giờ rồi bỏ (ARCHITECTURE: "1m/5m/30m/2h…", 2 mốc cuối là đề xuất). Giao ít nhất một lần, .NET khử trùng theo `event_id` |
 | D8 | Chữ ký: `X-Timestamp` dạng gì? | Unix giây (số nguyên); chữ ký = `sha256=` + hex HMAC-SHA256(secret, `X-Timestamp` + `.` + body thô). Lệch > 300 s thì .NET từ chối. M6 sẽ kèm bộ dữ liệu thử (secret, timestamp, body, chữ ký đúng) cho phía .NET |
-| D9 | API giả có cần `/v1/documents` không? | API giả chỉ phục vụ 3 ca demo cho `/v1/checks*` và webhook; `/v1/documents*` trả `501` kèm `error_code: NOT_IMPLEMENTED` (chỉ ở API giả) |
+| D9 | API giả có cần `/v1/documents` không? | API giả chỉ phục vụ 3 ca demo cho `/v1/checks*` và webhook; `/v1/documents*` trả `501` kèm `error_code: NOT_IMPLEMENTED` (chỉ ở API giả). **Thay ở `0.2.0`** (M4-Q4, 2026-12-09): bỏ API giả; API thật của M4 trả `501 NOT_IMPLEMENTED` ở `/v1/documents*` tới M3 (có trong contract) |
 | D10 | Chính sách phiên bản (mục 4) | Như mục 4 |
 | D11 ⚠ | Thêm vào `summary` / `Check`: `verbatim_coverage`, `near_verbatim_coverage`, `pipeline_version`, `file_name` khi nộp | Thêm (report đã tách nguyên văn / gần nguyên văn; `pipeline_version` để đối soát khi engine đổi). Đều là trường thêm, không đổi trường cũ |
 | D12 | Nguồn `private` hiện ra sao trong JSON? | `source_ref` = nhãn mờ (`internal-12`), `display_name` = "Tài liệu nội bộ #12" (+ năm, khoa nếu cho phép), không trả `external_id` thật. Nguồn `public` trả `external_id` + tiêu đề. Cách đánh số `#12` chốt ở M5 |
@@ -81,5 +81,6 @@ Cột "Đề xuất" là quyết định đã duyệt. D5, D7, D8: TẠM, chờ 
 
 | Version | Ngày | Thay đổi |
 |---|---|---|
+| 0.2.0 | 2026-12-09 | M4-Q1: idempotent theo `(client, request_id)`, cùng file **và** cùng tham số mới trả `200`; khác tham số → `409` (trước chỉ so file: thu hẹp hành vi nên tăng số giữa). `title`, `author_name`, `file_name` không giữ sau `RESULT_TTL`. `/v1/documents*` thêm `501 NOT_IMPLEMENTED` tới M3; `NOT_IMPLEMENTED` vào danh sách mã lỗi. `sources[]` ghi rõ chưa lọc tới M3. Mức tăng `0.2.0` do chủ dự án chọn |
 | 0.1.0 | 2026-12-08 | Chủ dự án duyệt D1–D13 theo đề xuất; D5 (`RESULT_TTL` 7 ngày), D7 (timeout 10 s, retry 1m/5m/30m/2h/6h/24h), D8 (`X-Timestamp` unix giây, lệch ≤ 300 s) là TẠM, chờ bên .NET xác nhận. Không đổi schema so với bản nháp |
 | 0.1.0-draft | 2026-12-08 | Bản nháp đầu: theo ARCHITECTURE 8, thêm `/result` (D3), `NOT_PDF` (D2), `error_detail` (D4), `number` / `color`, `expires_at` / `410`, `verbatim_coverage`, `near_verbatim_coverage`, `pipeline_version` (D11) |
