@@ -84,6 +84,10 @@ ignore_missing_imports = true
 follow_imports = "skip"
 
 [[tool.mypy.overrides]]
+module = ["plagcheck.service.worker.tasks"]  # @app.task / signal decorators are untyped
+disallow_untyped_decorators = false
+
+[[tool.mypy.overrides]]
 module = ["weasyprint.*"]  # report rendering (report/report_pdf.py); ships no type information
 ignore_missing_imports = true
 

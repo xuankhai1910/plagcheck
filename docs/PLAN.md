@@ -559,7 +559,7 @@ Dữ liệu test của M4 chỉ là PDF tổng hợp sinh từ `tests/fixtures/`
     - `GET /v1/health` trả `200` với `api_version` = `0.2.x` (hằng số trong code, unit test so với `info.version` của `openapi-v0.json`) và `pipeline_version` = `m2.11`;
     - `alembic upgrade head` rồi `downgrade base` chạy được trên DB trống do test tự tạo / xóa, không đụng DB dev (`integration`);
     - unit test ghim giá trị TTL / timeout / retry / lệch giờ trong mô tả của `openapi-v0.json` với mặc định của config (đổi config mà quên contract thì test đỏ).
-- [ ] **T1. Luồng end-to-end tối thiểu** (chạy được đầu tiên).
+- [x] **T1. Luồng end-to-end tối thiểu** (chạy được đầu tiên). Xong 2026-12-09: `make test-int` tự đủ (project `plagcheck-int`, kho tổng hợp A/B + `check.pdf`, receiver trong mạng compose), 9 test xanh; test rò chữ đã thử cho đỏ (log một câu của bài → 2 test đỏ). Số đo RAM: findings/worker-ram.md. Hướng dẫn .NET: `docs/api/QUICKSTART-dotnet.md`. Idempotent cơ bản (200 / 409) đã có, test đủ ở T3.
   - Việc:
     - `POST /v1/checks` (`X-API-Key`, ghi stream xuống đĩa, chỉ kiểm `%PDF`) → dòng `checks` `queued` → `202 {check_id}`;
     - task `check`: trích xuất → so với kho → `report.pdf` + `highlight.pdf` → xóa PDF bài nộp → `check_results` + `outbox_events` trong một transaction;

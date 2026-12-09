@@ -15,8 +15,11 @@ x-app: &app
     PLAGCHECK_INFRA__DATABASE_URL: postgresql+psycopg://${POSTGRES_USER:-plagcheck}:${POSTGRES_PASSWORD:-change-me}@postgres:5432/${POSTGRES_DB:-plagcheck}
     PLAGCHECK_INFRA__REDIS_URL: redis://redis:6379/0
     PLAGCHECK_INFRA__STORAGE_DIR: /var/lib/plagcheck
+    PLAGCHECK_CORPUS__DIR: /corpus
   volumes:
     - storage:/var/lib/plagcheck
+    # Corpus until M3 (PLAN M4-Q2): PDFs of CORPUS_HOST_DIR, read-only, indexed by the worker.
+    - ${CORPUS_HOST_DIR:-./storage/corpus}:/corpus:ro
   depends_on:
     postgres:
       condition: service_healthy
@@ -70,7 +73,10 @@ services:
   worker:
     <<: *app
     command: ["celery", "-A", "plagcheck.service.worker.app", "worker",
-              "-Q", "check,ingest,webhook,maintenance", "--prefetch-multiplier=1"]
+              "-Q", "check,ingest,webhook,maintenance", "--prefetch-multiplier=1",
+              "--concurrency=${WORKER_CONCURRENCY:-2}", "--loglevel=INFO"]
+    # --loglevel=INFO: structlog lines of the tasks go through Celery's stdout redirect at INFO
+    # (worker_redirect_stdouts_level); the default WARNING level would drop them.
     # make up --wait counts the worker ready only once it answers a ping (a crash-looping worker
     # is "running" between restarts).
     healthcheck:

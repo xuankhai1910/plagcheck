@@ -1,0 +1,7 @@
+{
+  "description": "Webhook signature test vector (contract D8). Signature = 'sha256=' + lowercase hex HMAC-SHA256(key = UTF-8 bytes of secret, message = ASCII X-Timestamp + '.' + raw body bytes). body is the exact raw HTTP body (UTF-8, no added whitespace or newline). A verifier must accept 'signature' for these inputs and reject it if any byte of body changes. The clock-skew check (|now - timestamp| <= 300 s) must be disabled for this vector.",
+  "secret": "whsec_test_8f3c2a91d6e04b7f",
+  "timestamp": "1796810400",
+  "body": "{\"event_id\":\"evt_01JF00000000000000000000AA\",\"type\":\"check.completed\",\"created_at\":\"2026-12-09T10:00:00Z\",\"api_version\":\"0.2.1\",\"check_id\":\"chk_01JF00000000000000000000BB\",\"request_id\":\"dotnet-req-123\",\"summary\":{\"word_coverage\":0.124,\"sentence_ratio\":0.081,\"level\":\"medium\",\"matched_sources\":5,\"documents_compared\":8421,\"pages_without_text\":2,\"extractor\":\"pdfplumber\",\"verbatim_coverage\":0.1,\"near_verbatim_coverage\":0.024},\"files\":{\"report\":\"/v1/checks/chk_01JF00000000000000000000BB/report.pdf\",\"highlight\":\"/v1/checks/chk_01JF00000000000000000000BB/highlight.pdf\"},\"expires_at\":\"2026-12-16T10:00:00Z\"}",
+  "signature": "sha256=4f13f1c54cc7513eea7dc03bb76e5983d91ee84ecf3e62aa97ac65d4848b826f"
+}

@@ -62,18 +62,37 @@ def _write(path: Path, blocks: list[Block], fonts: dict[str, str]) -> Path:
     return path
 
 
-def build_report_case(out: Path, settings: Settings) -> ReportCase:
+def write_case_pdfs(corpus_dir: Path, check_dir: Path) -> tuple[Path, Path, Path]:
+    """Corpus sources ``A.pdf``, ``B.pdf`` into ``corpus_dir`` and ``check.pdf`` into
+    ``check_dir``."""
     fonts = register_fonts()
-    a = _write(out / "A.pdf", [*CHAPTER_1, PageBreak(), *CHAPTER_2], fonts)
-    b = _write(out / "B.pdf", list(CHAPTER_3), fonts)
+    corpus_dir.mkdir(parents=True, exist_ok=True)
+    check_dir.mkdir(parents=True, exist_ok=True)
+    a = _write(corpus_dir / "A.pdf", [*CHAPTER_1, PageBreak(), *CHAPTER_2], fonts)
+    b = _write(corpus_dir / "B.pdf", list(CHAPTER_3), fonts)
     # chapter 1 holds "hoà", the ligature "ﬁle" and the hyphen-broken "rela- tional"
     ch1 = [p for p in CHAPTER_1 if isinstance(p, Para | Lines)]
     ch3 = [p for p in CHAPTER_3 if isinstance(p, Para)]
     check = _write(
-        out / "check.pdf",
+        check_dir / "check.pdf",
         [OWN[0], *ch1, OWN[1], PageBreak(), *ch3[:2], OWN[2]],
         fonts,
     )
+    return a, b, check
+
+
+def check_texts() -> list[str]:
+    """Paragraph texts of check.pdf (to prove none of it leaks into logs or the database)."""
+    ch1 = [p for p in CHAPTER_1 if isinstance(p, Para | Lines)]
+    ch3 = [p for p in CHAPTER_3 if isinstance(p, Para)]
+    out = []
+    for block in [OWN[0], *ch1, OWN[1], *ch3[:2], OWN[2]]:
+        out.append(block.text if isinstance(block, Para) else " ".join(block.lines))
+    return out
+
+
+def build_report_case(out: Path, settings: Settings) -> ReportCase:
+    a, b, check = write_case_pdfs(out, out)
     corpus = {i: index_pdf(p, i, settings) for i, p in (("A", a), ("B", b))}
     doc, layout = index_pdf_with_layout(check, "Q", settings)
     result = check_document(doc, InMemoryRetriever(corpus.values(), settings.retrieval), settings)

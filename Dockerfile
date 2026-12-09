@@ -25,7 +25,11 @@ RUN apt-get update \
 
 COPY --from=ghcr.io/astral-sh/uv:0.13.12 /uv /uvx /bin/
 
-RUN useradd --create-home --uid 10001 app
+RUN useradd --create-home --uid 10001 app \
+ && mkdir -p /var/lib/plagcheck \
+ && chown app:app /var/lib/plagcheck
+# /var/lib/plagcheck: the storage volume (uploads, results, index cache); a new named volume
+# copies this ownership, so the non-root app user can write it.
 WORKDIR /app
 
 

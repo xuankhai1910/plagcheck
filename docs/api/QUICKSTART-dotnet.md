@@ -1,0 +1,75 @@
+# Chạy thử service cho bên .NET (M4 T1)
+
+Hướng dẫn gọi thử API thật trên máy dev, thay cho API giả đã bỏ (PLAN M4-Q4). Contract: [`openapi-v0.json`](openapi-v0.json) (`0.2.1`), giải thích ở [`API-v0.md`](API-v0.md).
+
+Đã chạy được ở T1: nộp bài, nhận webhook `check.completed` có chữ ký, tải `report.pdf` / `highlight.pdf`. Chưa có: `GET /v1/checks/{id}` và `/result` (T4), lỗi upload chi tiết (T2), retry webhook (T6), dọn theo TTL (T7). `/v1/documents*` trả `501` tới M3.
+
+## 1. Khởi động
+
+Cần Docker (Docker Desktop trên Windows), GNU make và `uv` (xem DECISIONS 2026-12-03).
+
+```sh
+cp .env.example .env      # sửa CORPUS_HOST_DIR nếu cần
+make up                   # build image, postgres + redis, migrate, api + worker
+curl http://localhost:8000/v1/health
+# {"status":"ok","api_version":"0.2.1","pipeline_version":"m2.11"}
+```
+
+Kho so sánh (tới M3) là các file PDF trong thư mục `CORPUS_HOST_DIR` (mặc định `./storage/corpus`), mount chỉ đọc vào worker. Worker index kho **một lần khi khởi động** (lần đầu có thể mất vài phút; có cache). Thêm / bớt PDF thì chạy lại `make up`.
+
+## 2. Tạo API client
+
+```sh
+docker compose exec api python -m plagcheck.cli add-client dotnet \
+  --webhook-url http://host.docker.internal:5000/webhooks/plagcheck
+# client_id: 1
+# api_key: <in một lần, chỉ lưu hash>
+# webhook_secret: <in một lần, dùng để kiểm chữ ký>
+```
+
+`host.docker.internal` là máy host nhìn từ container (Docker Desktop). Truyền `--api-key` / `--webhook-secret` nếu muốn tự đặt giá trị.
+
+## 3. Nộp bài
+
+```sh
+curl -X POST http://localhost:8000/v1/checks \
+  -H "X-API-Key: $API_KEY" \
+  -F "request_id=dotnet-req-123" \
+  -F "title=Xây dựng hệ thống quản lý thư viện" \
+  -F "author_name=Nguyễn Văn A" \
+  -F "sources=thesis" -F "sources=paper" \
+  -F "file=@bai-nop.pdf;type=application/pdf"
+# 202 {"check_id":"chk_01J…","request_id":"dotnet-req-123","status":"queued"}
+```
+
+- Gửi lại cùng `request_id`, cùng file và cùng tham số → `200` cùng `check_id`. Khác file hoặc khác tham số → `409 REQUEST_ID_CONFLICT` (D1; `file_name` không được so).
+- Thiếu / sai key → `401 UNAUTHORIZED`. Không phải PDF → `415 NOT_PDF`. Mã nguồn lạ trong `sources` → `400 UNKNOWN_SOURCE`.
+- Lỗi luôn có dạng `{"error_code", "message", "error_detail"}`.
+
+## 4. Nhận webhook
+
+Khi xong, worker `POST` tới `webhook_url` body JSON `check.completed` (có `summary`, `files`, `expires_at`), header:
+
+```
+X-Timestamp: 1796810400
+X-Signature: sha256=<hex HMAC-SHA256(webhook_secret, X-Timestamp + "." + body thô)>
+```
+
+Kiểm chữ ký trên **byte thô** của body (không parse rồi serialize lại), từ chối khi lệch giờ > 300 s, khử trùng theo `event_id`. Bộ dữ liệu thử: [`webhook-test-vector.json`](webhook-test-vector.json) (secret, timestamp, body, chữ ký đúng).
+
+Ở T1 webhook chỉ gửi **một lần** (retry: T6). Trong lúc chưa có T4, nếu không nhận được webhook thì hỏi file trực tiếp (mục 5): `409 NOT_READY` nghĩa là chưa xong.
+
+## 5. Tải kết quả
+
+```sh
+curl -H "X-API-Key: $API_KEY" -o report.pdf    http://localhost:8000/v1/checks/$CHECK_ID/report.pdf
+curl -H "X-API-Key: $API_KEY" -o highlight.pdf http://localhost:8000/v1/checks/$CHECK_ID/highlight.pdf
+```
+
+`200` PDF; `409 NOT_READY` (chưa xong) / `CHECK_FAILED`; `404` (id lạ hoặc của client khác); `410 EXPIRED` sau `expires_at` (mặc định 7 ngày). `highlight.pdf` chứa toàn văn bài nộp: phía .NET cần phân quyền người tải.
+
+## 6. Dừng
+
+```sh
+make down
+```

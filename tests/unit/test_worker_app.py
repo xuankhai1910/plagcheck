@@ -15,3 +15,10 @@ def test_four_queues_check_by_default() -> None:
     assert celery.conf.task_default_queue == "check"
     assert celery.conf.worker_prefetch_multiplier == 1
     assert celery.conf.broker_url == Settings(_env_file=None).infra.redis_url
+
+
+def test_tasks_are_routed_to_their_queue() -> None:
+    celery = create_celery(Settings(_env_file=None))
+    assert celery.conf.task_routes["plagcheck.check"]["queue"] == "check"
+    assert celery.conf.task_routes["plagcheck.webhook"]["queue"] == "webhook"
+    assert celery.conf.worker_redirect_stdouts_level == "INFO"

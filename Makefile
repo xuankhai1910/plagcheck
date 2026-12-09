@@ -23,7 +23,7 @@ SEED_ARG = $(if $(SEED),--seed $(SEED))
 
 CORPUS ?= data/samples
 
-.PHONY: install image quick lint fmt type test cov test-docker test-int check check-local char-scan cross-check cross-check-labels plag-set eval-plag eval-plag-labels remap-labels demo up down migrate fixtures spike gate-check zone-ranges code-diff page-gate
+.PHONY: install image quick lint fmt type test cov test-docker test-int test-int-down check check-local char-scan cross-check cross-check-labels plag-set eval-plag eval-plag-labels remap-labels demo up down migrate fixtures spike gate-check zone-ranges code-diff page-gate
 
 install:
 	$(UV) sync
@@ -68,9 +68,29 @@ cov:
 test-docker: $(DEV_STAMP)
 	$(IN_DOCKER) pytest -q -n auto -m "not integration" -p no:cacheprovider
 
-# Needs `make up` first: talks to postgres/redis published on localhost.
+# Self-contained (PLAN M4 T1): its own compose project `plagcheck-int` on other host ports, with
+# a synthetic corpus (storage/int, invented text) and a webhook receiver; the dev stack of
+# `make up` is not touched. Left running afterwards for inspection: make test-int-down.
+INT_COMPOSE = $(COMPOSE) -p plagcheck-int -f docker-compose.yml -f tests/integration/compose.int.yml
+INT_DIR = storage/int
+test-int test-int-down: export POSTGRES_PORT := 55433
+test-int test-int-down: export REDIS_PORT := 56380
+test-int test-int-down: export API_PORT := 18000
+test-int test-int-down: export RECEIVER_PORT := 18080
+test-int test-int-down: export CORPUS_HOST_DIR := ./$(INT_DIR)/corpus
+test-int: export PLAGCHECK_INFRA__DATABASE_URL := postgresql+psycopg://plagcheck:change-me@localhost:55433/plagcheck
+test-int: export PLAGCHECK_INFRA__REDIS_URL := redis://localhost:56380/0
+test-int: export INT_DIR := $(INT_DIR)
 test-int:
+	$(UV) run python -m tests.integration.make_int_set $(INT_DIR)
+	$(INT_COMPOSE) build api
+	$(INT_COMPOSE) up -d --wait postgres redis receiver
+	$(INT_COMPOSE) run --rm --no-deps api alembic upgrade head
+	$(INT_COMPOSE) up -d --wait --force-recreate api worker
 	$(UV) run pytest -m integration
+
+test-int-down:
+	$(INT_COMPOSE) down -v
 
 # Without FILE: lint + type + test. With FILE (task for the demo UI, 2026-12-07): check FILE
 # against the 22-sample corpus of make demo (eval/check_live.py), write result.json, report.pdf
