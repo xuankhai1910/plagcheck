@@ -10,6 +10,9 @@ Cần Docker (Docker Desktop trên Windows), GNU make và `uv` (xem DECISIONS 20
 
 ```sh
 cp .env.example .env      # sửa CORPUS_HOST_DIR nếu cần
+# Một lần, nếu đã chạy make up trước T1 (2026-12-09): volume storage cũ thuộc root, user app của
+# image không ghi được. Xóa để Docker tạo lại đúng quyền (mất file kết quả cũ, không mất DB):
+#   docker compose down && docker volume rm plagcheck_storage
 make up                   # build image, postgres + redis, migrate, api + worker
 curl http://localhost:8000/v1/health
 # {"status":"ok","api_version":"0.2.1","pipeline_version":"m2.11"}

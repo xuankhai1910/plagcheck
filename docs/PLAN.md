@@ -594,6 +594,11 @@ Dữ liệu test của M4 chỉ là PDF tổng hợp sinh từ `tests/fixtures/`
 - [ ] **T5. Nhánh lỗi (D4).**
   - `SCANNED_PDF`, `UNREADABLE_TEXT` (fixture có sẵn), `INTERNAL` (lỗi bất ngờ, quá time limit) → `failed` + `error_detail` + `check.failed`.
   - Xong khi: mỗi mã có test `integration`; `error_detail` đúng dạng D4; không có văn bản bài trong `error_detail` / log.
+  - **Sweeper** (chủ dự án, 2026-12-09; task `maintenance` chạy định kỳ bằng beat, ngưỡng trong config):
+    - check `queued` quá `sweeper.requeue_after` (N phút) → đẩy lại job (an toàn khi chạy hai lần: task bỏ qua check không còn `queued`);
+    - check `extracting` / `matching` / `rendering` quá time limit của task check → `failed` `INTERNAL` + `check.failed` + xóa file bài nộp và thư mục kết quả của nó;
+    - file trong `uploads/` và thư mục trong `storage/checks/` không ứng với dòng DB hợp lệ (không có dòng, hoặc dòng `failed` / hết hạn) và cũ hơn `sweeper.orphan_after` (X phút) → xóa.
+    - Xong khi (test `integration`, ngưỡng ngắn qua env): check `queued` không có job → được chạy xong; check kẹt `rendering` → `failed INTERNAL`, file bài nộp và kết quả bị xóa, có `check.failed`; một `highlight.pdf` mồ côi (thư mục kết quả không có dòng DB) bị xóa sau `orphan_after`, còn thư mục của check `done` chưa hết hạn thì giữ nguyên; file mới hơn `orphan_after` không bị đụng (upload đang ghi).
 - [ ] **T6. Retry webhook (D7).** Outbox: timeout, lịch retry, bỏ sau mốc cuối, giao ít nhất một lần.
   - Xong khi: receiver trả `500` hai lần rồi `200` → nhận đủ, `attempts` = 3, các mốc theo config (test đặt backoff ngắn qua env); receiver luôn lỗi → `given_up_at` có giá trị; `event_id` giữ nguyên giữa các lần.
 - [ ] **T7. TTL (D5).** Celery beat dọn file theo `retention.result_ttl`, giữ cột số.
