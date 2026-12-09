@@ -187,3 +187,13 @@ def test_defaults_keep_corpus_apart() -> None:
     s = make()
     assert not s.infra.checks_dir.resolve().is_relative_to(s.corpus.dir.resolve())
     assert not s.corpus.dir.resolve().is_relative_to(s.infra.uploads_dir.resolve())
+
+
+def test_corpus_dir_default_is_for_dev_only(tmp_path: Path) -> None:
+    assert make().infra.environment == "dev"
+    with pytest.raises(ValidationError, match=r"PLAGCHECK_CORPUS__DIR"):
+        make(PLAGCHECK_INFRA__ENVIRONMENT="production")
+    s = make(PLAGCHECK_INFRA__ENVIRONMENT="production", PLAGCHECK_CORPUS__DIR=str(tmp_path))
+    assert s.corpus.dir == tmp_path
+    # Setting the dev default explicitly is fine too: what matters is that someone chose it.
+    make(PLAGCHECK_INFRA__ENVIRONMENT="production", PLAGCHECK_CORPUS__DIR="data/samples")

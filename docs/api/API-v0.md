@@ -55,7 +55,7 @@ Cột "Đề xuất" là quyết định đã duyệt. D5, D7, D8: TẠM, chờ 
 
 | # | Câu hỏi | Đề xuất (đã duyệt 2026-12-08) |
 |---|---|---|
-| D1 | Gửi lại cùng `request_id` thì sao? | **Sửa ở `0.2.0` (M4-Q1, 2026-12-09):** `request_id` unique theo từng API client (`(client_id, request_id)`), hai client không đụng nhau. Cùng client, cùng file (sha256) **và** cùng tham số (`title`, `author_name`, `file_name`, `sources`, `exclude_external_ids`) → `200` trả lại check cũ, không tạo job mới. Khác file hoặc khác tham số → `409 REQUEST_ID_CONFLICT`. Không có hạn, kể cả sau `RESULT_TTL` (so bằng hash của tham số, không so bản rõ đã bị xóa). Bản `0.1.0`: unique toàn bảng, chỉ so file |
+| D1 | Gửi lại cùng `request_id` thì sao? | **Sửa ở `0.2.0` (M4-Q1, 2026-12-09):** `request_id` unique theo từng API client (`(client_id, request_id)`), hai client không đụng nhau. Cùng client, cùng file (sha256) **và** cùng tham số (`title`, `author_name`, `sources`, `exclude_external_ids`; **không** so `file_name`, từ `0.2.1`) → `200` trả lại check cũ, không tạo job mới. Khác file hoặc khác tham số → `409 REQUEST_ID_CONFLICT`. Không có hạn, kể cả sau `RESULT_TTL` (so bằng hash của tham số, không so bản rõ đã bị xóa). Bản `0.1.0`: unique toàn bảng, chỉ so file |
 | D2 ⚠ | Lỗi nào trả ngay lúc nộp, lỗi nào trả sau? Thêm mã `NOT_PDF`? | Ngay lúc nộp (ARCHITECTURE 3.1): `413 TOO_LARGE`, `415 NOT_PDF` (**mã mới**, danh sách cũ không có), `422 ENCRYPTED_PDF`. Không tạo check. `SCANNED_PDF`, `UNREADABLE_TEXT`, `INTERNAL` do worker phát hiện → check `failed` + webhook `check.failed` |
 | D3 ⚠ | Có thêm `GET /v1/checks/{id}/result` (JSON chi tiết, có `number` / `color`) không? Có chứa văn bản câu không? | Thêm, vì UI Angular cần bảng nguồn / danh sách đoạn mà không phải đọc PDF. **Không** có văn bản câu ở v0 (chỉ trang, chỉ số câu, sim): văn bản nằm trong report.pdf, nguồn `private` không bị lộ qua JSON. Xóa cùng file khi hết TTL |
 | D4 | Dạng `error_detail` như mục 2 được không? | Như mục 2. `ratios` chỉ là thông tin chẩn đoán, có thể thêm khóa sau mà không tăng version lớn |
@@ -81,6 +81,7 @@ Cột "Đề xuất" là quyết định đã duyệt. D5, D7, D8: TẠM, chờ 
 
 | Version | Ngày | Thay đổi |
 |---|---|---|
+| 0.2.1 | 2026-12-09 | Idempotent không so `file_name` (file đã có sha256; tên multipart dễ lệch giữa các client). Chỉ đổi mô tả `200` |
 | 0.2.0 | 2026-12-09 | M4-Q1: idempotent theo `(client, request_id)`, cùng file **và** cùng tham số mới trả `200`; khác tham số → `409` (trước chỉ so file: thu hẹp hành vi nên tăng số giữa). `title`, `author_name`, `file_name` không giữ sau `RESULT_TTL`. `/v1/documents*` thêm `501 NOT_IMPLEMENTED` tới M3; `NOT_IMPLEMENTED` vào danh sách mã lỗi. `sources[]` ghi rõ chưa lọc tới M3. Mức tăng `0.2.0` do chủ dự án chọn |
 | 0.1.0 | 2026-12-08 | Chủ dự án duyệt D1–D13 theo đề xuất; D5 (`RESULT_TTL` 7 ngày), D7 (timeout 10 s, retry 1m/5m/30m/2h/6h/24h), D8 (`X-Timestamp` unix giây, lệch ≤ 300 s) là TẠM, chờ bên .NET xác nhận. Không đổi schema so với bản nháp |
 | 0.1.0-draft | 2026-12-08 | Bản nháp đầu: theo ARCHITECTURE 8, thêm `/result` (D3), `NOT_PDF` (D2), `error_detail` (D4), `number` / `color`, `expires_at` / `410`, `verbatim_coverage`, `near_verbatim_coverage`, `pipeline_version` (D11) |

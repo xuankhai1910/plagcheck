@@ -2,8 +2,8 @@
   "openapi": "3.1.0",
   "info": {
     "title": "Swantech Plagiarism Check Service",
-    "version": "0.2.0",
-    "summary": "v0, approved 2026-12-08 (docs/api/API-v0.md D1..D13), 0.2.0 on 2026-12-09 (idempotency per client and on file + parameters; /v1/documents* 501 until the corpus store exists). RESULT_TTL, webhook retry schedule and signature tolerance are provisional until confirmed by the .NET side.",
+    "version": "0.2.1",
+    "summary": "v0, approved 2026-12-08 (docs/api/API-v0.md D1..D13), 0.2.x on 2026-12-09 (idempotency per client and on file + parameters; /v1/documents* 501 until the corpus store exists). RESULT_TTL, webhook retry schedule and signature tolerance are provisional until confirmed by the .NET side.",
     "description": "Asynchronous: submit a PDF (202 + check_id), receive a signed webhook when done, then download report.pdf and highlight.pdf. Polling GET /v1/checks/{check_id} is the fallback. Rates are floats 0..1 rounded to 4 decimals. Pages are numbered from 1. Times are RFC 3339 UTC. The checked PDF is never added to the corpus and is deleted once the results are produced."
   },
   "servers": [
@@ -67,7 +67,7 @@
             }
           },
           "200": {
-            "description": "Same API client, same request_id, same file (sha256) and same parameters (title, author_name, file_name, sources, exclude_external_ids) as an earlier call: that check is returned, nothing new is queued (D1). Also after RESULT_TTL.",
+            "description": "Same API client, same request_id, same file (sha256) and same parameters (title, author_name, sources, exclude_external_ids; file_name is not compared) as an earlier call: that check is returned, nothing new is queued (D1). Also after RESULT_TTL.",
             "content": {
               "application/json": {
                 "schema": {

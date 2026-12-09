@@ -8,7 +8,7 @@ from pydantic import BaseModel
 
 # info.version of docs/api/openapi-v0.json; a unit test keeps the two equal (docs/ is not in the
 # runtime image, so the API cannot read the file).
-API_VERSION = "0.2.0"
+API_VERSION = "0.2.1"
 
 
 class Health(BaseModel):

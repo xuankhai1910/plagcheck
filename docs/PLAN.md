@@ -517,7 +517,7 @@ Làm **trước** benchmark của M3.
 
 ## M4 — API + worker (tuần 8–9)
 
-**Trạng thái: kế hoạch duyệt 2026-12-09** (M4-Q1..Q4 kèm sửa, bên dưới). Nhánh `m4-api` tách từ `post-demo` (`01d8a16`). Contract: `docs/api/openapi-v0.json` **`0.2.0`** (D1 sửa theo M4-Q1, `/v1/documents*` `501` tới M3; D5, D7, D8 TẠM chờ bên .NET). Engine đóng băng ở m2.11 (findings/baseline-m2.11.md): M4 không sửa `engine/`.
+**Trạng thái: kế hoạch duyệt 2026-12-09** (M4-Q1..Q4 kèm sửa, bên dưới). Nhánh `m4-api` tách từ `post-demo` (`01d8a16`). Contract: `docs/api/openapi-v0.json` **`0.2.1`** (D1 sửa theo M4-Q1, `/v1/documents*` `501` tới M3; D5, D7, D8 TẠM chờ bên .NET). Engine đóng băng ở m2.11 (findings/baseline-m2.11.md): M4 không sửa `engine/`.
 
 M4 làm **trước** M3 (chủ dự án, 2026-12-08), nên bảng thứ tự "Sau demo" đổi: M4 không còn chờ kho Postgres.
 
@@ -527,7 +527,7 @@ M4 làm **trước** M3 (chủ dự án, 2026-12-08), nên bảng thứ tự "Sa
   - `api_clients`: `id`, `name`, `key_hash` (sha256 của key), `webhook_url`, `webhook_secret` (**lưu đọc lại được**, vì phải dùng để ký), `created_at`.
   - `checks`: `id` (`chk_<ULID>`), `request_id`, `client_id`, `status` (text + `CHECK` trên tập trạng thái), `error_code`, `error_detail` (jsonb), `file_name`, `sha256`, `params_sha256`, `page_count`, `pages_without_text`, `extractor`, `params` (jsonb: `title`, `author_name`, `sources`, `exclude_external_ids`), `corpus_size`, `pipeline_version`, `timings` (jsonb), `created_at`, `finished_at`, `expires_at`.
     - **Unique `(client_id, request_id)`**, không unique `request_id` toàn bảng.
-    - Idempotent "cùng request" = cùng `sha256` file **và** cùng `params_sha256` (sha256 của tham số chuẩn hóa lúc nộp: `title`, `author_name`, `file_name`, `sources`, `exclude_external_ids`); khác một trong hai → `409 REQUEST_ID_CONFLICT`. `params_sha256` không bị xóa khi hết TTL, nên gửi lại sau TTL vẫn ra `200` (chủ dự án chọn, 2026-12-09).
+    - Idempotent "cùng request" = cùng `sha256` file **và** cùng `params_sha256` (sha256 của tham số chuẩn hóa lúc nộp, dạng `p1`: `title`, `author_name`, `sources`, `exclude_external_ids`; không có `file_name`, sửa 2026-12-09); khác một trong hai → `409 REQUEST_ID_CONFLICT`. `params_sha256` không bị xóa khi hết TTL, nên gửi lại sau TTL vẫn ra `200` (chủ dự án chọn, 2026-12-09).
     - Hết TTL: null `author_name`, `title` (trong `params`), `file_name`, cùng `matches`.
   - `check_results`: `check_id`, `word_coverage`, `sentence_ratio`, `verbatim_coverage`, `near_verbatim_coverage`, `level`, `matched_sources`, `summary` (jsonb), `matches` (jsonb, xóa khi hết TTL), `report_path`, `highlight_path`.
   - `outbox_events`: `id` (`evt_<ULID>`), `client_id`, `type`, `payload` (jsonb), `attempts`, `next_attempt_at`, `delivered_at`, `given_up_at`, `last_error` (mã lỗi / HTTP status, không có body).
@@ -548,7 +548,7 @@ M4 làm **trước** M3 (chủ dự án, 2026-12-08), nên bảng thứ tự "Sa
 
 Dữ liệu test của M4 chỉ là PDF tổng hợp sinh từ `tests/fixtures/` (kho + bài nộp), không dùng `data/samples`, để `make test-int` chạy được trên bản checkout sạch (AGENTS 2.6).
 
-- [x] **T0. Khung.** Xong 2026-12-09: `make up` = build image runtime → postgres + redis → `alembic upgrade head` → `api` + `worker`; health `0.2.0` / `m2.11`; unit + `make test-int` (6) + `make test-docker` xanh. Chưa có: test `matches` không chứa chữ (chưa có gì ghi `matches`: T1 / T4).
+- [x] **T0. Khung.** Xong 2026-12-09: `make up` = build image runtime → postgres + redis → `alembic upgrade head` → `api` + `worker`; health `0.2.0` (nay `0.2.1`) / `m2.11`; unit + `make test-int` (6) + `make test-docker` xanh. Chưa có: test `matches` không chứa chữ (chưa có gì ghi `matches`: T1 / T4).
   - Việc:
     - thêm dependency (M4-Q3): FastAPI, Uvicorn, SQLAlchemy 2, Alembic, psycopg 3, Celery, Redis, `python-multipart`, `httpx` (runtime);
     - `Settings.api` (`api_key` để seed client dev, `public_base_url`), `Settings.corpus.dir`; kiểm khi khởi động: thư mục kết quả / upload tạm nằm ngoài `corpus.dir` và ngược lại (M4-Q2);
@@ -556,7 +556,7 @@ Dữ liệu test của M4 chỉ là PDF tổng hợp sinh từ `tests/fixtures/`
     - app FastAPI, `/v1/health`, Celery app, Alembic `0001` (M4-Q1: unique `(client_id, request_id)`, `params_sha256`, `status` text + `CHECK`, index), CLI `add-client`;
     - `make up` chạy được `api` + `worker` (bỏ profile `app` khỏi hai service này).
   - Xong khi:
-    - `GET /v1/health` trả `200` với `api_version` = `0.2.0` (hằng số trong code, unit test so với `info.version` của `openapi-v0.json`) và `pipeline_version` = `m2.11`;
+    - `GET /v1/health` trả `200` với `api_version` = `0.2.x` (hằng số trong code, unit test so với `info.version` của `openapi-v0.json`) và `pipeline_version` = `m2.11`;
     - `alembic upgrade head` rồi `downgrade base` chạy được trên DB trống do test tự tạo / xóa, không đụng DB dev (`integration`);
     - unit test ghim giá trị TTL / timeout / retry / lệch giờ trong mô tả của `openapi-v0.json` với mặc định của config (đổi config mà quên contract thì test đỏ).
 - [ ] **T1. Luồng end-to-end tối thiểu** (chạy được đầu tiên).

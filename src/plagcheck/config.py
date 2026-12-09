@@ -641,7 +641,17 @@ class CorpusSettings(_Group):
     never delete a corpus file.
     """
 
-    dir: Path = Field(Path("data/samples"), description="Folder of corpus PDFs. TẠM until M3.")
+    dir: Path = Field(
+        Path("data/samples"),
+        description="Folder of corpus PDFs. TẠM until M3. The default is for development only: "
+        "outside infra.environment=dev it must be set (PLAGCHECK_CORPUS__DIR).",
+    )
+    source_codes: tuple[str, ...] = Field(
+        ("thesis", "paper", "textbook"),
+        min_length=1,
+        description="Codes accepted in sources[] of a check (D6); every code compares against "
+        "the whole corpus until the sources table of M3. TẠM.",
+    )
 
 
 class EvaluationSettings(_Group):
@@ -662,9 +672,19 @@ class EvaluationSettings(_Group):
     )
 
 
+class Environment(StrEnum):
+    DEV = "dev"
+    PRODUCTION = "production"
+
+
 class InfraSettings(_Group):
     """Connections and paths. Defaults match docker-compose.yml for local development."""
 
+    environment: Environment = Field(
+        Environment.DEV,
+        description="dev allows development defaults (corpus.dir); any other value requires "
+        "them to be set explicitly.",
+    )
     database_url: SecretStr = SecretStr(
         "postgresql+psycopg://plagcheck:change-me@localhost:55432/plagcheck"
     )
@@ -719,6 +739,14 @@ class Settings(BaseSettings):
     @model_validator(mode="after")
     def _corpus_apart(self) -> Self:
         """Check results and uploads live outside the corpus folder, and it outside them."""
+        if (
+            self.infra.environment is not Environment.DEV
+            and "dir" not in self.corpus.model_fields_set
+        ):
+            raise ValueError(
+                f"corpus.dir must be set (PLAGCHECK_CORPUS__DIR) when infra.environment is "
+                f"{self.infra.environment.value}: the default {self.corpus.dir} is for dev only"
+            )
         for name, path in (
             ("checks_dir", self.infra.checks_dir),
             ("uploads_dir", self.infra.uploads_dir),
