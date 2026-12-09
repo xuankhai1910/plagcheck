@@ -1,5 +1,6 @@
-# `make up` starts only postgres + redis. api / worker / beat sit behind the `app` profile until
-# M4 provides their code; `tools` (profile `tools`) runs tests and eval scripts in the dev image.
+# `make up`: postgres + redis, migrations, then api + worker (PLAN M4 T0). beat sits behind the
+# `app` profile until the TTL cleanup (M4 T7); `tools` (profile `tools`) runs tests and eval
+# scripts in the dev image.
 name: plagcheck
 
 x-app: &app
@@ -7,7 +8,6 @@ x-app: &app
     context: .
     target: runtime
   image: plagcheck:runtime
-  profiles: ["app"]
   env_file:
     - path: .env
       required: false
@@ -55,12 +55,17 @@ services:
       retries: 20
     restart: unless-stopped
 
-  # Commands below need the M4 modules; the services are not started before then.
   api:
     <<: *app
     command: ["uvicorn", "plagcheck.service.api.app:app", "--host", "0.0.0.0", "--port", "8000"]
     ports:
-      - "127.0.0.1:8000:8000"
+      - "127.0.0.1:${API_PORT:-8000}:8000"
+    healthcheck:
+      test: ["CMD", "python", "-c",
+             "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/v1/health', timeout=3)"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
 
   worker:
     <<: *app
@@ -69,6 +74,7 @@ services:
 
   beat:
     <<: *app
+    profiles: ["app"]
     command: ["celery", "-A", "plagcheck.service.worker.app", "beat"]
 
   tools:

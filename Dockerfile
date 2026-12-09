@@ -34,6 +34,9 @@ COPY pyproject.toml uv.lock ./
 RUN --mount=type=cache,target=/root/.cache/uv uv sync --frozen --no-dev --no-install-project
 COPY src ./src
 RUN --mount=type=cache,target=/root/.cache/uv uv sync --frozen --no-dev --no-editable
+# Migrations run from the runtime image (make up: alembic upgrade head).
+COPY alembic.ini ./
+COPY migrations ./migrations
 USER app
 
 

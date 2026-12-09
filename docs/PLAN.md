@@ -548,7 +548,7 @@ M4 làm **trước** M3 (chủ dự án, 2026-12-08), nên bảng thứ tự "Sa
 
 Dữ liệu test của M4 chỉ là PDF tổng hợp sinh từ `tests/fixtures/` (kho + bài nộp), không dùng `data/samples`, để `make test-int` chạy được trên bản checkout sạch (AGENTS 2.6).
 
-- [ ] **T0. Khung.**
+- [x] **T0. Khung.** Xong 2026-12-09: `make up` = build image runtime → postgres + redis → `alembic upgrade head` → `api` + `worker`; health `0.2.0` / `m2.11`; unit + `make test-int` (6) + `make test-docker` xanh. Chưa có: test `matches` không chứa chữ (chưa có gì ghi `matches`: T1 / T4).
   - Việc:
     - thêm dependency (M4-Q3): FastAPI, Uvicorn, SQLAlchemy 2, Alembic, psycopg 3, Celery, Redis, `python-multipart`, `httpx` (runtime);
     - `Settings.api` (`api_key` để seed client dev, `public_base_url`), `Settings.corpus.dir`; kiểm khi khởi động: thư mục kết quả / upload tạm nằm ngoài `corpus.dir` và ngược lại (M4-Q2);

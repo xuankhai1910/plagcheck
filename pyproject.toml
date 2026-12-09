@@ -4,15 +4,23 @@ version = "0.1.0"
 description = "Plagiarism check service for Vietnamese PDF documents (fingerprinting + sentence LCS)."
 requires-python = ">=3.12,<3.13"
 dependencies = [
+    "alembic>=1.14",
+    "celery[redis]>=5.4",
+    "fastapi>=0.115",
+    "httpx>=0.28",
     "jinja2>=3.1",
     "pdfplumber>=0.11",
+    "psycopg[binary]>=3.2",
     "pydantic>=2.9",
     "pydantic-settings>=2.6",
     # 1.x has no dependencies; 2.x pulls onnxruntime, numpy, pymupdf4llm (DECISIONS 2026-12-07)
     "pymupdf>=1.26,<2",
+    "python-multipart>=0.0.18",
     "rapidfuzz>=3.14.7",
+    "sqlalchemy>=2.0.36",
     "structlog>=24.4",
     "typer>=0.29.3",
+    "uvicorn>=0.32",
     "weasyprint>=66",
     "xxhash>=4.1.0",
 ]
@@ -68,6 +76,11 @@ ignore_missing_imports = true
 [[tool.mypy.overrides]]
 module = ["plagcheck.report.highlight_pdf"]  # PyMuPDF is only partly annotated
 disallow_untyped_calls = false
+
+[[tool.mypy.overrides]]
+module = ["celery.*", "kombu.*"]  # Celery ships no type information; kombu only partly typed
+ignore_missing_imports = true
+follow_imports = "skip"
 
 [[tool.mypy.overrides]]
 module = ["weasyprint.*"]  # report rendering (report/report_pdf.py); ships no type information

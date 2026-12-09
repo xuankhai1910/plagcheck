@@ -599,11 +599,49 @@ class RetentionSettings(_Group):
 
 
 class WebhookSettings(_Group):
-    """Webhook delivery (ARCHITECTURE.md §3.12)."""
+    """Webhook delivery (ARCHITECTURE.md §3.12; contract D7, D8: TẠM until the .NET side confirms).
 
+    The contract (docs/api/openapi-v0.json) repeats these values in the webhook descriptions; a
+    unit test pins them to the defaults here, so a change needs a contract version bump too.
+    """
+
+    timeout_s: float = Field(10.0, gt=0, description="HTTP timeout of one delivery attempt (D7).")
     retry_backoff_s: tuple[PositiveInt, ...] = Field(
-        (60, 300, 1800, 7200), min_length=1, description="Delay before each retry: 1m 5m 30m 2h."
+        (60, 300, 1800, 7200, 21600, 86400),
+        min_length=1,
+        description="Delay before each retry: 1m 5m 30m 2h 6h 24h, then given up (D7).",
     )
+    max_clock_skew_s: PositiveInt = Field(
+        300,
+        description="The receiver rejects a signature whose X-Timestamp is further than this from "
+        "its clock (D8); stated in the contract, not enforced by the service.",
+    )
+
+
+class ApiSettings(_Group):
+    """HTTP API (ARCHITECTURE.md §3.1, §8)."""
+
+    api_key: SecretStr | None = Field(
+        None,
+        description="Key of the development API client: plagcheck add-client uses it when "
+        "--api-key is not given. Unset in production (keys are generated).",
+    )
+    public_base_url: str = Field(
+        "http://localhost:8000",
+        description="Base of absolute URLs handed to clients (none yet: file links are paths).",
+    )
+
+
+class CorpusSettings(_Group):
+    """Corpus until the Postgres store of M3 (PLAN M4-Q2, TẠM).
+
+    The worker indexes the PDFs of ``dir`` into an in-memory retriever (index cache under
+    ``infra.storage_dir``). Results and uploads must never be inside it, nor it inside them:
+    a submission must never become a corpus document (AGENTS.md §2.1), and the TTL cleanup must
+    never delete a corpus file.
+    """
+
+    dir: Path = Field(Path("data/samples"), description="Folder of corpus PDFs. TẠM until M3.")
 
 
 class EvaluationSettings(_Group):
@@ -633,6 +671,22 @@ class InfraSettings(_Group):
     redis_url: str = "redis://localhost:56379/0"
     storage_dir: Path = Path("storage")
 
+    @property
+    def checks_dir(self) -> Path:
+        """report.pdf / highlight.pdf of each check (deleted after RESULT_TTL)."""
+        return self.storage_dir / "checks"
+
+    @property
+    def uploads_dir(self) -> Path:
+        """Submitted PDFs while their check runs (deleted when the results are written)."""
+        return self.storage_dir / "uploads"
+
+
+def _nested(a: Path, b: Path) -> bool:
+    """``a`` and ``b`` are the same folder or one holds the other (paths resolved, not read)."""
+    ra, rb = a.resolve(), b.resolve()
+    return ra == rb or ra.is_relative_to(rb) or rb.is_relative_to(ra)
+
 
 class Settings(BaseSettings):
     model_config = SettingsConfigDict(
@@ -657,8 +711,24 @@ class Settings(BaseSettings):
     report: ReportSettings = Field(default_factory=ReportSettings)
     retention: RetentionSettings = Field(default_factory=RetentionSettings)
     webhook: WebhookSettings = Field(default_factory=WebhookSettings)
+    api: ApiSettings = Field(default_factory=ApiSettings)
+    corpus: CorpusSettings = Field(default_factory=CorpusSettings)
     evaluation: EvaluationSettings = Field(default_factory=EvaluationSettings)
     infra: InfraSettings = Field(default_factory=InfraSettings)
+
+    @model_validator(mode="after")
+    def _corpus_apart(self) -> Self:
+        """Check results and uploads live outside the corpus folder, and it outside them."""
+        for name, path in (
+            ("checks_dir", self.infra.checks_dir),
+            ("uploads_dir", self.infra.uploads_dir),
+        ):
+            if _nested(path, self.corpus.dir):
+                raise ValueError(
+                    f"infra.{name} ({path}) and corpus.dir ({self.corpus.dir}) must not be the "
+                    "same folder or inside each other"
+                )
+        return self
 
 
 @lru_cache(maxsize=1)

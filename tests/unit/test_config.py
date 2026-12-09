@@ -75,7 +75,9 @@ def test_defaults_match_architecture() -> None:
     assert s.limits.max_pages == 400
     # §8 retention, §3.12 webhook
     assert s.retention.result_ttl == timedelta(days=7)
-    assert s.webhook.retry_backoff_s == (60, 300, 1800, 7200)
+    assert s.webhook.retry_backoff_s == (60, 300, 1800, 7200, 21600, 86400)
+    assert s.webhook.timeout_s == 10.0
+    assert s.webhook.max_clock_skew_s == 300
 
 
 @pytest.mark.parametrize(
@@ -118,6 +120,11 @@ def test_dotenv_file_is_read(tmp_path: Path) -> None:
         {"PLAGCHECK_RETENTION__RESULT_TTL": "PT0S"},
         {"PLAGCHECK_WEBHOOK__RETRY_BACKOFF_S": "[]"},
         {"PLAGCHECK_FINGERPRINT__KK": "6"},  # typo must not be silently ignored
+        {"PLAGCHECK_WEBHOOK__TIMEOUT_S": "0"},
+        {"PLAGCHECK_CORPUS__DIR": "storage"},  # holds checks/ and uploads/
+        {"PLAGCHECK_CORPUS__DIR": "storage/checks"},
+        {"PLAGCHECK_CORPUS__DIR": "storage/uploads/corpus"},
+        {"PLAGCHECK_CORPUS__DIR": "corpus", "PLAGCHECK_INFRA__STORAGE_DIR": "corpus/storage"},
     ],
 )
 def test_invalid_values_are_rejected(env: dict[str, str]) -> None:
@@ -154,3 +161,29 @@ def test_env_example_loads() -> None:
 
 def test_database_url_is_not_leaked_in_repr() -> None:
     assert "change-me" not in repr(make().infra)
+
+
+def test_corpus_apart_from_results_and_uploads(tmp_path: Path) -> None:
+    """PLAN M4-Q2: a submission never lands in the corpus, the cleanup never in the corpus."""
+    s = make(
+        PLAGCHECK_CORPUS__DIR=str(tmp_path / "corpus"),
+        PLAGCHECK_INFRA__STORAGE_DIR=str(tmp_path / "storage"),
+    )
+    assert s.infra.checks_dir == tmp_path / "storage" / "checks"
+    assert s.infra.uploads_dir == tmp_path / "storage" / "uploads"
+    # The corpus may sit next to the results under the storage folder.
+    make(
+        PLAGCHECK_CORPUS__DIR=str(tmp_path / "storage" / "corpus"),
+        PLAGCHECK_INFRA__STORAGE_DIR=str(tmp_path / "storage"),
+    )
+    with pytest.raises(ValidationError, match=r"corpus.dir"):
+        make(
+            PLAGCHECK_CORPUS__DIR=str(tmp_path / "storage" / "checks" / ".." / "uploads"),
+            PLAGCHECK_INFRA__STORAGE_DIR=str(tmp_path / "storage"),
+        )
+
+
+def test_defaults_keep_corpus_apart() -> None:
+    s = make()
+    assert not s.infra.checks_dir.resolve().is_relative_to(s.corpus.dir.resolve())
+    assert not s.corpus.dir.resolve().is_relative_to(s.infra.uploads_dir.resolve())

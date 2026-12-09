@@ -1,4 +1,4 @@
-"""Admin CLI (Typer): import-folder, reindex, stats, delete-document, check-local.
+"""Admin CLI (Typer): import-folder, reindex, stats, delete-document, check-local, add-client.
 
 See ARCHITECTURE.md §3.12. M2 has ``check-local``; the corpus commands come with Postgres (M3).
 
@@ -39,6 +39,8 @@ from plagcheck.engine.pipeline import (
 )
 from plagcheck.engine.retrieval import InMemoryRetriever
 from plagcheck.engine.scoring import counted
+from plagcheck.service.db.repositories import ClientExistsError, create_client
+from plagcheck.service.db.session import make_engine, make_sessionmaker
 
 app = typer.Typer(add_completion=False, no_args_is_help=True)
 log = structlog.get_logger(__name__)
@@ -425,6 +427,47 @@ def write_outputs(
         passages=len(report.passages),
         annotations=len(written),
     )
+
+
+@app.command("add-client")
+def add_client(
+    name: Annotated[str, typer.Argument(help="Unique client name, e.g. dotnet.")],
+    webhook_url: Annotated[
+        str | None, typer.Option(help="Where webhook events of this client are POSTed.")
+    ] = None,
+    webhook_secret: Annotated[
+        str | None, typer.Option(help="HMAC secret of the webhooks; generated when omitted.")
+    ] = None,
+    api_key: Annotated[
+        str | None,
+        typer.Option(help="X-API-Key of the client; default: PLAGCHECK_API__API_KEY, else new."),
+    ] = None,
+) -> None:
+    """Register an API client (PLAN M4 T0). Prints the key / secret it generated, once."""
+    settings = Settings()
+    if api_key is None and settings.api.api_key is not None:
+        api_key = settings.api.api_key.get_secret_value()
+    engine = make_engine(settings)
+    try:
+        with make_sessionmaker(engine).begin() as session:
+            client = create_client(
+                session,
+                name,
+                api_key=api_key,
+                webhook_url=webhook_url,
+                webhook_secret=webhook_secret,
+            )
+    except ClientExistsError:
+        typer.echo(f"client {name!r} already exists", err=True)
+        raise typer.Exit(EXIT_BAD_INPUT) from None
+    finally:
+        engine.dispose()
+    log.info("client_added", client_id=client.id, webhook=webhook_url is not None)
+    typer.echo(f"client_id: {client.id}")
+    if client.api_key != api_key:
+        typer.echo(f"api_key: {client.api_key}")
+    if client.webhook_secret is not None and client.webhook_secret != webhook_secret:
+        typer.echo(f"webhook_secret: {client.webhook_secret}")
 
 
 def run() -> None:

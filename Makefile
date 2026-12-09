@@ -170,11 +170,16 @@ eval-plag-labels: $(DEV_STAMP)
 demo: $(DEV_STAMP)
 	@$(COMPOSE) --progress quiet run --rm tools python -m eval.demo $(ARGS)
 
+# postgres + redis, then the migrations, then api + worker (built from the runtime image).
 up:
+	$(COMPOSE) build api
 	$(COMPOSE) up -d --wait postgres redis
+	$(COMPOSE) run --rm --no-deps api alembic upgrade head
+	$(COMPOSE) up -d --wait api worker
 
 down:
 	$(COMPOSE) down
 
+# Alembic upgrade head against the compose postgres (from the host: PLAGCHECK_INFRA__DATABASE_URL).
 migrate:
-	$(error migrate is available from M3 (Alembic is not set up yet))
+	$(UV) run alembic upgrade head
