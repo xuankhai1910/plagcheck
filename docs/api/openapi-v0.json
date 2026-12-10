@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "Swantech Plagiarism Check Service",
-    "version": "0.2.2",
+    "version": "0.2.3",
     "summary": "v0, approved 2026-12-08 (docs/api/API-v0.md D1..D13), 0.2.x on 2026-12-09 (idempotency per client and on file + parameters; /v1/documents* 501 until the corpus store exists). RESULT_TTL, webhook retry schedule and signature tolerance are provisional until confirmed by the .NET side.",
     "description": "Asynchronous: submit a PDF (202 + check_id), receive a signed webhook when done, then download report.pdf and highlight.pdf. Polling GET /v1/checks/{check_id} is the fallback. Rates are floats 0..1 rounded to 4 decimals. Pages are numbered from 1. Times are RFC 3339 UTC. The checked PDF is never added to the corpus and is deleted once the results are produced."
   },
@@ -39,7 +39,7 @@
         ],
         "operationId": "createCheck",
         "summary": "Submit a PDF to check",
-        "description": "The file is streamed to disk and validated (magic bytes %PDF-, size, page count, password) before 202. Text-layer problems (SCANNED_PDF, UNREADABLE_TEXT) are found by the worker and reported as a failed check (GET + webhook check.failed), not here. Idempotent on (API client, request_id) (D1): the same client sending the same request_id again with the same file (sha256) and the same parameters gets the earlier check back; request_ids of different clients never collide.",
+        "description": "The file is streamed to disk and validated (magic bytes %PDF-, size, page count, password) before 202. A file that starts with %PDF- but cannot be parsed is accepted (202) and fails in the worker with CORRUPT_PDF. Text-layer problems (SCANNED_PDF, UNREADABLE_TEXT) are found by the worker and reported as a failed check (GET + webhook check.failed), not here. Idempotent on (API client, request_id) (D1): the same client sending the same request_id again with the same file (sha256) and the same parameters gets the earlier check back; request_ids of different clients never collide.",
         "requestBody": {
           "required": true,
           "content": {
@@ -77,7 +77,7 @@
             }
           },
           "400": {
-            "description": "Missing or invalid field, or not a multipart/form-data body. error_code: VALIDATION_ERROR, UNKNOWN_SOURCE.",
+            "description": "Missing or invalid field (error_detail.fields names it); a field other than sources / exclude_external_ids sent more than once (fields: every repeated name); more than 64 multipart parts in all, the file included, each item of sources / exclude_external_ids being one part (fields: [\"body\"]); or not a multipart/form-data body (fields: [\"body\"]). error_code: VALIDATION_ERROR, UNKNOWN_SOURCE.",
             "content": {
               "application/json": {
                 "schema": {
@@ -926,13 +926,14 @@
     "schemas": {
       "ErrorCode": {
         "type": "string",
-        "description": "Business error codes. SCANNED_PDF covers every PDF without a usable text layer, with or without images. NOT_PDF is new (D2).",
+        "description": "Business error codes. SCANNED_PDF covers every PDF without a usable text layer, with or without images. NOT_PDF is new (D2). CORRUPT_PDF (0.2.3): the file starts with %PDF- but the parser cannot open it (damaged or truncated); found by the worker, reported as a failed check with error_detail null.",
         "enum": [
           "SCANNED_PDF",
           "UNREADABLE_TEXT",
           "ENCRYPTED_PDF",
           "TOO_LARGE",
           "NOT_PDF",
+          "CORRUPT_PDF",
           "INTERNAL"
         ]
       },
@@ -1041,7 +1042,8 @@
             "description": "Bytes or pages."
           },
           "actual": {
-            "type": "integer"
+            "type": "integer",
+            "description": "Not the exact size for file_too_large: the request is refused before the file is read in full, so actual is the request's Content-Length (file + form, so at least the file size) or, for an upload without Content-Length, the bytes received when reading stopped (at most the file size). Always above limit. Exact for too_many_pages."
           }
         }
       },

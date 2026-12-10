@@ -8,7 +8,7 @@ from pydantic import BaseModel, Field
 
 # info.version of docs/api/openapi-v0.json; a unit test keeps the two equal (docs/ is not in the
 # runtime image, so the API cannot read the file).
-API_VERSION = "0.2.2"
+API_VERSION = "0.2.3"
 
 CheckStatus = Literal["queued", "extracting", "matching", "rendering", "done", "failed"]
 

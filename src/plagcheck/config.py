@@ -303,12 +303,13 @@ class LimitSettings(_Group):
         1024 * 1024,
         description="POST /v1/checks: multipart bytes besides the PDF (text fields, part "
         "headers, boundaries). A Content-Length above max_file_bytes + this is refused with 413 "
-        "before the body is read; text fields above it are a 400. TẠM.",
+        "before the body is read; text fields above it are a 400.",
     )
     max_form_parts: PositiveInt = Field(
-        1000,
-        description="POST /v1/checks: most multipart parts (a list field sends one part per "
-        "item). More is a 400. TẠM.",
+        64,
+        description="POST /v1/checks: most multipart parts, the file included (a list field "
+        "sends one part per item, so the lists hold at most 64 - 1 - the scalar fields sent). "
+        "More is a 400 with fields [body].",
     )
 
 

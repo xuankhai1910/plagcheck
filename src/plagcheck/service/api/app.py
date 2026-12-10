@@ -298,8 +298,17 @@ def _earlier(db: Session, client_id: int, request_id: str) -> Check | None:
 
 
 def _form(fields: dict[str, list[str]]) -> CheckForm:
-    """Text fields -> CheckForm: a repeated scalar keeps its last value (as FastAPI did), an
-    empty optional scalar counts as missing. Invalid -> 400 VALIDATION_ERROR with the names."""
+    """Text fields -> CheckForm: a repeated scalar field of the contract is a 400 naming every
+    repeated field (a client sending one twice by mistake must not be accepted), an empty
+    optional scalar counts as missing, unknown fields are ignored. Invalid -> 400
+    VALIDATION_ERROR with the names."""
+    repeated = sorted(
+        name
+        for name, values in fields.items()
+        if len(values) > 1 and name in CheckForm.model_fields and name not in FORM_LISTS
+    )
+    if repeated:
+        raise ApiError(400, "VALIDATION_ERROR", "field sent more than once", {"fields": repeated})
     data: dict[str, Any] = {}
     for name, values in fields.items():
         if name in FORM_LISTS:

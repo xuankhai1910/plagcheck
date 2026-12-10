@@ -517,7 +517,7 @@ Làm **trước** benchmark của M3.
 
 ## M4 — API + worker (tuần 8–9)
 
-**Trạng thái: kế hoạch duyệt 2026-12-09** (M4-Q1..Q4 kèm sửa, bên dưới). Nhánh `m4-api` tách từ `post-demo` (`01d8a16`). Contract: `docs/api/openapi-v0.json` **`0.2.1`** (D1 sửa theo M4-Q1, `/v1/documents*` `501` tới M3; D5, D7, D8 TẠM chờ bên .NET). Engine đóng băng ở m2.11 (findings/baseline-m2.11.md): M4 không sửa `engine/`.
+**Trạng thái: kế hoạch duyệt 2026-12-09** (M4-Q1..Q4 kèm sửa, bên dưới). Nhánh `m4-api` tách từ `post-demo` (`01d8a16`). Contract: `docs/api/openapi-v0.json` **`0.2.3`** (2026-12-10: chốt quyết định TẠM của T2, mã `CORRUPT_PDF`) (D1 sửa theo M4-Q1, `/v1/documents*` `501` tới M3; D5, D7, D8 TẠM chờ bên .NET). Engine đóng băng ở m2.11 (findings/baseline-m2.11.md): M4 không sửa `engine/`.
 
 M4 làm **trước** M3 (chủ dự án, 2026-12-08), nên bảng thứ tự "Sau demo" đổi: M4 không còn chờ kho Postgres.
 
@@ -578,7 +578,7 @@ Dữ liệu test của M4 chỉ là PDF tổng hợp sinh từ `tests/fixtures/`
       - file bài nộp đã bị xóa;
       - log của lần chạy không chứa câu nào của bài nộp;
     - contract test cho các đường T1 làm: openapi sinh từ FastAPI khớp `openapi-v0.json` sau chuẩn hóa (path, method, status, trường bắt buộc, kiểu).
-- [x] **T2. Kiểm upload (D2).** (2026-12-09: middleware ASGI `UploadGuard` + parser streaming `api/upload.py`; test `tests/unit/test_upload.py`, `tests/integration/test_upload_errors.py`)
+- [x] **T2. Kiểm upload (D2).** (2026-12-09: middleware ASGI `UploadGuard` + parser streaming `api/upload.py`; test `tests/unit/test_upload.py`, `tests/integration/test_upload_errors.py`. Duyệt 2026-12-10, quyết định TẠM chốt: `max_form_parts` 64, trường đơn trùng tên → `400`, `CORRUPT_PDF` ở worker; contract `0.2.3`)
   - `413 TOO_LARGE` (quá `limits.max_file_bytes`: dừng khi đang stream; quá `limits.max_pages`), `415 NOT_PDF`, `422 ENCRYPTED_PDF`, body `{error_code, message, error_detail}`.
   - Tên file UTF-8, cả dạng NFD.
   - Xong khi: mỗi mã có test; lỗi nào cũng **không** tạo dòng `checks` và không để lại file tạm; upload lớn hơn giới hạn không bị đọc hết vào RAM (test đếm byte đã đọc).

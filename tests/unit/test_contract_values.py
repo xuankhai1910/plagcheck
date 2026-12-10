@@ -47,3 +47,10 @@ def test_webhook_timeout_retries_and_skew_match_the_contract() -> None:
         assert tuple(delays) == webhook.retry_backoff_s
         skew = re.search(r"X-Timestamp\| > (\d+) s", text)
         assert skew is not None and int(skew.group(1)) == webhook.max_clock_skew_s
+
+
+def test_form_part_limit_matches_the_contract() -> None:
+    text = spec()["paths"]["/v1/checks"]["post"]["responses"]["400"]["description"]
+    parts = re.search(r"more than (\d+) multipart parts", text)
+    assert parts is not None
+    assert int(parts.group(1)) == Settings(_env_file=None).limits.max_form_parts

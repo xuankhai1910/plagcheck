@@ -292,6 +292,44 @@ def test_too_many_parts_is_400(storage: Path) -> None:
     assert leftovers(storage) == []
 
 
+@pytest.mark.parametrize(("parts", "code"), [(64, "UNKNOWN_SOURCE"), (65, "VALIDATION_ERROR")])
+def test_default_part_limit_is_64_with_the_file(storage: Path, parts: int, code: str) -> None:
+    """request_id + file + (parts - 2) sources, the last one unknown: 64 parts get past the
+    part limit (and stop at UNKNOWN_SOURCE), 65 are refused while streaming."""
+    assert Settings(_env_file=None).limits.max_form_parts == 64
+    sources = [field("sources", "thesis") for _ in range(parts - 3)] + [field("sources", "web")]
+    response = post(
+        app_for(storage), multipart(field("request_id", "r1"), *sources, file_part(PDF))
+    )
+    assert response.status_code == 400
+    body = error(response)
+    assert body["error_code"] == code
+    if code == "VALIDATION_ERROR":
+        assert body["error_detail"] == {"fields": ["body"]}
+    assert leftovers(storage) == []
+
+
+def test_repeated_scalar_fields_are_400_naming_each(storage: Path) -> None:
+    response = post(
+        app_for(storage),
+        multipart(
+            field("request_id", "r1"),
+            field("title", "a"),
+            field("request_id", "r1"),
+            field("title", "b"),
+            field("author_name", "c"),
+            field("unknown", "x"),
+            field("unknown", "y"),
+            file_part(PDF),
+        ),
+    )
+    assert response.status_code == 400
+    body = error(response)
+    assert body["error_code"] == "VALIDATION_ERROR"
+    assert body["error_detail"] == {"fields": ["request_id", "title"]}
+    assert leftovers(storage) == []
+
+
 def test_text_fields_over_the_form_limit_are_400(storage: Path) -> None:
     response = post(
         app_for(storage, max_form_bytes=100),
@@ -356,11 +394,18 @@ def test_client_disconnect_mid_upload_removes_the_partial_file(storage: Path) ->
     assert leftovers(storage) == []
 
 
-def test_form_takes_the_last_scalar_and_drops_empty_optionals() -> None:
-    form = _form({"request_id": ["a", "b"], "title": [""], "sources": ["thesis", "paper"]})
-    assert form.request_id == "b"
+def test_form_drops_empty_optionals_and_keeps_every_list_item() -> None:
+    form = _form({"request_id": ["a"], "title": [""], "sources": ["thesis", "paper"]})
+    assert form.request_id == "a"
     assert form.title is None
     assert form.sources == ["thesis", "paper"]
+
+
+def test_form_refuses_a_repeated_scalar_even_with_equal_values() -> None:
+    with pytest.raises(ApiError) as caught:
+        _form({"request_id": ["a", "a"], "file_name": ["x", "y"], "sources": ["a", "b"]})
+    assert caught.value.status == 400
+    assert caught.value.body.error_detail == {"fields": ["file_name", "request_id"]}
 
 
 # --- file names --------------------------------------------------------------------------------
