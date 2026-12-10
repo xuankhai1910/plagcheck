@@ -1,6 +1,6 @@
-# `make up`: postgres + redis, migrations, then api + worker (PLAN M4 T0). beat sits behind the
-# `app` profile until the TTL cleanup (M4 T7); `tools` (profile `tools`) runs tests and eval
-# scripts in the dev image.
+# `make up`: postgres + redis, migrations, then api + worker + beat (PLAN M4 T0, T5: beat sends
+# the sweeper every sweeper.interval). `tools` (profile `tools`) runs tests and eval scripts in
+# the dev image.
 name: plagcheck
 
 x-app: &app
@@ -84,11 +84,21 @@ services:
       interval: 10s
       timeout: 15s
       retries: 12
+    # Hard cap of the whole worker (main process + children): Celery replaces a child only
+    # after its task (worker.max_memory_per_child_kib), so one long check can pass that; the
+    # kernel then kills the largest child and the check fails INTERNAL (findings/worker-ram.md).
+    # Sizing: ~0.5 GiB + WORKER_CONCURRENCY x 1.75 GiB (main process ~0.25 GiB with the dev
+    # corpus; a child rendering a 237-page fully matching report peaks at 1.55 GiB).
+    # memswap_limit = mem_limit: no swap, or Docker allows as much swap again and a child over
+    # the cap is swapped (measured: a 60 s check took 188 s) instead of killed.
+    mem_limit: ${WORKER_MEM_LIMIT:-4g}
+    memswap_limit: ${WORKER_MEM_LIMIT:-4g}
 
   beat:
     <<: *app
-    profiles: ["app"]
-    command: ["celery", "-A", "plagcheck.service.worker.app", "beat"]
+    # Schedule file on the writable volume (the working directory belongs to root).
+    command: ["celery", "-A", "plagcheck.service.worker.app", "beat",
+              "--schedule=/var/lib/plagcheck/celerybeat-schedule", "--loglevel=INFO"]
 
   tools:
     build:

@@ -81,6 +81,17 @@ def write_case_pdfs(corpus_dir: Path, check_dir: Path) -> tuple[Path, Path, Path
     return a, b, check
 
 
+def write_long_pdf(path: Path, repeats: int) -> Path:
+    """A long submission (the check of ``write_case_pdfs`` ``repeats`` times, two pages each):
+    keeps a worker busy for seconds (PLAN M4 T5, a child killed in the middle of a check)."""
+    fonts = register_fonts()
+    path.parent.mkdir(parents=True, exist_ok=True)
+    ch1 = [p for p in CHAPTER_1 if isinstance(p, Para | Lines)]
+    ch3 = [p for p in CHAPTER_3 if isinstance(p, Para)]
+    one: list[Block] = [OWN[0], *ch1, OWN[1], PageBreak(), *ch3[:2], OWN[2], PageBreak()]
+    return _write(path, one * repeats, fonts)
+
+
 def check_texts() -> list[str]:
     """Paragraph texts of check.pdf (to prove none of it leaks into logs or the database)."""
     ch1 = [p for p in CHAPTER_1 if isinstance(p, Para | Lines)]

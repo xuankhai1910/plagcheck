@@ -102,6 +102,14 @@ def test_upgrade_matches_models_then_downgrade(db_url: str) -> None:
             ).scalar_one()
         assert "(next_attempt_at)" in indexdef
         assert "WHERE ((delivered_at IS NULL) AND (given_up_at IS NULL))" in indexdef
+        columns = {c["name"] for c in inspect(engine).get_columns("checks")}
+        assert "started_at" in columns  # 0002
+    finally:
+        engine.dispose()
+    command.downgrade(config, "0001")
+    engine = create_engine(db_url)
+    try:
+        assert "started_at" not in {c["name"] for c in inspect(engine).get_columns("checks")}
     finally:
         engine.dispose()
     command.downgrade(config, "base")

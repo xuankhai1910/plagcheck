@@ -101,6 +101,9 @@ class Check(Base):
     pipeline_version: Mapped[str | None] = mapped_column(Text)
     timings: Mapped[dict[str, Any] | None]
     created_at: Mapped[datetime] = mapped_column(server_default=func.now())
+    # Database clock of the last claim queued -> extracting (migration 0002); NULL for rows
+    # claimed before it (the sweeper then uses created_at).
+    started_at: Mapped[datetime | None]
     finished_at: Mapped[datetime | None]
     expires_at: Mapped[datetime | None]
 

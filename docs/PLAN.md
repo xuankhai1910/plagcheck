@@ -591,7 +591,7 @@ Dữ liệu test của M4 chỉ là PDF tổng hợp sinh từ `tests/fixtures/`
     - `/result` không có khóa chữ nào;
     - `passages[].number` khớp `[n]` của `report.pdf`;
     - `409` khi chưa xong.
-- [ ] **T5. Nhánh lỗi (D4).**
+- [x] **T5. Nhánh lỗi (D4).** Xong 2026-12-10: `service/failures.py` (D4, `CORRUPT_PDF`), migration `0002` `checks.started_at`, chuyển trạng thái có điều kiện, time limit 900 s + handler `WorkerLostError` / `TimeLimitExceeded`, `service/sweeper.py` + beat, giới hạn vòng đời con theo số đo (findings/worker-ram.md mục T5). Test: `tests/unit/test_failures.py`, `tests/integration/test_sweeper.py`, `tests/integration/test_failure_flow.py`; đột biến: tắt beat / sweeper → 7 test đỏ, bỏ giới hạn bộ nhớ → test thay con đỏ.
   - `SCANNED_PDF`, `UNREADABLE_TEXT` (fixture có sẵn), `INTERNAL` (lỗi bất ngờ, quá time limit) → `failed` + `error_detail` + `check.failed`.
   - Xong khi: mỗi mã có test `integration`; `error_detail` đúng dạng D4; không có văn bản bài trong `error_detail` / log.
   - **Sweeper** (chủ dự án, 2026-12-09; task `maintenance` chạy định kỳ bằng beat, ngưỡng trong config):

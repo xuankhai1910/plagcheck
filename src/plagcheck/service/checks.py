@@ -8,18 +8,21 @@ corpus did not change (AGENTS.md §2.1). Nothing here logs or stores text of the
 
 from __future__ import annotations
 
+import shutil
 import time
 from collections.abc import Callable
+from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
 import structlog
+from sqlalchemy import func, select, update
 from sqlalchemy.orm import Session
 
 from plagcheck.config import Settings
 from plagcheck.engine.models import CheckResult as EngineResult
-from plagcheck.engine.models import ErrorCode, PlagcheckError
+from plagcheck.engine.models import PlagcheckError
 from plagcheck.engine.pipeline import PIPELINE_VERSION, check_document, index_pdf_with_layout
 from plagcheck.engine.retrieval import CandidateRetriever
 from plagcheck.report.highlight_pdf import write_highlight
@@ -27,6 +30,7 @@ from plagcheck.report.model import ReportData, build
 from plagcheck.report.report_pdf import write_report
 from plagcheck.service.api.schemas import API_VERSION
 from plagcheck.service.db.models import Check, CheckResult, OutboxEvent
+from plagcheck.service.failures import INTERNAL, Failure, failure_of
 from plagcheck.service.ids import new_event_id
 from plagcheck.service.storage import HIGHLIGHT, REPORT, Storage
 
@@ -124,11 +128,46 @@ def render_files(report: ReportData, submitted: Path, out: Path, settings: Setti
     write_highlight(submitted, out / HIGHLIGHT, report.passages, settings.report)
 
 
-def _set_status(sessions: Sessions, check_id: str, status: str) -> None:
+PROCESSING = ("extracting", "matching", "rendering")
+
+
+class Abandoned(Exception):  # noqa: N818 - a signal, not an error
+    """The row left the state this run expected (the sweeper or the worker-lost handler failed
+    it meanwhile): stop without writing a result."""
+
+
+@dataclass(frozen=True, slots=True)
+class Claimed:
+    params: dict[str, Any]
+    file_name: str
+
+
+def claim(sessions: Sessions, check_id: str) -> Claimed | None:
+    """queued -> extracting, ``started_at`` = the database's now(), in one conditional UPDATE:
+    of two jobs of the same check (a requeue, a duplicate delivery) exactly one gets it. Every
+    claim sets ``started_at`` afresh. None: not queued (any more), nothing to do."""
     with sessions() as session, session.begin():
-        row = session.get(Check, check_id)
-        assert row is not None
-        row.status = status
+        row = session.execute(
+            update(Check)
+            .where(Check.id == check_id, Check.status == "queued")
+            .values(status="extracting", started_at=func.now())
+            .returning(Check.params, Check.file_name)
+        ).one_or_none()
+    if row is None:
+        return None
+    return Claimed(params=row.params or {}, file_name=row.file_name or "")
+
+
+def _advance(sessions: Sessions, check_id: str, before: str, after: str) -> None:
+    with sessions() as session, session.begin():
+        moved = session.execute(
+            update(Check)
+            .where(Check.id == check_id, Check.status == before)
+            .values(status=after)
+            .returning(Check.id)
+        ).one_or_none()
+    if moved is None:
+        raise Abandoned(check_id)
 
 
 def _event(check: Check, type_: str, now: datetime, **fields: Any) -> OutboxEvent:
@@ -147,16 +186,45 @@ def _event(check: Check, type_: str, now: datetime, **fields: Any) -> OutboxEven
     )
 
 
-def _fail(sessions: Sessions, check_id: str, code: ErrorCode, detail: dict[str, Any] | None) -> str:
+def fail_check(
+    sessions: Sessions,
+    check_id: str,
+    failure: Failure,
+    *,
+    expected: tuple[str, ...] = PROCESSING,
+) -> str | None:
+    """``failed`` + the check.failed outbox event, only from an ``expected`` state (a check
+    already done or failed is left alone). Returns the event id, None when nothing changed."""
     now = datetime.now(UTC)
     with sessions() as session, session.begin():
-        row = session.get(Check, check_id)
-        assert row is not None
-        row.status, row.error_code, row.error_detail = "failed", code.value, detail
+        row = session.execute(
+            select(Check).where(Check.id == check_id).with_for_update()
+        ).scalar_one_or_none()
+        if row is None or row.status not in expected:
+            return None
+        row.status, row.error_code = "failed", failure.error_code
+        row.error_detail = failure.error_detail
         row.finished_at = now
-        event = _event(row, "check.failed", now, error_code=code.value, error_detail=detail)
+        event = _event(
+            row,
+            "check.failed",
+            now,
+            error_code=failure.error_code,
+            error_detail=failure.error_detail,
+        )
         session.add(event)
         return event.id
+
+
+def abort_check(sessions: Sessions, storage: Storage, check_id: str, reason: str) -> str | None:
+    """A check whose task died (worker lost, time limit) or got stuck: INTERNAL from any
+    processing state, and its upload and result folder deleted (the task's own cleanup never
+    ran). Shared by the worker-lost handler and the sweeper."""
+    event_id = fail_check(sessions, check_id, Failure(INTERNAL, None))
+    if event_id is not None:
+        storage.discard(check_id)
+        log.warning("check_aborted", check_id=check_id, reason=reason)
+    return event_id
 
 
 def run_check(
@@ -167,44 +235,54 @@ def run_check(
     settings: Settings,
     storage: Storage,
     render: Render = render_files,
-) -> str:
-    """Run a queued check; return the id of the outbox event to deliver."""
-    with sessions() as session:
-        row = session.get(Check, check_id)
-        if row is None or row.status != "queued":
-            raise LookupError(f"no queued check {check_id}")
-        exclude = frozenset(row.params.get("exclude_external_ids") or ())
-        file_name = row.file_name or ""
+) -> str | None:
+    """Run a queued check; return the id of the outbox event to deliver, or None when the
+    check was not queued (a duplicate job) or was failed by someone else meanwhile."""
+    claimed = claim(sessions, check_id)
+    if claimed is None:
+        log.info("check_not_queued", check_id=check_id)
+        return None
+    exclude = frozenset(claimed.params.get("exclude_external_ids") or ())
     upload = storage.upload_path(check_id)
+    out: Path | None = None
     timings: dict[str, float] = {}
+    if not upload.is_file():  # the engine would call a missing file a parse error
+        log.error("check_upload_missing", check_id=check_id)
+        return fail_check(sessions, check_id, Failure(INTERNAL, None))
     try:
-        _set_status(sessions, check_id, "extracting")
         start = time.perf_counter()
         try:
             doc, layout = index_pdf_with_layout(upload, check_id, settings)
         except PlagcheckError as exc:
-            log.info("check_rejected", check_id=check_id, error_code=exc.error_code.value)
-            return _fail(sessions, check_id, exc.error_code, {"reason": exc.reason})
+            failure = failure_of(exc, settings.limits)
+            log.info("check_rejected", check_id=check_id, error_code=failure.error_code)
+            return fail_check(sessions, check_id, failure)
         timings["extract"] = time.perf_counter() - start
 
-        _set_status(sessions, check_id, "matching")
+        _advance(sessions, check_id, "extracting", "matching")
         start = time.perf_counter()
         result = check_document(doc, retriever, settings, exclude)
         timings["match"] = time.perf_counter() - start
 
-        _set_status(sessions, check_id, "rendering")
+        _advance(sessions, check_id, "matching", "rendering")
         start = time.perf_counter()
         now = datetime.now(UTC)
         report = build(
-            result, layout, retriever.document, settings, file_name, now, PIPELINE_VERSION
+            result, layout, retriever.document, settings, claimed.file_name, now, PIPELINE_VERSION
         )
         out = storage.result_dir(check_id, now.date())
         out.mkdir(parents=True, exist_ok=True)
         render(report, upload, out, settings)
         timings["render"] = time.perf_counter() - start
+    except Abandoned:
+        log.warning("check_abandoned", check_id=check_id)
+        storage.discard(check_id)
+        return None
     except Exception as exc:
         log.error("check_internal_error", check_id=check_id, error=type(exc).__name__)
-        return _fail(sessions, check_id, ErrorCode.INTERNAL, None)
+        if out is not None:
+            shutil.rmtree(out, ignore_errors=True)
+        return fail_check(sessions, check_id, Failure(INTERNAL, None))
     finally:
         upload.unlink(missing_ok=True)  # the submitted PDF never outlives its check
 
@@ -212,8 +290,13 @@ def run_check(
     finished = datetime.now(UTC)
     expires = finished + settings.retention.result_ttl
     with sessions() as session, session.begin():
-        row = session.get(Check, check_id)
-        assert row is not None
+        row = session.execute(
+            select(Check).where(Check.id == check_id).with_for_update()
+        ).scalar_one()
+        if row.status != "rendering":  # failed by the sweeper meanwhile: no result
+            log.warning("check_abandoned", check_id=check_id)
+            storage.discard(check_id)
+            return None
         row.status, row.finished_at, row.expires_at = "done", finished, expires
         row.page_count = result.document.stats.pages
         row.pages_without_text = result.document.stats.pages_without_text

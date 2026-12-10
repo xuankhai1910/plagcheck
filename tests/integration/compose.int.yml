@@ -12,3 +12,15 @@ services:
       interval: 2s
       timeout: 5s
       retries: 20
+
+  # Sweeper every 3 s (the tests backdate rows and files instead of shortening thresholds).
+  # Children: every task's child is replaced by memory (1 KiB is always passed) and never by
+  # task count, so the replacement test turns red when the memory limit is not applied.
+  worker:
+    environment:
+      PLAGCHECK_SWEEPER__INTERVAL: PT3S
+      PLAGCHECK_WORKER__MAX_MEMORY_PER_CHILD_KIB: "1"
+      PLAGCHECK_WORKER__MAX_TASKS_PER_CHILD: "1000000"
+  beat:
+    environment:
+      PLAGCHECK_SWEEPER__INTERVAL: PT3S

@@ -13,7 +13,7 @@ cp .env.example .env      # sửa CORPUS_HOST_DIR nếu cần
 # Một lần, nếu đã chạy make up trước T1 (2026-12-09): volume storage cũ thuộc root, user app của
 # image không ghi được. Xóa để Docker tạo lại đúng quyền (mất file kết quả cũ, không mất DB):
 #   docker compose down && docker volume rm plagcheck_storage
-make up                   # build image, postgres + redis, migrate, api + worker
+make up                   # build image, postgres + redis, migrate, api + worker + beat
 curl http://localhost:8000/v1/health
 # {"status":"ok","api_version":"0.2.3","pipeline_version":"m2.11"}
 ```
@@ -50,6 +50,8 @@ curl -X POST http://localhost:8000/v1/checks \
 - Lỗi luôn có dạng `{"error_code", "message", "error_detail"}`.
 
 ## 4. Nhận webhook
+
+Bài lỗi (không có lớp chữ, chữ không đọc được, PDF hỏng `CORRUPT_PDF`, lỗi nội bộ / worker chết giữa chừng `INTERNAL`) nhận `check.failed` có `error_code` + `error_detail`, không bao giờ treo ở trạng thái đang xử lý. RAM của worker giới hạn bằng `WORKER_MEM_LIMIT` (mặc định `4g` cho `WORKER_CONCURRENCY=2`).
 
 Khi xong, worker `POST` tới `webhook_url` body JSON `check.completed` (có `summary`, `files`, `expires_at`), header:
 

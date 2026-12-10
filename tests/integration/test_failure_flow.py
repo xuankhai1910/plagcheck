@@ -1,0 +1,320 @@
+"""PLAN M4 T5 on the integration stack (make test-int): api, worker, beat, postgres, redis and the
+webhook receiver of compose.int.yml.
+
+- Error branch (D4): SCANNED_PDF, UNREADABLE_TEXT, CORRUPT_PDF -> ``failed`` + error_detail of
+  the contract + a signed ``check.failed``; no text of the submission in error_detail or logs.
+- A child killed with SIGKILL in the middle of a check (what the OOM killer sends) -> the check
+  fails INTERNAL at once, its upload is deleted; it never stays processing.
+- Children are replaced by memory (compose.int.yml sets a 1 KiB limit and no task-count limit).
+- The sweeper, sent by beat every 3 s: a queued check without a job runs to the end; a check
+  stuck in rendering fails INTERNAL with its files deleted; an orphan highlight.pdf is deleted,
+  the folder of a done check and a recent orphan are kept.
+"""
+
+from __future__ import annotations
+
+import base64
+import json
+import subprocess
+import time
+import uuid
+from collections.abc import Callable, Iterator
+from datetime import timedelta
+from pathlib import Path
+from typing import Any
+
+import httpx
+import pytest
+from sqlalchemy import Engine, create_engine, text
+from sqlalchemy.orm import Session
+
+from plagcheck.service.checks import PROCESSING
+from plagcheck.service.db.models import Check
+from plagcheck.service.db.repositories import client_by_key
+from plagcheck.service.idempotency import params_sha256
+from plagcheck.service.ids import new_check_id
+from tests.integration.test_check_flow import (
+    API,
+    INT_DIR,
+    PROJECT,
+    SUBMISSION,
+    Client,
+    client,
+    docker,
+    leaks,
+    received,
+    settings,
+)
+from tests.support.signature import verify
+
+pytestmark = pytest.mark.integration
+
+__all__ = ["client"]  # the fixture, shared with test_check_flow
+
+FIXTURES = INT_DIR / "fixtures"
+LONG = INT_DIR / "check" / "long.pdf"
+STORAGE = "/var/lib/plagcheck"
+DEADLINE_S = 60
+APP = "plagcheck.service.worker.app"
+
+
+@pytest.fixture(scope="module")
+def db() -> Iterator[Engine]:
+    engine = create_engine(settings().infra.database_url.get_secret_value())
+    try:
+        yield engine
+    finally:
+        engine.dispose()
+
+
+def submit_file(key: str, path: Path, name: str = "bài.pdf") -> str:
+    with path.open("rb") as f:
+        response = httpx.post(
+            f"{API}/v1/checks",
+            headers={"X-API-Key": key},
+            data={"request_id": f"t5-{uuid.uuid4().hex}"},
+            files={"file": (name, f, "application/pdf")},
+            timeout=30,
+        )
+    assert response.status_code == 202, response.text
+    check_id: str = response.json()["check_id"]
+    return check_id
+
+
+def wait(what: str, probe: Callable[[], Any], deadline_s: float = DEADLINE_S) -> Any:
+    end = time.monotonic() + deadline_s
+    while time.monotonic() < end:
+        found = probe()
+        if found:
+            return found
+        time.sleep(0.3)
+    pytest.fail(f"{what}: not within {deadline_s} s")
+
+
+def event_for(client: Client, check_id: str) -> dict[str, Any] | None:
+    """The webhook of ``check_id`` received by the receiver, signature verified."""
+    for event in received(client.hook_path):
+        raw = base64.b64decode(event["body"])
+        payload: dict[str, Any] = json.loads(raw)
+        if payload["check_id"] == check_id:
+            headers = {k.lower(): v for k, v in event["headers"].items()}
+            assert verify(client.secret, headers["x-timestamp"], headers["x-signature"], raw)
+            return payload
+    return None
+
+
+def row(db: Engine, check_id: str) -> Check:
+    with Session(db) as session:
+        found = session.get(Check, check_id)
+        assert found is not None
+        return found
+
+
+def exec_worker(*args: str, stdin: bytes | None = None) -> str:
+    out = subprocess.run(
+        ["docker", "compose", "-p", PROJECT, "exec", "-T", "worker", *args],
+        input=stdin,
+        capture_output=True,
+        check=True,
+    )
+    return out.stdout.decode("utf-8", errors="replace")
+
+
+def exists(path: str) -> bool:
+    return exec_worker("sh", "-c", f"test -e {path} && echo yes || echo no").strip() == "yes"
+
+
+def celery_json(*args: str) -> dict[str, Any]:
+    out = exec_worker("celery", "-A", APP, "inspect", *args, "-j", "-t", "10")
+    start = out.index("{")
+    data: dict[str, Any] = json.loads(out[start:])
+    return data
+
+
+# --- error branch (D4) ---------------------------------------------------------------------------
+
+
+def corrupt_pdf(tmp_path: Path) -> Path:
+    whole = SUBMISSION.read_bytes()
+    path = tmp_path / "corrupt.pdf"
+    path.write_bytes(whole[: len(whole) // 2])  # %PDF- header, no xref / trailer
+    return path
+
+
+@pytest.mark.parametrize(
+    ("source", "code", "detail_keys", "reason"),
+    [
+        (
+            "scanned",
+            "SCANNED_PDF",
+            {"reason", "pages", "scan_like_pages", "pages_without_text"},
+            "image_pages",
+        ),
+        (
+            "ascii_garbage",
+            "UNREADABLE_TEXT",
+            {"reason", "branch", "ratios"},
+            "not_vietnamese_or_english",
+        ),
+        ("corrupt", "CORRUPT_PDF", None, None),
+    ],
+)
+def test_worker_errors_fail_with_the_contract_detail(
+    client: Client,
+    db: Engine,
+    tmp_path: Path,
+    source: str,
+    code: str,
+    detail_keys: set[str] | None,
+    reason: str | None,
+) -> None:
+    path = corrupt_pdf(tmp_path) if source == "corrupt" else FIXTURES / f"{source}.pdf"
+    check_id = submit_file(client.key, path)
+    payload = wait("check.failed", lambda: event_for(client, check_id))
+    assert payload["type"] == "check.failed" and payload["error_code"] == code
+    detail = payload["error_detail"]
+    if detail_keys is None:
+        assert detail is None
+    else:
+        assert set(detail) == detail_keys and detail["reason"] == reason
+    failed = row(db, check_id)
+    assert (failed.status, failed.error_code, failed.error_detail) == ("failed", code, detail)
+    assert failed.finished_at is not None
+    assert not exists(f"{STORAGE}/uploads/{check_id}.pdf")
+    logs = docker("logs", "--no-color", "api", "worker")
+    assert check_id in logs and leaks(logs) == [] and leaks(json.dumps(detail)) == []
+
+
+# --- a child killed mid-check (OOM killer: SIGKILL) ----------------------------------------------
+
+
+def running_pid(check_id: str) -> int | None:
+    for tasks in celery_json("active").values():
+        for task in tasks:
+            if task["name"] == "plagcheck.check" and task["args"] == [check_id]:
+                return int(task["worker_pid"])
+    return None
+
+
+def test_child_killed_mid_check_fails_internal_at_once(client: Client, db: Engine) -> None:
+    check_id = submit_file(client.key, LONG)
+    wait("processing", lambda: row(db, check_id).status in ("extracting", "matching"))
+    pid = wait("worker pid", lambda: running_pid(check_id), 30)
+    # rendering runs in the same child: any processing state is mid-check
+    assert row(db, check_id).status in PROCESSING, "the check ended too soon"
+    killed_at = time.monotonic()
+    exec_worker("sh", "-c", f"kill -9 {pid}")  # SIGKILL, as the OOM killer sends
+
+    payload = wait("check.failed", lambda: event_for(client, check_id), 30)
+    assert payload["error_code"] == "INTERNAL" and payload["error_detail"] is None
+    # by the worker-lost handler, not the sweeper (stuck threshold: 20 min)
+    assert time.monotonic() - killed_at < 30
+    failed = row(db, check_id)
+    assert (failed.status, failed.error_code) == ("failed", "INTERNAL")
+    assert not exists(f"{STORAGE}/uploads/{check_id}.pdf")
+    assert "check_aborted" in docker("logs", "--no-color", "worker")
+    # the pool replaced the child: the worker still answers and checks
+    again = submit_file(client.key, SUBMISSION)
+    done = wait("check.completed", lambda: event_for(client, again))
+    assert done["type"] == "check.completed"
+
+
+# --- children replaced by memory -----------------------------------------------------------------
+
+
+def pool_pids() -> set[int]:
+    stats = celery_json("stats")
+    return {pid for node in stats.values() for pid in node["pool"]["processes"]}
+
+
+def test_children_are_replaced_when_over_the_memory_limit(client: Client) -> None:
+    stats = next(iter(celery_json("stats").values()))
+    assert stats["pool"]["max-tasks-per-child"] == 1_000_000  # only memory can replace a child
+    before = pool_pids()
+    check_id = submit_file(client.key, SUBMISSION)
+    wait("check.completed", lambda: event_for(client, check_id))
+    after = wait("a replaced child", lambda: (p := pool_pids()) != before and p, 30)
+    assert before - after  # a child that ran a task is gone
+
+
+# --- the sweeper, sent by beat -------------------------------------------------------------------
+
+
+def insert_row(
+    db: Engine, client: Client, status: str, *, age: timedelta, started_age: timedelta | None
+) -> str:
+    check_id = new_check_id()
+    with Session(db) as session, session.begin():
+        found = client_by_key(session, client.key)
+        assert found is not None
+        session.add(
+            Check(
+                id=check_id,
+                request_id=f"t5-{check_id}",
+                client_id=found.id,
+                status=status,
+                sha256="0" * 64,
+                params_sha256=params_sha256(),
+                params={},
+                file_name="bài.pdf",
+            )
+        )
+        session.flush()
+        session.execute(
+            text(
+                "UPDATE checks SET created_at = now() - :age,"
+                " started_at = now() - CAST(:started AS interval) WHERE id = :id"
+            ),
+            {"age": age, "started": started_age, "id": check_id},
+        )
+    return check_id
+
+
+def plant_upload(check_id: str) -> None:
+    exec_worker(
+        "sh", "-c", f"cat > {STORAGE}/uploads/{check_id}.pdf", stdin=SUBMISSION.read_bytes()
+    )
+
+
+def plant_result(check_id: str, day: str, *, old: bool) -> str:
+    folder = f"{STORAGE}/checks/{day}/{check_id}"
+    touch = f" && touch -d '2 hours ago' {folder}/highlight.pdf {folder}" if old else ""
+    exec_worker("sh", "-c", f"mkdir -p {folder} && printf %%PDF- > {folder}/highlight.pdf{touch}")
+    return folder
+
+
+def test_sweeper_runs_a_queued_check_whose_job_was_lost(client: Client, db: Engine) -> None:
+    check_id = insert_row(db, client, "queued", age=timedelta(hours=1), started_age=None)
+    plant_upload(check_id)  # no job was ever sent
+    payload = wait("check.completed", lambda: event_for(client, check_id))
+    assert payload["type"] == "check.completed"
+    assert row(db, check_id).status == "done"
+    assert "check_requeued" in docker("logs", "--no-color", "worker")
+
+
+def test_sweeper_fails_a_check_stuck_in_rendering(client: Client, db: Engine) -> None:
+    check_id = insert_row(
+        db, client, "rendering", age=timedelta(hours=3), started_age=timedelta(hours=2)
+    )
+    plant_upload(check_id)
+    folder = plant_result(check_id, "2026-01-02", old=False)
+    payload = wait("check.failed", lambda: event_for(client, check_id))
+    assert payload["error_code"] == "INTERNAL"
+    failed = row(db, check_id)
+    assert (failed.status, failed.error_code) == ("failed", "INTERNAL")
+    assert not exists(f"{STORAGE}/uploads/{check_id}.pdf") and not exists(folder)
+
+
+def test_sweeper_deletes_an_orphan_highlight_only(client: Client, db: Engine) -> None:
+    done_id = submit_file(client.key, SUBMISSION)
+    wait("check.completed", lambda: event_for(client, done_id))
+    done_folder = exec_worker("sh", "-c", f"ls -d {STORAGE}/checks/*/{done_id}").strip()
+    exec_worker("sh", "-c", f"touch -d '2 hours ago' {done_folder} {done_folder}/*")
+    orphan = plant_result(new_check_id(), "2026-01-03", old=True)
+    recent = plant_result(new_check_id(), "2026-01-03", old=False)
+
+    wait("orphan deleted", lambda: not exists(f"{orphan}/highlight.pdf"), 30)
+    time.sleep(4)  # one more sweep
+    assert exists(f"{done_folder}/highlight.pdf") and exists(f"{done_folder}/report.pdf")
+    assert exists(f"{recent}/highlight.pdf")
+    exec_worker("rm", "-rf", recent)

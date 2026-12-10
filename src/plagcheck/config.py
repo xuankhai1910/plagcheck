@@ -630,6 +630,65 @@ class WebhookSettings(_Group):
     )
 
 
+class WorkerSettings(_Group):
+    """Celery worker processes (ARCHITECTURE.md §3.2; PLAN M4 T5, T8).
+
+    Celery checks ``max_memory_per_child_kib`` only after a task ends, so one long check can
+    still pass it: the container's ``mem_limit`` (docker-compose.yml) is the hard cap, and a
+    child killed mid-task fails its check as INTERNAL (findings/worker-ram.md).
+    """
+
+    check_time_limit_s: PositiveInt = Field(
+        900,
+        description="Hard time limit of one check task: the child is killed and the check "
+        "fails INTERNAL (reason time_limit). TẠM until the M7 benchmark.",
+    )
+    max_memory_per_child_kib: PositiveInt | None = Field(
+        1024 * 1024,
+        description="worker_max_memory_per_child: a child whose peak RSS (ru_maxrss) is above "
+        "this after a task is replaced (the new child shares the corpus index, it does not "
+        "reload it). KiB, as Celery reads it. Measured: a fresh child ~255 MiB, an ordinary "
+        "check peaks below 300 MiB, a 237-page fully matching report 1.5 GiB and keeps it "
+        "(findings/worker-ram.md). None disables. TẠM.",
+    )
+    max_tasks_per_child: PositiveInt | None = Field(
+        100,
+        description="worker_max_tasks_per_child: backstop, a child is replaced after this many "
+        "tasks whatever its memory (no per-task growth was measured: it bounds the slow loss of "
+        "copy-on-write sharing). None disables. TẠM.",
+    )
+
+
+class SweeperSettings(_Group):
+    """The maintenance task (PLAN M4 T5): requeue lost jobs, fail stuck checks, delete orphan
+    files. Run by beat every ``interval``."""
+
+    interval: timedelta = Field(timedelta(minutes=1), description="Beat schedule. TẠM.")
+    requeue_after: timedelta = Field(
+        timedelta(minutes=10),
+        description="A check still queued this long after it was created gets its job sent "
+        "again, at most once per this period (the task ignores a check that is not queued). TẠM.",
+    )
+    stuck_grace: timedelta = Field(
+        timedelta(minutes=5),
+        description="A check extracting / matching / rendering for longer than "
+        "worker.check_time_limit_s + this (from started_at, else created_at) is failed "
+        "INTERNAL. TẠM.",
+    )
+    orphan_after: timedelta = Field(
+        timedelta(hours=1),
+        description="An upload or result folder without a live check row (no row, failed, or "
+        "expired) and not modified for this long is deleted. Above the longest upload. TẠM.",
+    )
+
+    @model_validator(mode="after")
+    def _positive(self) -> Self:
+        for name in ("interval", "requeue_after", "stuck_grace", "orphan_after"):
+            if getattr(self, name) <= timedelta(0):
+                raise ValueError(f"sweeper.{name} must be positive")
+        return self
+
+
 class ApiSettings(_Group):
     """HTTP API (ARCHITECTURE.md §3.1, §8)."""
 
@@ -743,6 +802,8 @@ class Settings(BaseSettings):
     report: ReportSettings = Field(default_factory=ReportSettings)
     retention: RetentionSettings = Field(default_factory=RetentionSettings)
     webhook: WebhookSettings = Field(default_factory=WebhookSettings)
+    worker: WorkerSettings = Field(default_factory=WorkerSettings)
+    sweeper: SweeperSettings = Field(default_factory=SweeperSettings)
     api: ApiSettings = Field(default_factory=ApiSettings)
     corpus: CorpusSettings = Field(default_factory=CorpusSettings)
     evaluation: EvaluationSettings = Field(default_factory=EvaluationSettings)

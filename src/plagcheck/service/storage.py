@@ -7,6 +7,8 @@ inside ``corpus.dir`` (Settings validator, PLAN M4-Q2).
 
 from __future__ import annotations
 
+import shutil
+from collections.abc import Iterator
 from datetime import date
 from pathlib import Path
 from typing import Protocol
@@ -22,6 +24,8 @@ class Storage(Protocol):
 
     def result_dir(self, check_id: str, day: date) -> Path: ...
 
+    def discard(self, check_id: str) -> None: ...
+
 
 class LocalStorage:
     """``uploads/<check_id>.pdf`` and ``checks/<yyyy-mm-dd>/<check_id>/``."""
@@ -35,3 +39,31 @@ class LocalStorage:
 
     def result_dir(self, check_id: str, day: date) -> Path:
         return self._checks / day.isoformat() / check_id
+
+    def uploads(self) -> Iterator[tuple[str, Path]]:
+        """(check id, path) of every upload: ``<id>.pdf`` and partial ``<id>.part``."""
+        if self._uploads.is_dir():
+            for path in self._uploads.iterdir():
+                if path.is_file():
+                    yield path.stem, path
+
+    def result_dirs(self) -> Iterator[tuple[str, Path]]:
+        """(check id, folder) of every result folder, any day."""
+        if self._checks.is_dir():
+            for day in self._checks.iterdir():
+                if day.is_dir():
+                    for folder in day.iterdir():
+                        if folder.is_dir():
+                            yield folder.name, folder
+
+    def day_dirs(self) -> Iterator[Path]:
+        if self._checks.is_dir():
+            yield from (d for d in self._checks.iterdir() if d.is_dir())
+
+    def discard(self, check_id: str) -> None:
+        """Delete the upload (``.pdf`` / ``.part``) and every result folder of a check."""
+        for suffix in (".pdf", ".part"):
+            (self._uploads / f"{check_id}{suffix}").unlink(missing_ok=True)
+        if self._checks.is_dir():
+            for folder in self._checks.glob(f"*/{check_id}"):
+                shutil.rmtree(folder, ignore_errors=True)

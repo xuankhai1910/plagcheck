@@ -1,0 +1,161 @@
+"""The maintenance sweep (PLAN M4 T5), run by beat every ``sweeper.interval``:
+
+1. a check still ``queued`` ``sweeper.requeue_after`` after it was created gets its job sent
+   again (the enqueue after the commit failed, or Redis lost it), at most once per that period;
+   two jobs of one check are harmless: ``checks.claim`` lets one through;
+2. a check ``extracting`` / ``matching`` / ``rendering`` for longer than the check time limit +
+   ``sweeper.stuck_grace`` (from ``started_at``, the database clock; ``created_at`` for rows
+   claimed before migration 0002) is failed INTERNAL with check.failed, its upload and result
+   folder deleted: covers a worker container killed as a whole (the worker-lost handler lives
+   in the same container);
+3. an upload or result folder of no live check (no row; for an upload: the row is not queued /
+   processing; for a result folder: not processing and not done-and-unexpired) that has not
+   been modified for ``sweeper.orphan_after`` is deleted. Recent files are never touched: an
+   upload being written has no row yet.
+
+Times of rows come from the database's now(), times of files from the file system. Logs carry
+ids and counts only.
+"""
+
+from __future__ import annotations
+
+import shutil
+import time
+from collections.abc import Callable, Iterable
+from dataclasses import dataclass, field
+from datetime import UTC, datetime, timedelta
+from pathlib import Path
+
+import structlog
+from sqlalchemy import func, select
+
+from plagcheck.config import Settings
+from plagcheck.service.checks import PROCESSING, Sessions, abort_check
+from plagcheck.service.db.models import Check
+from plagcheck.service.storage import LocalStorage
+
+log = structlog.get_logger(__name__)
+
+ACTIVE = ("queued", *PROCESSING)  # an upload of these is in use
+
+Send = Callable[[str, str], None]  # (task name, id): enqueue a job
+Gate = Callable[[str], bool]  # check id -> may it be requeued now (once per requeue_after)
+
+
+@dataclass
+class SweepReport:
+    requeued: list[str] = field(default_factory=list)
+    failed: list[str] = field(default_factory=list)  # aborted check ids
+    events: list[str] = field(default_factory=list)  # check.failed events to deliver
+    deleted_uploads: int = 0
+    deleted_results: int = 0
+
+
+def _newest_mtime(path: Path) -> float:
+    if path.is_file():
+        return path.stat().st_mtime
+    times = [path.stat().st_mtime]
+    times += [p.stat().st_mtime for p in path.rglob("*")]
+    return max(times)
+
+
+def _rows(sessions: Sessions, ids: Iterable[str]) -> dict[str, Check]:
+    wanted = sorted(set(ids))
+    if not wanted:
+        return {}
+    with sessions() as session:
+        found = session.execute(select(Check).where(Check.id.in_(wanted))).scalars().all()
+        return {row.id: row for row in found}
+
+
+def requeue_lost(
+    sessions: Sessions, settings: Settings, send: Send, gate: Gate, report: SweepReport
+) -> None:
+    with sessions() as session:
+        ids = (
+            session.execute(
+                select(Check.id).where(
+                    Check.status == "queued",
+                    Check.created_at < func.now() - settings.sweeper.requeue_after,
+                )
+            )
+            .scalars()
+            .all()
+        )
+    for check_id in ids:
+        if gate(check_id):
+            send("plagcheck.check", check_id)
+            report.requeued.append(check_id)
+            log.warning("check_requeued", check_id=check_id)
+
+
+def fail_stuck(
+    sessions: Sessions, storage: LocalStorage, settings: Settings, report: SweepReport
+) -> None:
+    limit = timedelta(seconds=settings.worker.check_time_limit_s) + settings.sweeper.stuck_grace
+    with sessions() as session:
+        ids = (
+            session.execute(
+                select(Check.id).where(
+                    Check.status.in_(PROCESSING),
+                    func.coalesce(Check.started_at, Check.created_at) < func.now() - limit,
+                )
+            )
+            .scalars()
+            .all()
+        )
+    for check_id in ids:
+        event_id = abort_check(sessions, storage, check_id, "stuck")
+        if event_id is not None:
+            report.failed.append(check_id)
+            report.events.append(event_id)
+
+
+def delete_orphans(
+    sessions: Sessions,
+    storage: LocalStorage,
+    settings: Settings,
+    report: SweepReport,
+    now: float | None = None,
+) -> None:
+    cutoff = (time.time() if now is None else now) - settings.sweeper.orphan_after.total_seconds()
+    uploads = [(i, p) for i, p in storage.uploads() if _newest_mtime(p) < cutoff]
+    results = [(i, p) for i, p in storage.result_dirs() if _newest_mtime(p) < cutoff]
+    rows = _rows(sessions, [i for i, _ in uploads + results])
+    db_now = datetime.now(UTC)
+    for check_id, path in uploads:
+        row = rows.get(check_id)
+        if row is None or row.status not in ACTIVE:
+            path.unlink(missing_ok=True)
+            report.deleted_uploads += 1
+    for check_id, path in results:
+        row = rows.get(check_id)
+        live = row is not None and (
+            row.status in PROCESSING
+            or (row.status == "done" and (row.expires_at is None or row.expires_at > db_now))
+        )
+        if not live:
+            shutil.rmtree(path, ignore_errors=True)
+            report.deleted_results += 1
+    for day in storage.day_dirs():
+        if not any(day.iterdir()) and day.stat().st_mtime < cutoff:
+            day.rmdir()
+
+
+def sweep(
+    sessions: Sessions, storage: LocalStorage, settings: Settings, send: Send, gate: Gate
+) -> SweepReport:
+    report = SweepReport()
+    fail_stuck(sessions, storage, settings, report)
+    requeue_lost(sessions, settings, send, gate, report)
+    delete_orphans(sessions, storage, settings, report)
+    for event_id in report.events:
+        send("plagcheck.webhook", event_id)
+    log.info(
+        "sweep_done",
+        requeued=len(report.requeued),
+        failed=len(report.failed),
+        deleted_uploads=report.deleted_uploads,
+        deleted_results=report.deleted_results,
+    )
+    return report

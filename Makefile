@@ -23,7 +23,7 @@ SEED_ARG = $(if $(SEED),--seed $(SEED))
 
 CORPUS ?= data/samples
 
-.PHONY: install image quick lint fmt type test cov test-docker test-int test-int-down check check-local char-scan cross-check cross-check-labels plag-set eval-plag eval-plag-labels remap-labels demo up down migrate fixtures spike gate-check zone-ranges code-diff page-gate
+.PHONY: install image quick lint fmt type test cov test-docker test-int test-int-down check check-local char-scan cross-check cross-check-labels plag-set eval-plag eval-plag-labels remap-labels demo worker-mem up down migrate fixtures spike gate-check zone-ranges code-diff page-gate
 
 install:
 	$(UV) sync
@@ -86,7 +86,7 @@ test-int:
 	$(INT_COMPOSE) build api
 	$(INT_COMPOSE) up -d --wait postgres redis receiver
 	$(INT_COMPOSE) run --rm --no-deps api alembic upgrade head
-	$(INT_COMPOSE) up -d --wait --force-recreate api worker
+	$(INT_COMPOSE) up -d --wait --force-recreate api worker beat
 	$(UV) run pytest -m integration
 
 test-int-down:
@@ -184,18 +184,24 @@ remap-labels: $(DEV_STAMP)
 eval-plag-labels: $(DEV_STAMP)
 	$(IN_DOCKER) python -m eval.eval_plagiarism --labels-from eval/out/eval_plag_unlabelled.md
 
+# Memory of a worker child per check (PLAN M4 T5, findings/worker-ram.md): the corpus of CORPUS in
+# a parent, one forked child running the check path on samples; ids and MiB only, in eval/out.
+# e.g. make worker-mem ARGS="--same S15 --n 6 --self-match --trim --out eval/out/x.tsv"
+worker-mem: $(DEV_STAMP)
+	$(IN_DOCKER) python -m eval.worker_mem --corpus $(CORPUS) $(ARGS)
+
 # Demo of 2026-12-09 (PLAN "Demo 2026-12-09"): three checks (synthetic mixed, synthetic
 # verbatim, held-out sample S25) against the 22-sample corpus; result.json, report.pdf and
 # highlight.pdf in storage/demo/<case>/ (git-ignored). Needs make plag-set for the first seed.
 demo: $(DEV_STAMP)
 	@$(COMPOSE) --progress quiet run --rm tools python -m eval.demo $(ARGS)
 
-# postgres + redis, then the migrations, then api + worker (built from the runtime image).
+# postgres + redis, then the migrations, then api + worker + beat (built from the runtime image).
 up:
 	$(COMPOSE) build api
 	$(COMPOSE) up -d --wait postgres redis
 	$(COMPOSE) run --rm --no-deps api alembic upgrade head
-	$(COMPOSE) up -d --wait api worker
+	$(COMPOSE) up -d --wait api worker beat
 
 down:
 	$(COMPOSE) down

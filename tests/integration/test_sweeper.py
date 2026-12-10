@@ -1,0 +1,342 @@
+"""PLAN M4 T5 in process, against the integration database (make test-int), storage in tmp:
+
+- ``claim``: started_at from the database clock, set again on every claim; of two concurrent
+  claims exactly one wins;
+- the sweeper: stuck checks failed INTERNAL from started_at, or created_at for rows claimed
+  before migration 0002 (started_at NULL); lost queued jobs requeued once per period; orphan
+  uploads / result folders deleted, live and recent ones kept;
+- a run whose check was failed meanwhile writes no result.
+
+Rows are backdated instead of shortening thresholds: the defaults of config.py are the ones
+tested.
+"""
+
+from __future__ import annotations
+
+import os
+import threading
+import time
+import uuid
+from collections.abc import Iterator
+from datetime import date, timedelta
+from pathlib import Path
+
+import pytest
+from alembic import command
+from sqlalchemy import create_engine, select, text
+from sqlalchemy.engine import make_url
+from sqlalchemy.orm import Session, sessionmaker
+
+from plagcheck.config import Settings
+from plagcheck.service.checks import Claimed, abort_check, claim, run_check
+from plagcheck.service.db.models import Check, CheckResult, OutboxEvent
+from plagcheck.service.db.repositories import create_client
+from plagcheck.service.db.session import make_sessionmaker
+from plagcheck.service.idempotency import params_sha256
+from plagcheck.service.ids import new_check_id
+from plagcheck.service.storage import HIGHLIGHT, REPORT, LocalStorage
+from plagcheck.service.sweeper import SweepReport, delete_orphans, fail_stuck, requeue_lost
+from tests.integration.test_migrations import alembic_config
+
+pytestmark = pytest.mark.integration
+
+INT_DIR = Path(os.environ.get("INT_DIR", "storage/int"))
+HOUR = timedelta(hours=1)
+
+
+@pytest.fixture
+def env(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[tuple[Settings, LocalStorage]]:
+    if not (INT_DIR / "check" / "check.pdf").is_file():
+        pytest.skip("run through make test-int (it generates storage/int)")
+    monkeypatch.setenv("PLAGCHECK_INFRA__STORAGE_DIR", str(tmp_path / "storage"))
+    monkeypatch.setenv("PLAGCHECK_CORPUS__DIR", str(INT_DIR / "corpus"))
+    settings = Settings(_env_file=None)
+    yield settings, LocalStorage(settings)
+
+
+@pytest.fixture
+def sessions(env: tuple[Settings, LocalStorage]) -> Iterator[sessionmaker[Session]]:
+    """A database of its own (migrated to head): the stack's beat sweeps the shared one every
+    3 s and would race these tests for their backdated rows."""
+    base = make_url(env[0].infra.database_url.get_secret_value())
+    name = f"plagcheck_sweep_{uuid.uuid4().hex[:12]}"
+    admin = create_engine(base.set(database="postgres"), isolation_level="AUTOCOMMIT")
+    with admin.connect() as conn:
+        conn.execute(text(f'CREATE DATABASE "{name}"'))
+    url = base.set(database=name).render_as_string(hide_password=False)
+    command.upgrade(alembic_config(url), "head")
+    engine = create_engine(url)
+    try:
+        yield make_sessionmaker(engine)
+    finally:
+        engine.dispose()
+        with admin.connect() as conn:
+            conn.execute(text(f'DROP DATABASE IF EXISTS "{name}" WITH (FORCE)'))
+        admin.dispose()
+
+
+@pytest.fixture
+def client_id(sessions: sessionmaker[Session]) -> int:
+    with sessions.begin() as session:
+        return create_client(session, f"sw-{uuid.uuid4().hex[:8]}").id
+
+
+def add_check(
+    sessions: sessionmaker[Session],
+    client_id: int,
+    status: str,
+    *,
+    age: timedelta = timedelta(0),
+    started_age: timedelta | None = None,
+    expires_in: timedelta | None = None,
+) -> str:
+    """A row created ``age`` ago (database clock), started ``started_age`` ago (None: NULL)."""
+    check_id = new_check_id()
+    with sessions.begin() as session:
+        session.add(
+            Check(
+                id=check_id,
+                request_id=f"sw-{check_id}",
+                client_id=client_id,
+                status=status,
+                sha256="0" * 64,
+                params_sha256=params_sha256(),
+                params={},
+            )
+        )
+        session.flush()
+        session.execute(
+            text(
+                "UPDATE checks SET created_at = now() - :age,"
+                " started_at = now() - CAST(:started AS interval),"
+                " expires_at = now() + CAST(:expires AS interval) WHERE id = :id"
+            ),
+            {
+                "age": age,
+                "started": started_age,
+                "expires": expires_in,
+                "id": check_id,
+            },
+        )
+    return check_id
+
+
+def row(sessions: sessionmaker[Session], check_id: str) -> Check:
+    with sessions() as session:
+        found = session.get(Check, check_id)
+        assert found is not None
+        return found
+
+
+def events_of(sessions: sessionmaker[Session], check_id: str) -> list[OutboxEvent]:
+    with sessions() as session:
+        return list(
+            session.scalars(
+                select(OutboxEvent).where(OutboxEvent.payload["check_id"].astext == check_id)
+            )
+        )
+
+
+def plant(storage: LocalStorage, check_id: str, *, old: bool) -> tuple[Path, Path]:
+    """An upload and a result folder with highlight.pdf; mtimes 2 h ago when ``old``."""
+    upload = storage.upload_path(check_id)
+    upload.parent.mkdir(parents=True, exist_ok=True)
+    upload.write_bytes(b"%PDF-")
+    folder = storage.result_dir(check_id, date(2026, 1, 1))
+    folder.mkdir(parents=True, exist_ok=True)
+    (folder / HIGHLIGHT).write_bytes(b"%PDF-")
+    if old:
+        past = time.time() - 2 * 3600
+        for path in (upload, folder / HIGHLIGHT, folder):
+            os.utime(path, (past, past))
+    return upload, folder
+
+
+# --- claim ------------------------------------------------------------------------------------
+
+
+def test_claim_sets_started_at_from_the_database_clock_each_time(
+    sessions: sessionmaker[Session], client_id: int
+) -> None:
+    check_id = add_check(sessions, client_id, "queued", started_age=timedelta(days=3))
+    assert claim(sessions, check_id) == Claimed(params={}, file_name="")
+    with sessions() as session:
+        lag = session.execute(
+            text("SELECT now() - started_at FROM checks WHERE id = :id"), {"id": check_id}
+        ).scalar_one()
+    assert timedelta(0) <= lag < timedelta(seconds=30)  # set afresh, by the database
+    assert row(sessions, check_id).status == "extracting"
+    assert claim(sessions, check_id) is None  # not queued any more
+
+
+def test_two_concurrent_claims_give_one_winner(
+    sessions: sessionmaker[Session], client_id: int
+) -> None:
+    def race(check_id: str) -> list[bool]:
+        barrier = threading.Barrier(2)
+        won: list[bool] = []
+
+        def go() -> None:
+            barrier.wait()
+            won.append(claim(sessions, check_id) is not None)
+
+        threads = [threading.Thread(target=go) for _ in range(2)]
+        for t in threads:
+            t.start()
+        for t in threads:
+            t.join()
+        return won
+
+    for _ in range(5):
+        assert sorted(race(add_check(sessions, client_id, "queued"))) == [False, True]
+
+
+# --- stuck checks -----------------------------------------------------------------------------
+
+
+def test_stuck_checks_fail_internal_with_their_files(
+    env: tuple[Settings, LocalStorage], sessions: sessionmaker[Session], client_id: int
+) -> None:
+    settings, storage = env
+    stuck = add_check(sessions, client_id, "rendering", age=3 * HOUR, started_age=2 * HOUR)
+    # claimed before migration 0002: started_at NULL, created_at stands in
+    legacy = add_check(sessions, client_id, "extracting", age=2 * HOUR)
+    legacy_recent = add_check(sessions, client_id, "extracting", age=timedelta(minutes=1))
+    # queued for hours, then claimed a minute ago: not stuck
+    requeued = add_check(
+        sessions, client_id, "matching", age=5 * HOUR, started_age=timedelta(minutes=1)
+    )
+    files = {cid: plant(storage, cid, old=False) for cid in (stuck, legacy, requeued)}
+
+    report = SweepReport()
+    fail_stuck(sessions, storage, settings, report)
+
+    assert set(report.failed) == {stuck, legacy}
+    for cid in (stuck, legacy):
+        failed = row(sessions, cid)
+        assert (failed.status, failed.error_code, failed.error_detail) == (
+            "failed",
+            "INTERNAL",
+            None,
+        )
+        (event,) = events_of(sessions, cid)
+        assert event.type == "check.failed" and event.id in report.events
+        assert event.payload["error_code"] == "INTERNAL"
+        upload, folder = files[cid]
+        assert not upload.exists() and not folder.exists()
+    assert row(sessions, legacy_recent).status == "extracting"
+    assert row(sessions, requeued).status == "matching"
+    assert all(p.exists() for p in files[requeued])
+    # a second sweep changes nothing (no second event)
+    again = SweepReport()
+    fail_stuck(sessions, storage, settings, again)
+    assert stuck not in again.failed and len(events_of(sessions, stuck)) == 1
+
+
+# --- lost jobs ----------------------------------------------------------------------------------
+
+
+def test_lost_queued_job_is_requeued_once_per_period(
+    env: tuple[Settings, LocalStorage], sessions: sessionmaker[Session], client_id: int
+) -> None:
+    settings = env[0]
+    lost = add_check(sessions, client_id, "queued", age=HOUR)
+    fresh = add_check(sessions, client_id, "queued", age=timedelta(minutes=1))
+    sent: list[tuple[str, str]] = []
+    seen: set[str] = set()
+
+    def gate(check_id: str) -> bool:  # stands in for Redis SET NX EX
+        first = check_id not in seen
+        seen.add(check_id)
+        return first
+
+    for _ in range(2):
+        requeue_lost(sessions, settings, lambda n, i: sent.append((n, i)), gate, SweepReport())
+    mine = [s for s in sent if s[1] in (lost, fresh)]
+    assert mine == [("plagcheck.check", lost)]
+
+
+# --- orphans ------------------------------------------------------------------------------------
+
+
+def test_orphans_are_deleted_live_and_recent_files_kept(
+    env: tuple[Settings, LocalStorage], sessions: sessionmaker[Session], client_id: int
+) -> None:
+    settings, storage = env
+    done = add_check(sessions, client_id, "done", expires_in=timedelta(days=7))
+    expired = add_check(sessions, client_id, "done", expires_in=-HOUR)
+    failed = add_check(sessions, client_id, "failed")
+    queued = add_check(sessions, client_id, "queued")
+    no_row = new_check_id()
+    recent_no_row = new_check_id()
+    planted = {
+        cid: plant(storage, cid, old=True) for cid in (done, expired, failed, queued, no_row)
+    }
+    recent = plant(storage, recent_no_row, old=False)
+    part = storage.upload_path(new_check_id()).with_suffix(".part")  # upload being written
+    part.write_bytes(b"%PDF-")
+
+    report = SweepReport()
+    delete_orphans(sessions, storage, settings, report)
+
+    # orphan highlight.pdf (no row), and folders of failed / expired checks: deleted
+    for cid in (no_row, expired, failed):
+        assert not planted[cid][1].exists(), cid
+    # uploads of no row / done / expired / failed rows: deleted; of a queued row: kept
+    for cid in (no_row, done, expired, failed):
+        assert not planted[cid][0].exists(), cid
+    assert planted[queued][0].exists()
+    # result folder of a done, unexpired check: kept
+    assert (planted[done][1] / HIGHLIGHT).exists()
+    # newer than orphan_after: untouched, row or not
+    assert all(p.exists() for p in recent) and part.exists()
+    assert report.deleted_results >= 3 and report.deleted_uploads >= 4
+
+
+def test_orphans_follow_orphan_after(
+    env: tuple[Settings, LocalStorage], sessions: sessionmaker[Session]
+) -> None:
+    settings, storage = env
+    upload, folder = plant(storage, new_check_id(), old=True)  # modified 2 h ago
+    assert settings.sweeper.orphan_after == HOUR
+    # seen from 1.5 h ago, they were 0.5 h old: kept
+    delete_orphans(sessions, storage, settings, SweepReport(), now=time.time() - 1.5 * 3600)
+    assert upload.exists() and folder.exists()
+    delete_orphans(sessions, storage, settings, SweepReport())
+    assert not upload.exists() and not folder.exists()
+
+
+# --- a run overtaken by the sweeper -------------------------------------------------------------
+
+
+def test_run_failed_meanwhile_writes_no_result(
+    env: tuple[Settings, LocalStorage], sessions: sessionmaker[Session], client_id: int
+) -> None:
+    from plagcheck.service.corpus import load_retriever
+
+    settings, storage = env
+    check_id = add_check(sessions, client_id, "queued")
+    upload = storage.upload_path(check_id)
+    upload.parent.mkdir(parents=True, exist_ok=True)
+    upload.write_bytes((INT_DIR / "check" / "check.pdf").read_bytes())
+
+    def render_then_lose(report: object, submitted: Path, out: Path, _: Settings) -> None:
+        (out / REPORT).write_bytes(b"%PDF-")
+        (out / HIGHLIGHT).write_bytes(b"%PDF-")
+        abort_check(sessions, storage, check_id, "stuck")  # the sweeper wins the race
+
+    event = run_check(
+        check_id,
+        sessions=sessions,
+        retriever=load_retriever(settings),
+        settings=settings,
+        storage=storage,
+        render=render_then_lose,
+    )
+    assert event is None
+    assert row(sessions, check_id).status == "failed"
+    with sessions() as session:
+        assert session.get(CheckResult, check_id) is None
+    assert [e.type for e in events_of(sessions, check_id)] == ["check.failed"]
+    assert not upload.exists()
+    assert not any(cid == check_id for cid, _ in storage.result_dirs())
