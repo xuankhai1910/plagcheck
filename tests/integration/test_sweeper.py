@@ -28,6 +28,7 @@ from sqlalchemy.engine import make_url
 from sqlalchemy.orm import Session, sessionmaker
 
 from plagcheck.config import Settings
+from plagcheck.service import sweeper
 from plagcheck.service.checks import Claimed, abort_check, claim, run_check
 from plagcheck.service.db.models import Check, CheckResult, OutboxEvent
 from plagcheck.service.db.repositories import create_client
@@ -209,7 +210,8 @@ def test_stuck_checks_fail_internal_with_their_files(
     files = {cid: plant(storage, cid, old=False) for cid in (stuck, legacy, requeued)}
 
     report = SweepReport()
-    fail_stuck(sessions, storage, settings, report)
+    sent: list[tuple[str, str]] = []
+    fail_stuck(sessions, storage, settings, lambda n, i: sent.append((n, i)), report)
 
     assert set(report.failed) == {stuck, legacy}
     for cid in (stuck, legacy):
@@ -221,6 +223,7 @@ def test_stuck_checks_fail_internal_with_their_files(
         )
         (event,) = events_of(sessions, cid)
         assert event.type == "check.failed" and event.id in report.events
+        assert ("plagcheck.webhook", event.id) in sent
         assert event.payload["error_code"] == "INTERNAL"
         upload, folder = files[cid]
         assert not upload.exists() and not folder.exists()
@@ -229,7 +232,7 @@ def test_stuck_checks_fail_internal_with_their_files(
     assert all(p.exists() for p in files[requeued])
     # a second sweep changes nothing (no second event)
     again = SweepReport()
-    fail_stuck(sessions, storage, settings, again)
+    fail_stuck(sessions, storage, settings, lambda n, i: None, again)
     assert stuck not in again.failed and len(events_of(sessions, stuck)) == 1
 
 
@@ -338,5 +341,93 @@ def test_run_failed_meanwhile_writes_no_result(
     with sessions() as session:
         assert session.get(CheckResult, check_id) is None
     assert [e.type for e in events_of(sessions, check_id)] == ["check.failed"]
+    assert not upload.exists()
+    assert not any(cid == check_id for cid, _ in storage.result_dirs())
+
+
+# --- one failing step does not hide the others ---------------------------------------------------
+
+
+def test_stuck_webhook_is_sent_even_when_a_later_step_fails(
+    env: tuple[Settings, LocalStorage],
+    sessions: sessionmaker[Session],
+    client_id: int,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Regression: webhooks of aborted checks used to be sent after every step, so a failing
+    orphan scan (or Redis down in the requeue) left a failed check unannounced for good."""
+    settings, storage = env
+    stuck = add_check(sessions, client_id, "rendering", age=3 * HOUR, started_age=2 * HOUR)
+    orphan_upload, _ = plant(storage, new_check_id(), old=True)
+
+    def broken_gate(_: str) -> bool:
+        raise ConnectionError("redis down")
+
+    def broken_orphans(*_: object, **__: object) -> None:
+        raise OSError("disk")
+
+    monkeypatch.setattr(sweeper, "delete_orphans", broken_orphans)
+    add_check(sessions, client_id, "queued", age=HOUR)  # gives requeue_lost work to fail on
+    sent: list[tuple[str, str]] = []
+    report = sweeper.sweep(
+        sessions, storage, settings, lambda n, i: sent.append((n, i)), broken_gate
+    )
+
+    (event,) = events_of(sessions, stuck)
+    assert ("plagcheck.webhook", event.id) in sent
+    assert report.errors == ["requeue_lost", "delete_orphans"]
+    assert orphan_upload.exists()  # the broken step really did not run
+
+
+def test_orphan_scan_survives_a_file_vanishing_mid_scan(
+    env: tuple[Settings, LocalStorage],
+    sessions: sessionmaker[Session],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A check finishing deletes its upload at any moment, between listing and stat."""
+    settings, storage = env
+    orphan_upload, orphan_folder = plant(storage, new_check_id(), old=True)
+    vanished = storage.upload_path(new_check_id())  # listed, gone before stat
+    real_uploads = storage.uploads
+
+    def uploads() -> Iterator[tuple[str, Path]]:
+        yield vanished.stem, vanished
+        yield from real_uploads()
+
+    monkeypatch.setattr(storage, "uploads", uploads)
+    delete_orphans(sessions, storage, settings, SweepReport())
+    assert not orphan_upload.exists() and not orphan_folder.exists()
+
+
+# --- an unexpected error inside the check ---------------------------------------------------
+
+
+def test_unexpected_error_fails_internal_and_cleans_up(
+    env: tuple[Settings, LocalStorage], sessions: sessionmaker[Session], client_id: int
+) -> None:
+    from plagcheck.service.corpus import load_retriever
+
+    settings, storage = env
+    check_id = add_check(sessions, client_id, "queued")
+    upload = storage.upload_path(check_id)
+    upload.parent.mkdir(parents=True, exist_ok=True)
+    upload.write_bytes((INT_DIR / "check" / "check.pdf").read_bytes())
+
+    def render_fails(report: object, submitted: Path, out: Path, _: Settings) -> None:
+        (out / REPORT).write_bytes(b"%PDF-")
+        raise RuntimeError("renderer crashed")
+
+    event = run_check(
+        check_id,
+        sessions=sessions,
+        retriever=load_retriever(settings),
+        settings=settings,
+        storage=storage,
+        render=render_fails,
+    )
+    failed = row(sessions, check_id)
+    assert (failed.status, failed.error_code, failed.error_detail) == ("failed", "INTERNAL", None)
+    (only,) = events_of(sessions, check_id)
+    assert only.id == event and only.payload["error_code"] == "INTERNAL"
     assert not upload.exists()
     assert not any(cid == check_id for cid, _ in storage.result_dirs())

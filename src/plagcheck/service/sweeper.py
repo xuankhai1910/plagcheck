@@ -49,14 +49,25 @@ class SweepReport:
     events: list[str] = field(default_factory=list)  # check.failed events to deliver
     deleted_uploads: int = 0
     deleted_results: int = 0
+    errors: list[str] = field(default_factory=list)  # steps that raised
 
 
-def _newest_mtime(path: Path) -> float:
-    if path.is_file():
-        return path.stat().st_mtime
-    times = [path.stat().st_mtime]
-    times += [p.stat().st_mtime for p in path.rglob("*")]
-    return max(times)
+def _newest_mtime(path: Path) -> float | None:
+    """Newest mtime of a file, or of a folder and everything in it; None when it vanished
+    while being read (a check finishing deletes its upload at any time)."""
+    try:
+        if path.is_file():
+            return path.stat().st_mtime
+        times = [path.stat().st_mtime]
+        times += [p.stat().st_mtime for p in path.rglob("*")]
+        return max(times)
+    except FileNotFoundError:
+        return None
+
+
+def _older(path: Path, cutoff: float) -> bool:
+    mtime = _newest_mtime(path)
+    return mtime is not None and mtime < cutoff
 
 
 def _rows(sessions: Sessions, ids: Iterable[str]) -> dict[str, Check]:
@@ -90,8 +101,14 @@ def requeue_lost(
 
 
 def fail_stuck(
-    sessions: Sessions, storage: LocalStorage, settings: Settings, report: SweepReport
+    sessions: Sessions,
+    storage: LocalStorage,
+    settings: Settings,
+    send: Send,
+    report: SweepReport,
 ) -> None:
+    """Each check.failed is sent right after its commit: a later step failing must not leave
+    a failed check unannounced (the next sweep no longer sees it as stuck)."""
     limit = timedelta(seconds=settings.worker.check_time_limit_s) + settings.sweeper.stuck_grace
     with sessions() as session:
         ids = (
@@ -109,6 +126,7 @@ def fail_stuck(
         if event_id is not None:
             report.failed.append(check_id)
             report.events.append(event_id)
+            send("plagcheck.webhook", event_id)
 
 
 def delete_orphans(
@@ -119,8 +137,8 @@ def delete_orphans(
     now: float | None = None,
 ) -> None:
     cutoff = (time.time() if now is None else now) - settings.sweeper.orphan_after.total_seconds()
-    uploads = [(i, p) for i, p in storage.uploads() if _newest_mtime(p) < cutoff]
-    results = [(i, p) for i, p in storage.result_dirs() if _newest_mtime(p) < cutoff]
+    uploads = [(i, p) for i, p in storage.uploads() if _older(p, cutoff)]
+    results = [(i, p) for i, p in storage.result_dirs() if _older(p, cutoff)]
     rows = _rows(sessions, [i for i, _ in uploads + results])
     db_now = datetime.now(UTC)
     for check_id, path in uploads:
@@ -138,24 +156,36 @@ def delete_orphans(
             shutil.rmtree(path, ignore_errors=True)
             report.deleted_results += 1
     for day in storage.day_dirs():
-        if not any(day.iterdir()) and day.stat().st_mtime < cutoff:
-            day.rmdir()
+        try:
+            if not any(day.iterdir()) and day.stat().st_mtime < cutoff:
+                day.rmdir()
+        except OSError:  # a check wrote into it meanwhile, or it is gone
+            continue
 
 
 def sweep(
     sessions: Sessions, storage: LocalStorage, settings: Settings, send: Send, gate: Gate
 ) -> SweepReport:
+    """The three steps, each on its own: one failing (Redis down, a file system error) is
+    logged and does not skip the others."""
     report = SweepReport()
-    fail_stuck(sessions, storage, settings, report)
-    requeue_lost(sessions, settings, send, gate, report)
-    delete_orphans(sessions, storage, settings, report)
-    for event_id in report.events:
-        send("plagcheck.webhook", event_id)
+    steps: tuple[tuple[str, Callable[[], None]], ...] = (
+        ("fail_stuck", lambda: fail_stuck(sessions, storage, settings, send, report)),
+        ("requeue_lost", lambda: requeue_lost(sessions, settings, send, gate, report)),
+        ("delete_orphans", lambda: delete_orphans(sessions, storage, settings, report)),
+    )
+    for name, step in steps:
+        try:
+            step()
+        except Exception as exc:
+            report.errors.append(name)
+            log.error("sweep_step_failed", step=name, error=type(exc).__name__)
     log.info(
         "sweep_done",
         requeued=len(report.requeued),
         failed=len(report.failed),
         deleted_uploads=report.deleted_uploads,
         deleted_results=report.deleted_results,
+        errors=report.errors,
     )
     return report

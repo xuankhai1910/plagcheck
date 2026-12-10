@@ -533,7 +533,7 @@ M4 làm **trước** M3 (chủ dự án, 2026-12-08), nên bảng thứ tự "Sa
   - `outbox_events`: `id` (`evt_<ULID>`), `client_id`, `type`, `payload` (jsonb), `attempts`, `next_attempt_at`, `delivered_at`, `given_up_at`, `last_error` (mã lỗi / HTTP status, không có body).
   - Index: `outbox_events (next_attempt_at)` partial `WHERE delivered_at IS NULL AND given_up_at IS NULL`; `checks (expires_at)`; `checks (status)`.
   - Test: `matches` jsonb không chứa chữ của bài (chỉ số / chỉ mục / trang).
-  - Cột thêm so với ARCHITECTURE 7: `error_detail`, `file_name`, `params_sha256`, `pipeline_version`, `created_at`, `finished_at`, `verbatim_coverage`, `near_verbatim_coverage`, `given_up_at`, `last_error` (theo D4, D11, D7, D1).
+  - Cột thêm so với ARCHITECTURE 7: `error_detail`, `file_name`, `params_sha256`, `pipeline_version`, `created_at`, `finished_at`, `verbatim_coverage`, `near_verbatim_coverage`, `given_up_at`, `last_error` (theo D4, D11, D7, D1); `started_at` (migration `0002`, T5, chủ dự án duyệt 2026-12-10).
 - **M4-Q2. Kho trước khi có M3: duyệt TẠM.** Worker nạp `InMemoryRetriever` khi khởi động, từ cache index của thư mục `Settings.corpus.dir` (như `make demo`), sau Protocol `CandidateRetriever` sẵn có; M3 thay bằng `PostgresFingerprintRetriever` mà không đổi API. Hệ quả:
   - `/v1/documents*` trả `501 NOT_IMPLEMENTED` tới M3 (có trong contract `0.2.0`);
   - `sources[]` (D6): kiểm theo danh sách mã trong config (`thesis`, `paper`, `textbook`; mã lạ → `400 UNKNOWN_SOURCE`), mọi mã trỏ về cùng một kho, **chưa lọc tới M3** (ghi ở API-v0.md D6 và mô tả `sources` của contract);
@@ -603,7 +603,7 @@ Dữ liệu test của M4 chỉ là PDF tổng hợp sinh từ `tests/fixtures/`
   - Xong khi: receiver trả `500` hai lần rồi `200` → nhận đủ, `attempts` = 3, các mốc theo config (test đặt backoff ngắn qua env); receiver luôn lỗi → `given_up_at` có giá trị; `event_id` giữ nguyên giữa các lần.
 - [ ] **T7. TTL (D5).** Celery beat dọn file theo `retention.result_ttl`, giữ cột số.
   - Xong khi (test đặt TTL vài giây qua env): sau hạn, `report.pdf` / `highlight.pdf` / `/result` trả `410 EXPIRED`, `files` = `null`, `GET` vẫn có `summary`; file trên đĩa đã bị xóa.
-- [ ] **T8. Cứng hóa Celery.** 4 queue, `prefetch=1`, `acks_late`, time limit, `max_tasks_per_child`.
+- [ ] **T8. Cứng hóa Celery.** 4 queue, `prefetch=1`, `acks_late`, ~~time limit, `max_tasks_per_child`~~ (đã làm ở T5, 2026-12-10: `worker.check_time_limit_s`, `worker.max_tasks_per_child`, `worker.max_memory_per_child_kib`).
   - Xong khi: unit test cấu hình; test `integration`: webhook vẫn được gửi trong lúc một check dài đang chạy (queue riêng).
 - [ ] **T9. Xuất `docs/api/openapi.json` + contract test đủ mọi đường.** Xong khi: `make openapi` sinh file; test so với `openapi-v0.json` (chuẩn hóa như T1) xanh cho mọi path, kể cả `/v1/documents*` (`501` tới M3).
 - [ ] **T10. Vận hành tối thiểu.** Log có `check_id`, không có chữ; `/v1/health` báo DB / Redis / kho. Xong khi: test log; health trả `503` khi DB tắt.

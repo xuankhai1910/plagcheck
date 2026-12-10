@@ -57,3 +57,31 @@ def test_check_task_has_the_hard_time_limit() -> None:
 def test_sweeper_periods_must_be_positive() -> None:
     with pytest.raises(ValidationError):
         Settings(_env_file=None, sweeper={"orphan_after": "PT0S"})  # type: ignore[arg-type]
+
+
+@pytest.mark.parametrize(
+    ("exception", "reason"),
+    [
+        ("time_limit", "time_limit"),
+        ("worker_lost", "worker_lost"),
+        ("other", None),
+    ],
+)
+def test_check_lost_handler_reacts_to_a_dead_child_only(
+    monkeypatch: pytest.MonkeyPatch, exception: str, reason: str | None
+) -> None:
+    """task_failure in the main process: a hard time limit or a killed child fail the check
+    (reason logged); any other exception was handled inside run_check already."""
+    from celery.exceptions import TimeLimitExceeded, WorkerLostError
+
+    from plagcheck.service.worker import tasks
+
+    calls: list[tuple[str, str]] = []
+    monkeypatch.setattr(tasks, "check_lost", lambda cid, why: calls.append((cid, why)))
+    exc = {
+        "time_limit": TimeLimitExceeded(900),
+        "worker_lost": WorkerLostError("signal 9"),
+        "other": ValueError("x"),
+    }[exception]
+    tasks._check_lost(exception=exc, args=("chk_1",))
+    assert calls == ([] if reason is None else [("chk_1", reason)])
