@@ -582,7 +582,7 @@ Dữ liệu test của M4 chỉ là PDF tổng hợp sinh từ `tests/fixtures/`
   - `413 TOO_LARGE` (quá `limits.max_file_bytes`: dừng khi đang stream; quá `limits.max_pages`), `415 NOT_PDF`, `422 ENCRYPTED_PDF`, body `{error_code, message, error_detail}`.
   - Tên file UTF-8, cả dạng NFD.
   - Xong khi: mỗi mã có test; lỗi nào cũng **không** tạo dòng `checks` và không để lại file tạm; upload lớn hơn giới hạn không bị đọc hết vào RAM (test đếm byte đã đọc).
-- [ ] **T3. `request_id` idempotent (D1).** Xong khi: gửi lại cùng file → `200` cùng `check_id`, không job mới (đếm task); khác file → `409 REQUEST_ID_CONFLICT`; hai request song song cùng `request_id` → đúng một check.
+- [x] **T3. `request_id` idempotent (D1).** (2026-12-15: code có từ T1 trong `_register`; test `tests/integration/test_idempotency.py` trong tiến trình, DB riêng, Celery giả đếm job. Race ép vào nhánh `IntegrityError` bằng barrier trong `_earlier`; đột biến: bỏ `except IntegrityError` → 2 test đỏ, bỏ xóa file của request thua → 2 test đỏ. Đề xuất TẠM: check `failed` và sau `RESULT_TTL`, DECISIONS 2026-12-15) Xong khi: gửi lại cùng file → `200` cùng `check_id`, không job mới (đếm task); khác file → `409 REQUEST_ID_CONFLICT`; hai request song song cùng `request_id` → đúng một check.
 - [ ] **T4. Trạng thái + kết quả (D3, D11).**
   - `GET /v1/checks/{id}`: trạng thái `queued → extracting → matching → rendering → done | failed`; `summary` có `pages_without_text`, `extractor`, `verbatim_coverage`, `near_verbatim_coverage`, `pipeline_version`.
   - `GET /v1/checks/{id}/result`: `number` / `color`, **không có văn bản câu** (`result.json` của demo có `check_text` / `source_text`; phải bỏ).

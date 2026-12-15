@@ -46,6 +46,7 @@ curl -X POST http://localhost:8000/v1/checks \
 ```
 
 - Gửi lại cùng `request_id`, cùng file và cùng tham số → `200` cùng `check_id`. Khác file hoặc khác tham số → `409 REQUEST_ID_CONFLICT` (D1; `file_name` không được so).
+- Một `request_id` gắn với **một** check mãi mãi (cả sau `RESULT_TTL`). Check đã `failed` (ví dụ `INTERNAL`): gửi lại cùng `request_id` chỉ nhận `200` với `status: "failed"`, không chạy lại. Muốn thử lại thì dùng `request_id` mới (ví dụ thêm hậu tố `-retry1`). Sau `RESULT_TTL` cũng vậy: muốn có file mới thì nộp với `request_id` mới. (Đang chờ chủ dự án chốt, DECISIONS 2026-12-15.)
 - Thiếu / sai key → `401 UNAUTHORIZED`. Không phải PDF → `415 NOT_PDF`. Mã nguồn lạ trong `sources` → `400 UNKNOWN_SOURCE`.
 - Lỗi luôn có dạng `{"error_code", "message", "error_detail"}`.
 

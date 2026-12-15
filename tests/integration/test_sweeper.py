@@ -23,9 +23,7 @@ from datetime import date, datetime, timedelta, tzinfo
 from pathlib import Path
 
 import pytest
-from alembic import command
 from sqlalchemy import create_engine, select, text
-from sqlalchemy.engine import make_url
 from sqlalchemy.orm import Session, sessionmaker
 
 from plagcheck.config import Settings
@@ -38,7 +36,6 @@ from plagcheck.service.idempotency import params_sha256
 from plagcheck.service.ids import new_check_id
 from plagcheck.service.storage import HIGHLIGHT, REPORT, LocalStorage
 from plagcheck.service.sweeper import SweepReport, delete_orphans, fail_stuck, requeue_lost
-from tests.integration.test_migrations import alembic_config
 
 pytestmark = pytest.mark.integration
 
@@ -57,24 +54,13 @@ def env(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[tuple[Setti
 
 
 @pytest.fixture
-def sessions(env: tuple[Settings, LocalStorage]) -> Iterator[sessionmaker[Session]]:
-    """A database of its own (migrated to head): the stack's beat sweeps the shared one every
-    3 s and would race these tests for their backdated rows."""
-    base = make_url(env[0].infra.database_url.get_secret_value())
-    name = f"plagcheck_sweep_{uuid.uuid4().hex[:12]}"
-    admin = create_engine(base.set(database="postgres"), isolation_level="AUTOCOMMIT")
-    with admin.connect() as conn:
-        conn.execute(text(f'CREATE DATABASE "{name}"'))
-    url = base.set(database=name).render_as_string(hide_password=False)
-    command.upgrade(alembic_config(url), "head")
-    engine = create_engine(url)
+def sessions(own_database_url: str) -> Iterator[sessionmaker[Session]]:
+    """A database of its own: the stack's beat would race these tests for backdated rows."""
+    engine = create_engine(own_database_url)
     try:
         yield make_sessionmaker(engine)
     finally:
         engine.dispose()
-        with admin.connect() as conn:
-            conn.execute(text(f'DROP DATABASE IF EXISTS "{name}" WITH (FORCE)'))
-        admin.dispose()
 
 
 @pytest.fixture
