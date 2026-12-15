@@ -106,3 +106,18 @@ Không đo: kho lớn hơn, nhiều check song song hơn 2, lặp cùng một b�
 - **Nếu kernel giết tiến trình chính** (cả container chết rồi restart): check đang chạy chỉ được sweeper đánh `failed` sau 900 + 300 s.
 
 Không đo: report 400 trang tự khớp; concurrency > 2; kho lớn hơn 25 tài liệu (đo ở M7). Phương án giảm đỉnh tận gốc (report ít trang hơn khi rất nhiều đoạn, hoặc dựng report ngoài tiến trình con) là việc của M5 / M7, không làm ở T5.
+
+### 6. Hard time limit thật (2026-12-15, chủ dự án yêu cầu)
+
+Trước đây chỉ có unit test bắn `TimeLimitExceeded` giả. Thử tay trên stack `make test-int` (concurrency 2, kho tổng hợp), bài `storage/int/check/long.pdf` (~200 trang tổng hợp):
+
+| Lần chạy | Kết quả |
+|---|---|
+| Bình thường (900 s) | `extracting` 2,6 s → `rendering` 8,5 s → `done` 78,2 s (tính từ lúc nộp) |
+| `PLAGCHECK_WORKER__CHECK_TIME_LIMIT_S=5` (override compose riêng, chỉ `worker`) | `extracting` 2,2 s → **`failed INTERNAL`** 5,4 s; `finished_at − started_at` = 5,0 s; receiver nhận `check.failed` (chữ ký đúng) ở 5,8 s; upload đã xóa; không có thư mục kết quả; **1** sự kiện outbox |
+
+- Log tiến trình chính: `check_aborted reason=time_limit` rồi `Hard time limit (5s) exceeded`; pool báo con `exited with 'signal 9 (SIGKILL)'` đúng một lần. Không có `WorkerLostError` thứ hai, và nếu có thì `abort_check` cũng không ghi lần hai (chuyển trạng thái có điều kiện).
+- Celery bản đang khóa (5.7.0) bắn `task_failure` cho hard timeout ở tiến trình chính (`Request.on_timeout`), nên handler `_check_lost` chạy được. Chưa kiểm các bản khác: đổi bản Celery thì chạy lại test bên dưới.
+- Bài ngắn nộp ngay sau đó: `done` sau 2,1 s. Pool đã thay con bị giết.
+
+**Test tự động:** `test_check_over_the_hard_time_limit_fails_internal` (`tests/integration/test_failure_flow.py`). Gửi job với `time_limit=3` trong message (header `timelimit` của Celery thắng `time_limit` của task), nên không đổi cấu hình stack, không ảnh hưởng test khác. Kiểm: `failed INTERNAL` trong < 30 s (không phải sweeper, ngưỡng 20 phút), đúng một `check.failed`, upload và thư mục kết quả bị xóa, log `reason=time_limit`, check tiếp theo vẫn xong. Đột biến: handler bỏ qua `TimeLimitExceeded` → test đỏ (`check.failed: not within 30 s`).

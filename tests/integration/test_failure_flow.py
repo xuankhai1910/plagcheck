@@ -5,6 +5,8 @@ webhook receiver of compose.int.yml.
   the contract + a signed ``check.failed``; no text of the submission in error_detail or logs.
 - A child killed with SIGKILL in the middle of a check (what the OOM killer sends) -> the check
   fails INTERNAL at once, its upload is deleted; it never stays processing.
+- A check over its hard time limit (real Celery limit, not a raised exception) -> the pool kills
+  the child, the check fails INTERNAL with reason time_limit, one check.failed, upload deleted.
 - Children are replaced by memory (compose.int.yml sets a 1 KiB limit and no task-count limit).
 - The sweeper, sent by beat every 3 s: a queued check without a job runs to the end; a check
   stuck in rendering fails INTERNAL with its files deleted; an orphan highlight.pdf is deleted,
@@ -219,6 +221,46 @@ def test_child_killed_mid_check_fails_internal_at_once(client: Client, db: Engin
     assert done["type"] == "check.completed"
 
 
+# --- the hard time limit ------------------------------------------------------------------------
+
+
+def test_check_over_the_hard_time_limit_fails_internal(client: Client, db: Engine) -> None:
+    """long.pdf takes ~80 s; its job carries a 3 s hard limit in the message (Celery's
+    ``timelimit`` header wins over the task's worker.check_time_limit_s), so the stack keeps its
+    configuration and no other test is affected. The pool kills the child (SIGKILL) and the
+    main process gets task_failure with TimeLimitExceeded: findings/worker-ram.md section 6."""
+    from plagcheck.service.worker.app import create_celery
+
+    check_id = insert_row(db, client, "queued", age=timedelta(0), started_age=None)
+    plant_upload(check_id, LONG)
+    sent_at = time.monotonic()
+    create_celery(settings()).send_task("plagcheck.check", args=[check_id], time_limit=3)
+
+    payload = wait("check.failed", lambda: event_for(client, check_id), 30)
+    assert payload["error_code"] == "INTERNAL" and payload["error_detail"] is None
+    assert time.monotonic() - sent_at < 30  # by the handler, not the sweeper (20 min)
+    failed = row(db, check_id)
+    assert (failed.status, failed.error_code) == ("failed", "INTERNAL")
+    assert failed.started_at is not None and failed.finished_at is not None
+    # the pool's clock starts at accept, a little before claim sets started_at
+    assert timedelta(seconds=2) < failed.finished_at - failed.started_at < timedelta(seconds=15)
+    with Session(db) as session:
+        events = session.execute(
+            text("SELECT type FROM outbox_events WHERE payload->>'check_id' = :id"),
+            {"id": check_id},
+        ).scalars()
+        assert list(events) == ["check.failed"]  # once, even if the pool also reports the kill
+    assert not exists(f"{STORAGE}/uploads/{check_id}.pdf")
+    assert exec_worker("sh", "-c", f"ls -d {STORAGE}/checks/*/{check_id} || true").strip() == ""
+    logs = docker("logs", "--no-color", "worker")
+    aborted = [line for line in logs.splitlines() if "check_aborted" in line and check_id in line]
+    assert aborted and all("reason=time_limit" in line for line in aborted)
+    assert "Hard time limit (3s) exceeded" in logs
+    # the pool replaced the killed child
+    again = submit_file(client.key, SUBMISSION)
+    assert wait("check.completed", lambda: event_for(client, again))["type"] == "check.completed"
+
+
 # --- children replaced by memory -----------------------------------------------------------------
 
 
@@ -270,10 +312,8 @@ def insert_row(
     return check_id
 
 
-def plant_upload(check_id: str) -> None:
-    exec_worker(
-        "sh", "-c", f"cat > {STORAGE}/uploads/{check_id}.pdf", stdin=SUBMISSION.read_bytes()
-    )
+def plant_upload(check_id: str, source: Path = SUBMISSION) -> None:
+    exec_worker("sh", "-c", f"cat > {STORAGE}/uploads/{check_id}.pdf", stdin=source.read_bytes())
 
 
 def plant_result(check_id: str, day: str, *, old: bool) -> str:
