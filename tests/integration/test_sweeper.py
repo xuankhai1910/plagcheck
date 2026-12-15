@@ -339,8 +339,9 @@ def test_orphan_expiry_follows_the_database_clock(
     client_id: int,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """expires_at is written by the database: comparing it with the app's clock deletes the
-    results of an unexpired check when the app host's clock runs ahead."""
+    """Expiry is compared with the database's now(), not the sweeper host's clock: a host
+    clock running ahead must not delete the results of an unexpired check. (expires_at itself
+    is still written with the worker's clock: proposal under PLAN T7.)"""
     settings, storage = env
     done = add_check(sessions, client_id, "done", expires_in=HOUR)
     _, folder = plant(storage, done, old=True)

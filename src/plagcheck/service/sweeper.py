@@ -16,8 +16,9 @@
    been modified for ``sweeper.orphan_after`` is deleted. Recent files are never touched: an
    upload being written has no row yet.
 
-Times of rows come from the database's now(), times of files from the file system. Logs carry
-ids and counts only.
+Rows are compared with the database's now(), files with their mtime. ``created_at`` and
+``started_at`` are written by the database; ``expires_at`` (and ``finished_at``) still by the
+worker's clock (PLAN T7 proposal: one clock). Logs carry ids and counts only.
 """
 
 from __future__ import annotations

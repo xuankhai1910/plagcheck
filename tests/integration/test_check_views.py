@@ -230,8 +230,10 @@ def test_result_stored_before_t4_is_not_served(api: Api) -> None:
 
 
 def test_expiry_follows_the_database_clock(api: Api, monkeypatch: pytest.MonkeyPatch) -> None:
-    """expires_at is written by the database: an app host clock a day ahead must not expire
-    the files or the result of a check that has an hour left."""
+    """Expiry is compared with the database's now(), not the API host's clock: a host clock
+    a day ahead must not expire the files or the result of a check that has an hour left.
+    Only code reading this module's ``datetime`` is covered. (expires_at itself is still
+    written with the worker's clock: proposal under PLAN T7.)"""
 
     class AheadClock(datetime):
         @classmethod

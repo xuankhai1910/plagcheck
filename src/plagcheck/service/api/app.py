@@ -360,7 +360,8 @@ def create_app(settings: Settings, *, lookup: Callable[[str], int | None] | None
 
 def _owned(db: Session, caller: ApiClient, check_id: str) -> tuple[Check, bool]:
     """The check if it belongs to ``caller`` (else 404), and whether its ``expires_at`` has
-    passed by the database clock, the one that wrote it (not the app host's)."""
+    passed, compared with the database's now() (one clock for every API host and the
+    sweeper; expires_at itself is still written with the worker's clock, PLAN T7)."""
     expired = func.coalesce(Check.expires_at <= func.now(), False)
     found = db.execute(select(Check, expired).where(Check.id == check_id)).one_or_none()
     if found is None or found[0].client_id != caller.id:
