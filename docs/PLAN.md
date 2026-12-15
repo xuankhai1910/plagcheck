@@ -604,9 +604,11 @@ Dữ liệu test của M4 chỉ là PDF tổng hợp sinh từ `tests/fixtures/`
 - [ ] **T6b. Tách service `worker-io`** (chủ dự án, 2026-12-15; **bắt buộc trước khi đóng M4**, chưa code).
   - Việc: service compose `worker-io` chạy `-Q webhook,maintenance`, **không nạp kho** (`worker_init` bỏ qua khi worker không nghe queue `check`), `mem_limit` nhỏ; `worker` hiện tại chỉ còn `-Q check,ingest`.
   - Lý do: hiện `check` / `webhook` / `maintenance` dùng chung pool concurrency 2, nên (a) webhook chờ tới 900 s sau các check dài; (b) sweep (`expires` 60 s) bị bỏ khi tải nặng; (c) sweeper chạy trong chính container `worker` mà `fail_stuck` sinh ra để cứu: container đó chết thì không ai quét, tới khi nó restart.
-  - Xong khi (agent đề xuất, chờ chủ dự án duyệt): test `integration` webhook / sweep vẫn chạy trong lúc hai check dài chiếm hết pool `check` (gộp với tiêu chí queue riêng của T8); dừng `worker`, `worker-io` vẫn đánh `failed` một check kẹt; unit test: worker không nghe `check` thì không nạp kho.
+  - Xong khi (chủ dự án duyệt 2026-12-15): test `integration` webhook / sweep vẫn chạy trong lúc hai check dài chiếm hết pool `check` (gộp với tiêu chí queue riêng của T8); dừng `worker`, `worker-io` vẫn đánh `failed` một check kẹt; unit test: worker không nghe `check` thì không nạp kho; `make test-docker` xanh sau T6b (sửa compose).
 - [ ] **T7. TTL (D5).** Celery beat dọn file theo `retention.result_ttl`, giữ cột số.
   - Xong khi (test đặt TTL vài giây qua env): sau hạn, `report.pdf` / `highlight.pdf` / `/result` trả `410 EXPIRED`, `files` = `null`, `GET` vẫn có `summary`; file trên đĩa đã bị xóa.
+  - (chủ dự án, 2026-12-15) T7 **không xóa dòng `checks`** (giữ `sha256`, `params_sha256`, `status`): test gửi lại cùng `request_id` sau TTL → `200`, `status` `done`, file → `410`.
+  - (chủ dự án, 2026-12-15) `_file` trong `app.py` (và mọi chỗ khác của API) so `expires_at` bằng `now()` của DB, như đã sửa ở `delete_orphans`; có test lệch đồng hồ app.
 - [ ] **T8. Cứng hóa Celery.** 4 queue, `prefetch=1`, `acks_late`, ~~time limit, `max_tasks_per_child`~~ (đã làm ở T5, 2026-12-10: `worker.check_time_limit_s`, `worker.max_tasks_per_child`, `worker.max_memory_per_child_kib`).
   - Xong khi: unit test cấu hình; test `integration`: webhook vẫn được gửi trong lúc một check dài đang chạy (queue riêng).
 - [ ] **T9. Xuất `docs/api/openapi.json` + contract test đủ mọi đường.** Xong khi: `make openapi` sinh file; test so với `openapi-v0.json` (chuẩn hóa như T1) xanh cho mọi path, kể cả `/v1/documents*` (`501` tới M3).
@@ -646,6 +648,7 @@ Dữ liệu test của M4 chỉ là PDF tổng hợp sinh từ `tests/fixtures/`
 - Âm tiết bị tách khi trích xuất: đã chuyển lên "Sau demo" (task đầu tiên, chủ dự án 2026-12-07)
 - [ ] Tiêu chí 9 của M2 (báo oan câu gốc ≤ 1%): trượt đã biết, chấp nhận (DECISIONS 2026-12-08). Baseline m2.11: 1,5% (7/460, seed 20261208; findings/baseline-m2.11.md). Khi có PDF thật: phân tích lấp lỗ "kề đoạn ≥ 2" (cứu lại câu khuôn mẫu cạnh câu `khuon` không thẻ) và độ nhiễu của tiêu chí (410–460 câu gốc mỗi seed, mỗi câu ≈ 0,22 điểm %); findings/false-alarms-original.md, common-filter.md mục 8. Phương án `use_case` hai phía đã bị bác
 - [ ] Benchmark số bài/giờ/worker; đề xuất cấu hình server
+- [ ] Mức trần cho `requeue_lost` (hiện chỉ gửi lại khi queue `check` rỗng; tải nặng kéo dài thì check mất job chờ không giới hạn): ví dụ gửi lại bất kể queue khi `queued` quá 1 giờ (DECISIONS 2026-12-15)
 - [ ] Đo lại `worker.max_memory_per_child_kib` và `WORKER_MEM_LIMIT` với kho cỡ thật (chủ dự án, 2026-12-15). `ru_maxrss` tính cả phần kho dùng chung copy-on-write, nên với kho lớn mức nền của con có thể vượt 1 GiB: con bị thay sau **mọi** task, giới hạn thành vô dụng. Cân nhắc đổi thành mức nền đo lúc fork + delta (findings/worker-ram.md)
 - [ ] Test PDF độc hại / treo parser; worker non-root, giới hạn RAM
 - [ ] README triển khai + hướng dẫn tích hợp cho .NET
