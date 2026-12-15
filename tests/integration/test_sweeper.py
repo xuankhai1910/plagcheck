@@ -18,7 +18,7 @@ import threading
 import time
 import uuid
 from collections.abc import Iterator
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta, tzinfo
 from pathlib import Path
 
 import pytest
@@ -294,6 +294,28 @@ def test_orphans_are_deleted_live_and_recent_files_kept(
     # newer than orphan_after: untouched, row or not
     assert all(p.exists() for p in recent) and part.exists()
     assert report.deleted_results >= 3 and report.deleted_uploads >= 4
+
+
+def test_orphan_expiry_follows_the_database_clock(
+    env: tuple[Settings, LocalStorage],
+    sessions: sessionmaker[Session],
+    client_id: int,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """expires_at is written by the database: comparing it with the app's clock deletes the
+    results of an unexpired check when the app host's clock runs ahead."""
+    settings, storage = env
+    done = add_check(sessions, client_id, "done", expires_in=HOUR)
+    _, folder = plant(storage, done, old=True)
+
+    class AheadClock(datetime):
+        @classmethod
+        def now(cls, tz: tzinfo | None = None) -> AheadClock:
+            return cls.fromtimestamp(time.time() + 86400, tz)
+
+    monkeypatch.setattr(sweeper, "datetime", AheadClock, raising=False)
+    delete_orphans(sessions, storage, settings, SweepReport())
+    assert (folder / HIGHLIGHT).exists()
 
 
 def test_orphans_follow_orphan_after(

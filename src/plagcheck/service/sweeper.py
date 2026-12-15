@@ -23,7 +23,7 @@ import shutil
 import time
 from collections.abc import Callable, Iterable
 from dataclasses import dataclass, field
-from datetime import UTC, datetime, timedelta
+from datetime import timedelta
 from pathlib import Path
 
 import structlog
@@ -70,13 +70,22 @@ def _older(path: Path, cutoff: float) -> bool:
     return mtime is not None and mtime < cutoff
 
 
-def _rows(sessions: Sessions, ids: Iterable[str]) -> dict[str, Check]:
+@dataclass(frozen=True, slots=True)
+class _Row:
+    status: str
+    expired: bool  # expires_at passed, by the database clock (False when not set)
+
+
+def _rows(sessions: Sessions, ids: Iterable[str]) -> dict[str, _Row]:
     wanted = sorted(set(ids))
     if not wanted:
         return {}
+    expired = func.coalesce(Check.expires_at <= func.now(), False)
     with sessions() as session:
-        found = session.execute(select(Check).where(Check.id.in_(wanted))).scalars().all()
-        return {row.id: row for row in found}
+        found = session.execute(
+            select(Check.id, Check.status, expired).where(Check.id.in_(wanted))
+        ).all()
+        return {id_: _Row(status, bool(gone)) for id_, status, gone in found}
 
 
 def requeue_lost(
@@ -140,7 +149,6 @@ def delete_orphans(
     uploads = [(i, p) for i, p in storage.uploads() if _older(p, cutoff)]
     results = [(i, p) for i, p in storage.result_dirs() if _older(p, cutoff)]
     rows = _rows(sessions, [i for i, _ in uploads + results])
-    db_now = datetime.now(UTC)
     for check_id, path in uploads:
         row = rows.get(check_id)
         if row is None or row.status not in ACTIVE:
@@ -149,8 +157,7 @@ def delete_orphans(
     for check_id, path in results:
         row = rows.get(check_id)
         live = row is not None and (
-            row.status in PROCESSING
-            or (row.status == "done" and (row.expires_at is None or row.expires_at > db_now))
+            row.status in PROCESSING or (row.status == "done" and not row.expired)
         )
         if not live:
             shutil.rmtree(path, ignore_errors=True)
