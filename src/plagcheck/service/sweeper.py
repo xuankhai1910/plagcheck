@@ -1,8 +1,11 @@
 """The maintenance sweep (PLAN M4 T5), run by beat every ``sweeper.interval``:
 
 1. a check still ``queued`` ``sweeper.requeue_after`` after it was created gets its job sent
-   again (the enqueue after the commit failed, or Redis lost it), at most once per that period;
-   two jobs of one check are harmless: ``checks.claim`` lets one through;
+   again (the enqueue after the commit failed, or Redis lost it), at most once per that period,
+   and only while the ``check`` queue on Redis is empty: with jobs waiting, an old queued check
+   is more likely behind them than lost, and resending every period would only grow the queue.
+   Two jobs of one check are harmless: ``checks.claim`` lets one through (a job already
+   reserved by a busy worker is not in the queue, so it can still get a twin);
 2. a check ``extracting`` / ``matching`` / ``rendering`` for longer than the check time limit +
    ``sweeper.stuck_grace`` (from ``started_at``, the database clock; ``created_at`` for rows
    claimed before migration 0002) is failed INTERNAL with check.failed, its upload and result
@@ -40,6 +43,7 @@ ACTIVE = ("queued", *PROCESSING)  # an upload of these is in use
 
 Send = Callable[[str, str], None]  # (task name, id): enqueue a job
 Gate = Callable[[str], bool]  # check id -> may it be requeued now (once per requeue_after)
+Waiting = Callable[[], int]  # jobs waiting in the check queue on Redis (LLEN)
 
 
 @dataclass
@@ -89,8 +93,14 @@ def _rows(sessions: Sessions, ids: Iterable[str]) -> dict[str, _Row]:
 
 
 def requeue_lost(
-    sessions: Sessions, settings: Settings, send: Send, gate: Gate, report: SweepReport
+    sessions: Sessions,
+    settings: Settings,
+    send: Send,
+    gate: Gate,
+    waiting: Waiting,
+    report: SweepReport,
 ) -> None:
+    """The queue is read before the gate: a skipped check keeps its chance for the next sweep."""
     with sessions() as session:
         ids = (
             session.execute(
@@ -102,6 +112,12 @@ def requeue_lost(
             .scalars()
             .all()
         )
+    if not ids:
+        return
+    backlog = waiting()
+    if backlog:
+        log.info("requeue_skipped", candidates=len(ids), waiting=backlog)
+        return
     for check_id in ids:
         if gate(check_id):
             send("plagcheck.check", check_id)
@@ -171,14 +187,19 @@ def delete_orphans(
 
 
 def sweep(
-    sessions: Sessions, storage: LocalStorage, settings: Settings, send: Send, gate: Gate
+    sessions: Sessions,
+    storage: LocalStorage,
+    settings: Settings,
+    send: Send,
+    gate: Gate,
+    waiting: Waiting,
 ) -> SweepReport:
     """The three steps, each on its own: one failing (Redis down, a file system error) is
     logged and does not skip the others."""
     report = SweepReport()
     steps: tuple[tuple[str, Callable[[], None]], ...] = (
         ("fail_stuck", lambda: fail_stuck(sessions, storage, settings, send, report)),
-        ("requeue_lost", lambda: requeue_lost(sessions, settings, send, gate, report)),
+        ("requeue_lost", lambda: requeue_lost(sessions, settings, send, gate, waiting, report)),
         ("delete_orphans", lambda: delete_orphans(sessions, storage, settings, report)),
     )
     for name, step in steps:

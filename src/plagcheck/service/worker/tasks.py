@@ -35,9 +35,11 @@ from plagcheck.service.db.session import make_engine, make_sessionmaker
 from plagcheck.service.storage import LocalStorage
 from plagcheck.service.sweeper import sweep as run_sweep
 from plagcheck.service.webhook import body_bytes, deliver
-from plagcheck.service.worker.app import app
+from plagcheck.service.worker.app import TASK_ROUTES, app
 
 log = structlog.get_logger(__name__)
+
+CHECK_QUEUE = TASK_ROUTES["plagcheck.check"]["queue"]
 
 
 class _Process:
@@ -125,7 +127,8 @@ def _check_lost(
 
 
 class _Gate:
-    """Requeue a check at most once per ``sweeper.requeue_after`` (Redis SET NX EX)."""
+    """Requeue a check at most once per ``sweeper.requeue_after`` (Redis SET NX EX), and only
+    when no job waits in the check queue (``waiting``)."""
 
     def __init__(self, url: str, seconds: int) -> None:
         self.client = redis.Redis.from_url(url)
@@ -134,6 +137,12 @@ class _Gate:
     def __call__(self, check_id: str) -> bool:
         key = f"plagcheck:requeued:{check_id}"
         return bool(self.client.set(key, b"1", nx=True, ex=self.seconds))
+
+    def waiting(self) -> int:
+        """Jobs waiting in the check queue: kombu's Redis transport keeps a queue as a list
+        named after it (messages without priority; this service sends none). Jobs reserved
+        by a worker are not counted."""
+        return int(self.client.llen(CHECK_QUEUE))
 
 
 @app.task(name="plagcheck.sweep")
@@ -149,6 +158,7 @@ def sweep() -> dict[str, int]:
             settings,
             lambda name, id_: app.send_task(name, args=[id_]),
             gate,
+            gate.waiting,
         )
     finally:
         gate.client.close()

@@ -3,7 +3,8 @@
 - ``claim``: started_at from the database clock, set again on every claim; of two concurrent
   claims exactly one wins;
 - the sweeper: stuck checks failed INTERNAL from started_at, or created_at for rows claimed
-  before migration 0002 (started_at NULL); lost queued jobs requeued once per period; orphan
+  before migration 0002 (started_at NULL); lost queued jobs requeued once per period, and only
+  while the check queue on Redis is empty; orphan
   uploads / result folders deleted, live and recent ones kept;
 - a run whose check was failed meanwhile writes no result.
 
@@ -254,9 +255,59 @@ def test_lost_queued_job_is_requeued_once_per_period(
         return first
 
     for _ in range(2):
-        requeue_lost(sessions, settings, lambda n, i: sent.append((n, i)), gate, SweepReport())
+        requeue_lost(
+            sessions, settings, lambda n, i: sent.append((n, i)), gate, lambda: 0, SweepReport()
+        )
     mine = [s for s in sent if s[1] in (lost, fresh)]
     assert mine == [("plagcheck.check", lost)]
+
+
+def test_queued_check_behind_a_backlog_is_not_requeued(
+    env: tuple[Settings, LocalStorage], sessions: sessionmaker[Session], client_id: int
+) -> None:
+    """A queue longer than requeue_after is not a lost job: resending every period would only
+    grow it. The gate is not consulted, so the check keeps its turn once the queue drains."""
+    settings = env[0]
+    old = add_check(sessions, client_id, "queued", age=HOUR)
+    sent: list[tuple[str, str]] = []
+    asked: list[str] = []
+
+    def gate(check_id: str) -> bool:
+        asked.append(check_id)
+        return True
+
+    report = SweepReport()
+    requeue_lost(sessions, settings, lambda n, i: sent.append((n, i)), gate, lambda: 5, report)
+    assert sent == [] and asked == [] and report.requeued == []
+    # drained: requeued on the next sweep
+    requeue_lost(sessions, settings, lambda n, i: sent.append((n, i)), gate, lambda: 0, report)
+    assert sent == [("plagcheck.check", old)] and report.requeued == [old]
+
+
+def test_waiting_counts_jobs_in_the_check_queue_on_redis(
+    env: tuple[Settings, LocalStorage],
+) -> None:
+    """The real key: kombu's Redis transport keeps the check queue as a list named "check".
+    Database 15 of the stack's Redis, so the worker never sees these jobs."""
+    import redis
+
+    from plagcheck.service.worker.app import create_celery
+    from plagcheck.service.worker.tasks import _Gate
+
+    url = env[0].infra.redis_url.rsplit("/", 1)[0] + "/15"
+    redis.Redis.from_url(url).flushdb()
+    probe = env[0].model_copy(update={"infra": env[0].infra.model_copy(update={"redis_url": url})})
+    gate = _Gate(url, 60)
+    try:
+        assert gate.waiting() == 0
+        celery = create_celery(probe)
+        for i in range(3):
+            celery.send_task("plagcheck.check", args=[f"chk_probe{i}"])
+        celery.send_task("plagcheck.webhook", args=["evt_probe"])  # another queue: not counted
+        assert gate.waiting() == 3
+    finally:
+        gate.client.flushdb()
+        gate.client.close()
 
 
 # --- orphans ------------------------------------------------------------------------------------
@@ -392,7 +443,7 @@ def test_stuck_webhook_is_sent_even_when_a_later_step_fails(
     add_check(sessions, client_id, "queued", age=HOUR)  # gives requeue_lost work to fail on
     sent: list[tuple[str, str]] = []
     report = sweeper.sweep(
-        sessions, storage, settings, lambda n, i: sent.append((n, i)), broken_gate
+        sessions, storage, settings, lambda n, i: sent.append((n, i)), broken_gate, lambda: 0
     )
 
     (event,) = events_of(sessions, stuck)
