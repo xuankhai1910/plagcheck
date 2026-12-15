@@ -17,6 +17,7 @@ dependencies = [
     "pymupdf>=1.26,<2",
     "python-multipart>=0.0.18",
     "rapidfuzz>=3.14.7",
+    "redis>=8.2",  # imported directly by the sweeper gate (worker/tasks.py), AGENTS 2.8
     "sqlalchemy>=2.0.36",
     "starlette==1.10.0",
     "structlog>=24.4",

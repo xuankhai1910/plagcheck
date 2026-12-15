@@ -27,7 +27,7 @@ Có ở `GET /v1/checks/{id}`, `GET /v1/documents/{id}`, event `*.failed`, và b
 | `error_code` | Dạng | Ví dụ |
 |---|---|---|
 | `SCANNED_PDF` | `{reason: image_pages \| no_text_layer, pages, scan_like_pages, pages_without_text}` | `{"reason": "no_text_layer", "pages": 88, "scan_like_pages": 0, "pages_without_text": 80}` |
-| `UNREADABLE_TEXT` | `{reason: low_syllable_ratio \| glued_tokens \| not_vietnamese_or_english, branch: vi \| en, ratios: {valid, accented, function_words, glued}}` | `{"reason": "low_syllable_ratio", "branch": "vi", "ratios": {"valid": 0.41, …}}` |
+| `UNREADABLE_TEXT` | `{reason: low_syllable_ratio \| glued_tokens \| not_vietnamese_or_english, branch: vi \| en (en = nhánh không phải tiếng Việt, không chỉ tiếng Anh), ratios: {valid, accented, function_words, glued}}` | `{"reason": "low_syllable_ratio", "branch": "vi", "ratios": {"valid": 0.41, …}}` |
 | `TOO_LARGE` | `{reason: file_too_large \| too_many_pages, limit, actual}` | `{"reason": "too_many_pages", "limit": 400, "actual": 512}` |
 
 Giá trị `reason` lấy đúng tên engine đang dùng (`quality.py`, `plumber.py`, cột `reason` của `result.json` demo). Không có văn bản của bài trong `error_detail`.
@@ -81,6 +81,7 @@ Cột "Đề xuất" là quyết định đã duyệt. D5, D7, D8: TẠM, chờ 
 
 | Version | Ngày | Thay đổi |
 |---|---|---|
+| 0.2.4 | 2026-12-15 | Chỉ đổi mô tả (chủ dự án duyệt T5, 2026-12-15): `UnreadableTextDetail.branch` = `en` là nhánh **không phải tiếng Việt** của cổng chất lượng (chấm bằng từ chức năng tiếng Anh), không chỉ tài liệu tiếng Anh. Enum giữ nguyên `vi` / `en` |
 | 0.2.3 | 2026-12-10 | Chủ dự án chốt các quyết định TẠM của T2 và chọn mức tăng `0.2.3`. (1) `400` của `POST /v1/checks`: một trường (trừ `sources` / `exclude_external_ids`) gửi hai lần → `400 VALIDATION_ERROR`, `fields` liệt kê mọi trường bị trùng (trước: lấy giá trị cuối); quá **64** part multipart (tính cả file, mỗi phần tử danh sách một part) → `400`, `fields: ["body"]`. (2) `TooLargeDetail.actual` ghi rõ: với `file_too_large` không phải kích thước chính xác (Content-Length của cả request, hoặc số byte đã nhận khi dừng); luôn lớn hơn `limit`. (3) Mã mới `CORRUPT_PDF` trong `ErrorCode`: file có `%PDF-` nhưng không đọc được, vẫn nhận `202`, worker báo qua `check.failed`, `error_detail` null. Lưu ý: (1) thu hẹp hành vi và (3) thêm giá trị enum trả về; client .NET nên chấp nhận mã lạ |
 | 0.2.2 | 2026-12-09 | `400` của `POST /v1/checks` ghi thêm `UNKNOWN_SOURCE` (code đã trả từ T1; D6 đã ghi) và trường hợp body không phải multipart. Chỉ đổi mô tả |
 | 0.2.1 | 2026-12-09 | Idempotent không so `file_name` (file đã có sha256; tên multipart dễ lệch giữa các client). Chỉ đổi mô tả `200` |

@@ -517,7 +517,7 @@ Làm **trước** benchmark của M3.
 
 ## M4 — API + worker (tuần 8–9)
 
-**Trạng thái: kế hoạch duyệt 2026-12-09** (M4-Q1..Q4 kèm sửa, bên dưới). Nhánh `m4-api` tách từ `post-demo` (`01d8a16`). Contract: `docs/api/openapi-v0.json` **`0.2.3`** (2026-12-10: chốt quyết định TẠM của T2, mã `CORRUPT_PDF`) (D1 sửa theo M4-Q1, `/v1/documents*` `501` tới M3; D5, D7, D8 TẠM chờ bên .NET). Engine đóng băng ở m2.11 (findings/baseline-m2.11.md): M4 không sửa `engine/`.
+**Trạng thái: kế hoạch duyệt 2026-12-09** (M4-Q1..Q4 kèm sửa, bên dưới). Nhánh `m4-api` tách từ `post-demo` (`01d8a16`). Contract: `docs/api/openapi-v0.json` **`0.2.4`** (2026-12-10 `0.2.3`: chốt quyết định TẠM của T2, mã `CORRUPT_PDF`; 2026-12-15 `0.2.4`: chỉ mô tả, `branch` `en` = không phải tiếng Việt) (D1 sửa theo M4-Q1, `/v1/documents*` `501` tới M3; D5, D7, D8 TẠM chờ bên .NET). Engine đóng băng ở m2.11 (findings/baseline-m2.11.md): M4 không sửa `engine/`.
 
 M4 làm **trước** M3 (chủ dự án, 2026-12-08), nên bảng thứ tự "Sau demo" đổi: M4 không còn chờ kho Postgres.
 
@@ -601,6 +601,10 @@ Dữ liệu test của M4 chỉ là PDF tổng hợp sinh từ `tests/fixtures/`
     - Xong khi (test `integration`, ngưỡng ngắn qua env): check `queued` không có job → được chạy xong; check kẹt `rendering` → `failed INTERNAL`, file bài nộp và kết quả bị xóa, có `check.failed`; một `highlight.pdf` mồ côi (thư mục kết quả không có dòng DB) bị xóa sau `orphan_after`, còn thư mục của check `done` chưa hết hạn thì giữ nguyên; file mới hơn `orphan_after` không bị đụng (upload đang ghi).
 - [ ] **T6. Retry webhook (D7).** Outbox: timeout, lịch retry, bỏ sau mốc cuối, giao ít nhất một lần.
   - Xong khi: receiver trả `500` hai lần rồi `200` → nhận đủ, `attempts` = 3, các mốc theo config (test đặt backoff ngắn qua env); receiver luôn lỗi → `given_up_at` có giá trị; `event_id` giữ nguyên giữa các lần.
+- [ ] **T6b. Tách service `worker-io`** (chủ dự án, 2026-12-15; **bắt buộc trước khi đóng M4**, chưa code).
+  - Việc: service compose `worker-io` chạy `-Q webhook,maintenance`, **không nạp kho** (`worker_init` bỏ qua khi worker không nghe queue `check`), `mem_limit` nhỏ; `worker` hiện tại chỉ còn `-Q check,ingest`.
+  - Lý do: hiện `check` / `webhook` / `maintenance` dùng chung pool concurrency 2, nên (a) webhook chờ tới 900 s sau các check dài; (b) sweep (`expires` 60 s) bị bỏ khi tải nặng; (c) sweeper chỉ chạy lại sau khi container worker restart (nếu cả hai con kẹt).
+  - Xong khi: test `integration` webhook / sweep vẫn chạy trong lúc hai check dài chiếm hết pool `check` (gộp với tiêu chí queue riêng của T8); unit test: worker không nghe `check` thì không nạp kho.
 - [ ] **T7. TTL (D5).** Celery beat dọn file theo `retention.result_ttl`, giữ cột số.
   - Xong khi (test đặt TTL vài giây qua env): sau hạn, `report.pdf` / `highlight.pdf` / `/result` trả `410 EXPIRED`, `files` = `null`, `GET` vẫn có `summary`; file trên đĩa đã bị xóa.
 - [ ] **T8. Cứng hóa Celery.** 4 queue, `prefetch=1`, `acks_late`, ~~time limit, `max_tasks_per_child`~~ (đã làm ở T5, 2026-12-10: `worker.check_time_limit_s`, `worker.max_tasks_per_child`, `worker.max_memory_per_child_kib`).
@@ -642,5 +646,6 @@ Dữ liệu test của M4 chỉ là PDF tổng hợp sinh từ `tests/fixtures/`
 - Âm tiết bị tách khi trích xuất: đã chuyển lên "Sau demo" (task đầu tiên, chủ dự án 2026-12-07)
 - [ ] Tiêu chí 9 của M2 (báo oan câu gốc ≤ 1%): trượt đã biết, chấp nhận (DECISIONS 2026-12-08). Baseline m2.11: 1,5% (7/460, seed 20261208; findings/baseline-m2.11.md). Khi có PDF thật: phân tích lấp lỗ "kề đoạn ≥ 2" (cứu lại câu khuôn mẫu cạnh câu `khuon` không thẻ) và độ nhiễu của tiêu chí (410–460 câu gốc mỗi seed, mỗi câu ≈ 0,22 điểm %); findings/false-alarms-original.md, common-filter.md mục 8. Phương án `use_case` hai phía đã bị bác
 - [ ] Benchmark số bài/giờ/worker; đề xuất cấu hình server
+- [ ] Đo lại `worker.max_memory_per_child_kib` và `WORKER_MEM_LIMIT` với kho cỡ thật (chủ dự án, 2026-12-15). `ru_maxrss` tính cả phần kho dùng chung copy-on-write, nên với kho lớn mức nền của con có thể vượt 1 GiB: con bị thay sau **mọi** task, giới hạn thành vô dụng. Cân nhắc đổi thành mức nền đo lúc fork + delta (findings/worker-ram.md)
 - [ ] Test PDF độc hại / treo parser; worker non-root, giới hạn RAM
 - [ ] README triển khai + hướng dẫn tích hợp cho .NET
