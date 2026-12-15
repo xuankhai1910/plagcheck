@@ -603,8 +603,8 @@ Dữ liệu test của M4 chỉ là PDF tổng hợp sinh từ `tests/fixtures/`
   - Xong khi: receiver trả `500` hai lần rồi `200` → nhận đủ, `attempts` = 3, các mốc theo config (test đặt backoff ngắn qua env); receiver luôn lỗi → `given_up_at` có giá trị; `event_id` giữ nguyên giữa các lần.
 - [ ] **T6b. Tách service `worker-io`** (chủ dự án, 2026-12-15; **bắt buộc trước khi đóng M4**, chưa code).
   - Việc: service compose `worker-io` chạy `-Q webhook,maintenance`, **không nạp kho** (`worker_init` bỏ qua khi worker không nghe queue `check`), `mem_limit` nhỏ; `worker` hiện tại chỉ còn `-Q check,ingest`.
-  - Lý do: hiện `check` / `webhook` / `maintenance` dùng chung pool concurrency 2, nên (a) webhook chờ tới 900 s sau các check dài; (b) sweep (`expires` 60 s) bị bỏ khi tải nặng; (c) sweeper chỉ chạy lại sau khi container worker restart (nếu cả hai con kẹt).
-  - Xong khi: test `integration` webhook / sweep vẫn chạy trong lúc hai check dài chiếm hết pool `check` (gộp với tiêu chí queue riêng của T8); unit test: worker không nghe `check` thì không nạp kho.
+  - Lý do: hiện `check` / `webhook` / `maintenance` dùng chung pool concurrency 2, nên (a) webhook chờ tới 900 s sau các check dài; (b) sweep (`expires` 60 s) bị bỏ khi tải nặng; (c) sweeper chạy trong chính container `worker` mà `fail_stuck` sinh ra để cứu: container đó chết thì không ai quét, tới khi nó restart.
+  - Xong khi (agent đề xuất, chờ chủ dự án duyệt): test `integration` webhook / sweep vẫn chạy trong lúc hai check dài chiếm hết pool `check` (gộp với tiêu chí queue riêng của T8); dừng `worker`, `worker-io` vẫn đánh `failed` một check kẹt; unit test: worker không nghe `check` thì không nạp kho.
 - [ ] **T7. TTL (D5).** Celery beat dọn file theo `retention.result_ttl`, giữ cột số.
   - Xong khi (test đặt TTL vài giây qua env): sau hạn, `report.pdf` / `highlight.pdf` / `/result` trả `410 EXPIRED`, `files` = `null`, `GET` vẫn có `summary`; file trên đĩa đã bị xóa.
 - [ ] **T8. Cứng hóa Celery.** 4 queue, `prefetch=1`, `acks_late`, ~~time limit, `max_tasks_per_child`~~ (đã làm ở T5, 2026-12-10: `worker.check_time_limit_s`, `worker.max_tasks_per_child`, `worker.max_memory_per_child_kib`).
