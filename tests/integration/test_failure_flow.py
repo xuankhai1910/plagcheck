@@ -47,6 +47,7 @@ from tests.integration.test_check_flow import (
     received,
     settings,
 )
+from tests.support.contract import errors
 from tests.support.signature import verify
 
 pytestmark = pytest.mark.integration
@@ -182,6 +183,11 @@ def test_worker_errors_fail_with_the_contract_detail(
     failed = row(db, check_id)
     assert (failed.status, failed.error_code, failed.error_detail) == ("failed", code, detail)
     assert failed.finished_at is not None
+    status = httpx.get(f"{API}/v1/checks/{check_id}", headers={"X-API-Key": client.key}).json()
+    assert errors("Check", status) == []  # T4: error_detail as the contract's oneOf
+    assert (status["error_code"], status["error_detail"]) == (code, detail)
+    result = httpx.get(f"{API}/v1/checks/{check_id}/result", headers={"X-API-Key": client.key})
+    assert (result.status_code, result.json()["error_code"]) == (409, "CHECK_FAILED")
     assert not exists(f"{STORAGE}/uploads/{check_id}.pdf")
     logs = docker("logs", "--no-color", "api", "worker")
     assert check_id in logs and leaks(logs) == [] and leaks(json.dumps(detail)) == []

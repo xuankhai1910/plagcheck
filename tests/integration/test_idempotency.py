@@ -47,9 +47,18 @@ class FakeCelery:
 
 
 class Api:
-    def __init__(self, app: FastAPI, settings: Settings, celery: FakeCelery, url: str) -> None:
+    def __init__(
+        self,
+        app: FastAPI,
+        settings: Settings,
+        celery: FakeCelery,
+        url: str,
+        clients: dict[str, tuple[str, int]],
+    ) -> None:
         self.app, self.settings, self.celery = app, settings, celery
         self.engine = create_engine(url)
+        self.keys = {alias: key for alias, (key, _) in clients.items()}  # alias -> X-API-Key
+        self.client_ids = {alias: id_ for alias, (_, id_) in clients.items()}
 
     def uploads(self) -> list[str]:
         folder = self.settings.infra.uploads_dir
@@ -75,12 +84,14 @@ def api(tmp_path: Path, own_database_url: str, monkeypatch: pytest.MonkeyPatch) 
     settings = Settings(_env_file=None)
     engine = create_engine(own_database_url)
     with make_sessionmaker(engine).begin() as session:
-        client_ids = {key: create_client(session, f"t3-{key}").id for key in ("k1", "k2")}
+        made = {alias: create_client(session, f"t3-{alias}") for alias in ("k1", "k2")}
+        clients = {alias: (c.api_key, c.id) for alias, c in made.items()}
     engine.dispose()
     celery = FakeCelery()
     monkeypatch.setattr(app_module, "create_celery", lambda _: celery)
-    app = app_module.create_app(settings, lookup=client_ids.get)
-    found = Api(app, settings, celery, own_database_url)
+    by_key = {key: id_ for key, id_ in clients.values()}
+    app = app_module.create_app(settings, lookup=by_key.get)
+    found = Api(app, settings, celery, own_database_url, clients)
     try:
         yield found
     finally:
@@ -88,7 +99,7 @@ def api(tmp_path: Path, own_database_url: str, monkeypatch: pytest.MonkeyPatch) 
 
 
 async def post(
-    http: httpx.AsyncClient, request_id: str, path: Path = SUBMISSION, key: str = "k1", **form: str
+    http: httpx.AsyncClient, request_id: str, path: Path, key: str, **form: str
 ) -> httpx.Response:
     return await http.post(
         "/v1/checks",
@@ -104,7 +115,8 @@ def run(api: Api, *posts: tuple[str, Path, dict[str, str]]) -> list[httpx.Respon
     async def go() -> list[httpx.Response]:
         transport = httpx.ASGITransport(app=api.app)
         async with httpx.AsyncClient(transport=transport, base_url="http://t", timeout=60) as h:
-            return list(await asyncio.gather(*(post(h, r, p, **f) for r, p, f in posts)))
+            key = api.keys["k1"]
+            return list(await asyncio.gather(*(post(h, r, p, key, **f) for r, p, f in posts)))
 
     return asyncio.run(go())
 
@@ -156,7 +168,7 @@ def test_request_id_is_scoped_to_the_client(api: Api) -> None:
     async def go() -> list[httpx.Response]:
         transport = httpx.ASGITransport(app=api.app)
         async with httpx.AsyncClient(transport=transport, base_url="http://t") as h:
-            return [await post(h, "r-shared", key=k) for k in ("k1", "k2")]
+            return [await post(h, "r-shared", SUBMISSION, api.keys[k]) for k in ("k1", "k2")]
 
     one, two = asyncio.run(go())
     assert (one.status_code, two.status_code) == (202, 202)

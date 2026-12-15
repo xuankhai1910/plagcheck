@@ -9,7 +9,6 @@ folder (PLAN M4-Q2). The API never reads the corpus: checks are queued for the w
 
 import unicodedata
 from collections.abc import Callable, Iterator
-from datetime import UTC, datetime
 from pathlib import Path
 from typing import Annotated, Any
 
@@ -22,7 +21,7 @@ from fastapi.openapi.utils import get_openapi
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi.security import APIKeyHeader
 from pydantic import ValidationError
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
@@ -32,13 +31,20 @@ from plagcheck.service.api.schemas import (
     API_VERSION,
     CHECK_REQUEST,
     CHECK_REQUEST_BODY,
+    CONTRACT_SUMMARY,
     FORM_LISTS,
+    RESULT_FORMAT,
     ApiError,
     CheckAccepted,
+    CheckFiles,
     CheckForm,
+    CheckView,
     Error,
     Health,
+    Summary,
+    files_of,
 )
+from plagcheck.service.api.schemas import CheckResult as CheckResultBody
 from plagcheck.service.api.upload import (
     STATE_CLIENT_ID,
     Received,
@@ -222,20 +228,81 @@ def create_app(settings: Settings, *, lookup: Callable[[str], int | None] | None
         log.info("check_queued", check_id=check_id, client_id=client_id)
         return CheckAccepted(check_id=check_id, request_id=form.request_id, status="queued")
 
-    def _file(name: str, caller: ApiClient, db: Session, check_id: str) -> FileResponse:
-        row = db.get(Check, check_id)
-        if row is None or row.client_id != caller.id:
-            raise ApiError(404, "NOT_FOUND", "unknown check")
+    def _done(caller: ApiClient, db: Session, check_id: str) -> CheckResult:
+        """The stored result of a done, unexpired check of ``caller``, or the contract's error:
+        404 (unknown or another client's), 409 CHECK_FAILED / NOT_READY, 410 EXPIRED."""
+        row, expired = _owned(db, caller, check_id)
         if row.status == "failed":
-            raise ApiError(409, "CHECK_FAILED", "the check failed: no file")
+            raise ApiError(409, "CHECK_FAILED", "the check failed: no result")
         if row.status != "done":
             raise ApiError(409, "NOT_READY", "the check is not done yet")
         result = db.get(CheckResult, check_id)
-        path = getattr(result, f"{name}_path", None) if result is not None else None
-        expired = row.expires_at is not None and row.expires_at <= datetime.now(UTC)
-        if expired or path is None or not Path(path).is_file():
+        if expired or result is None:
+            raise ApiError(410, "EXPIRED", "the result was deleted after RESULT_TTL")
+        return result
+
+    def _file(name: str, caller: ApiClient, db: Session, check_id: str) -> FileResponse:
+        path = getattr(_done(caller, db, check_id), f"{name}_path", None)
+        if path is None or not Path(path).is_file():
             raise ApiError(410, "EXPIRED", "the file was deleted after RESULT_TTL")
         return FileResponse(path, media_type="application/pdf", filename=f"{name}.pdf")
+
+    @app.get(
+        "/v1/checks/{check_id}",
+        tags=["checks"],
+        operation_id="getCheck",
+        response_model=CheckView,
+        responses=_errors(401, 404),
+    )
+    def get_check(
+        check_id: CheckIdParam,
+        caller: Annotated[ApiClient, Depends(client)],
+        db: Annotated[Session, Depends(session)],
+    ) -> CheckView:
+        """Status and summary. ``summary`` stays after RESULT_TTL; ``files`` only while the
+        check is done and unexpired (database clock)."""
+        row, expired = _owned(db, caller, check_id)
+        stored = db.get(CheckResult, check_id) if row.status == "done" else None
+        summary = (
+            Summary.model_validate({k: stored.summary[k] for k in CONTRACT_SUMMARY})
+            if stored is not None
+            else None
+        )
+        live = row.status == "done" and not expired
+        return CheckView(
+            check_id=row.id,
+            request_id=row.request_id,
+            status=row.status,  # type: ignore[arg-type]
+            created_at=row.created_at,
+            finished_at=row.finished_at,
+            expires_at=row.expires_at,
+            error_code=row.error_code,
+            error_detail=row.error_detail,
+            summary=summary,
+            files=CheckFiles(**files_of(row.id)) if live else None,
+            pipeline_version=row.pipeline_version,
+        )
+
+    @app.get(
+        "/v1/checks/{check_id}/result",
+        tags=["checks"],
+        operation_id="getCheckResult",
+        response_model=CheckResultBody,
+        response_model_exclude_none=True,
+        responses=_errors(401, 404, 409, 410),
+    )
+    def get_result(
+        check_id: CheckIdParam,
+        caller: Annotated[ApiClient, Depends(client)],
+        db: Annotated[Session, Depends(session)],
+    ) -> CheckResultBody:
+        """Sources and passages numbered as in report.pdf; no text (D3)."""
+        stored = _done(caller, db, check_id)
+        body = dict(stored.matches or {})
+        if body.pop("format", None) != RESULT_FORMAT:  # written before T4: not this shape
+            raise ApiError(410, "EXPIRED", "the result was stored in an older format")
+        summary = {k: stored.summary[k] for k in CONTRACT_SUMMARY}
+        return CheckResultBody.model_validate({"check_id": check_id, "summary": summary, **body})
 
     pdf_responses: dict[int | str, dict[str, Any]] = {
         200: {"content": {"application/pdf": {"schema": {"type": "string", "format": "binary"}}}},
@@ -289,6 +356,16 @@ def create_app(settings: Settings, *, lookup: Callable[[str], int | None] | None
 
     app.openapi = openapi  # type: ignore[method-assign]
     return app
+
+
+def _owned(db: Session, caller: ApiClient, check_id: str) -> tuple[Check, bool]:
+    """The check if it belongs to ``caller`` (else 404), and whether its ``expires_at`` has
+    passed by the database clock, the one that wrote it (not the app host's)."""
+    expired = func.coalesce(Check.expires_at <= func.now(), False)
+    found = db.execute(select(Check, expired).where(Check.id == check_id)).one_or_none()
+    if found is None or found[0].client_id != caller.id:
+        raise ApiError(404, "NOT_FOUND", "unknown check")
+    return found[0], bool(found[1])
 
 
 def _earlier(db: Session, client_id: int, request_id: str) -> Check | None:

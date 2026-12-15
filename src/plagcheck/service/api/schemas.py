@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from datetime import datetime
 from typing import Any, Literal
 
 from pydantic import BaseModel, Field
@@ -11,6 +12,34 @@ from pydantic import BaseModel, Field
 API_VERSION = "0.2.4"
 
 CheckStatus = Literal["queued", "extracting", "matching", "rendering", "done", "failed"]
+Level = Literal["low", "medium", "high"]
+MatchLabel = Literal["verbatim", "near_verbatim"]
+
+# Summary fields of the contract (check_results.summary also keeps pages_unreadable,
+# code_detection and passages for the report).
+CONTRACT_SUMMARY = (
+    "word_coverage",
+    "sentence_ratio",
+    "level",
+    "matched_sources",
+    "documents_compared",
+    "pages_without_text",
+    "extractor",
+    "verbatim_coverage",
+    "near_verbatim_coverage",
+)
+# check_results.matches written before T4 (format 1) has no "format" key and another shape.
+RESULT_FORMAT = 2
+
+
+def files_of(check_id: str) -> dict[str, str]:
+    """``files`` of a done, unexpired check (GET /v1/checks/{id}, check.completed)."""
+    base = f"/v1/checks/{check_id}"
+    return {
+        "report": f"{base}/report.pdf",
+        "highlight": f"{base}/highlight.pdf",
+        "result": f"{base}/result",
+    }
 
 
 class Health(BaseModel):
@@ -121,3 +150,86 @@ class ApiError(Exception):
         super().__init__(message)
         self.status = status
         self.body = Error(error_code=error_code, message=message, error_detail=error_detail)
+
+
+# --- GET /v1/checks/{id} and /result (PLAN M4 T4, D3, D11) ---------------------------------------
+
+
+class Summary(BaseModel):
+    word_coverage: float
+    sentence_ratio: float
+    level: Level
+    matched_sources: int
+    documents_compared: int
+    pages_without_text: int
+    extractor: Literal["pdfplumber", "pdftotext"]
+    verbatim_coverage: float | None = None
+    near_verbatim_coverage: float | None = None
+
+
+class CheckFiles(BaseModel):
+    report: str | None = None
+    highlight: str | None = None
+    result: str | None = None
+
+
+class CheckView(BaseModel):
+    """``Check`` of the contract; optional fields are answered as null."""
+
+    check_id: str
+    request_id: str
+    status: CheckStatus
+    created_at: datetime
+    finished_at: datetime | None = None
+    expires_at: datetime | None = None
+    error_code: str | None = None
+    error_detail: dict[str, Any] | None = None
+    summary: Summary | None = None
+    files: CheckFiles | None = None
+    pipeline_version: str | None = None
+
+
+class ResultMatch(BaseModel):
+    check_page: int
+    check_sentence: int | None = None
+    source_page: int
+    source_sentence: int | None = None
+    sim: float
+    label: MatchLabel
+
+
+class ResultSource(BaseModel):
+    number: int
+    source_ref: str
+    display_name: str | None = None
+    source_code: str | None = None
+    kind: Literal["internal", "external", "internet"] | None = None
+    visibility: Literal["public", "private"] | None = None
+    color: str
+    grouped_as_other: bool | None = None
+    coverage: float
+    words: int
+    sentences: int
+    passages: int
+
+
+class ResultPassage(BaseModel):
+    number: int
+    source_ref: str
+    color: str
+    check_pages: list[int]
+    words: int
+    similarity: float
+    label: MatchLabel
+    matches: list[ResultMatch]
+
+
+class CheckResult(BaseModel):
+    """``CheckResult`` of the contract, answered without null fields (its optional fields are
+    not nullable). No text: the text is in report.pdf (D3)."""
+
+    check_id: str
+    summary: Summary
+    excluded_words: dict[str, int] | None = None
+    sources: list[ResultSource]
+    passages: list[ResultPassage]

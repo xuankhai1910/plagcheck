@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import shutil
 import time
+from collections import Counter
 from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import UTC, datetime
@@ -26,9 +27,14 @@ from plagcheck.engine.models import PlagcheckError
 from plagcheck.engine.pipeline import PIPELINE_VERSION, check_document, index_pdf_with_layout
 from plagcheck.engine.retrieval import CandidateRetriever
 from plagcheck.report.highlight_pdf import write_highlight
-from plagcheck.report.model import ReportData, build
+from plagcheck.report.model import TENTHS, ReportData, build, largest_remainder
 from plagcheck.report.report_pdf import write_report
-from plagcheck.service.api.schemas import API_VERSION
+from plagcheck.service.api.schemas import (
+    API_VERSION,
+    CONTRACT_SUMMARY,
+    RESULT_FORMAT,
+    files_of,
+)
 from plagcheck.service.db.models import Check, CheckResult, OutboxEvent
 from plagcheck.service.failures import INTERNAL, Failure, failure_of
 from plagcheck.service.ids import new_event_id
@@ -40,11 +46,6 @@ Sessions = Callable[[], Session]
 # report.pdf and highlight.pdf of a report; the submitted PDF; the result folder
 Render = Callable[[ReportData, Path, Path, Settings], None]
 DIGITS = 4  # ratios are rounded to 4 digits in the contract
-
-
-def files_of(check_id: str) -> dict[str, str]:
-    base = f"/v1/checks/{check_id}"
-    return {"report": f"{base}/report.pdf", "highlight": f"{base}/highlight.pdf"}
 
 
 def summary_of(result: EngineResult, report: ReportData) -> dict[str, Any]:
@@ -68,57 +69,77 @@ def summary_of(result: EngineResult, report: ReportData) -> dict[str, Any]:
     }
 
 
-CONTRACT_SUMMARY = (
-    "word_coverage",
-    "sentence_ratio",
-    "level",
-    "matched_sources",
-    "documents_compared",
-    "pages_without_text",
-    "extractor",
-    "verbatim_coverage",
-    "near_verbatim_coverage",
-)
+def result_of(result: EngineResult, report: ReportData, settings: Settings) -> dict[str, Any]:
+    """``check_results.matches``: the body of GET /result without ``check_id`` / ``summary``
+    (PLAN M4 T4, contract ``CheckResult``). Numbers, ids, colors and labels only, never text.
 
-
-def matches_of(report: ReportData) -> dict[str, Any]:
-    """``check_results.matches``: the report's source rows and numbered passages, without any
-    text (PLAN M4-Q1). Refined for GET /result in T4."""
+    Sources: one entry per source, in the order of the report's source table (words desc, then
+    id). The first ``len(palette)`` are its rows 1..n with their own share; the others are the
+    report's 'Nguồn khác' row: number n + 1, its gray, ``grouped_as_other``, and the row's
+    share split among them by largest remainder, so the named rows equal report.pdf and the sum
+    of ``coverage`` equals the report's total. Passages: ``[n]`` of the report, the pages where
+    they are highlighted, and the counted (highlighted) words."""
+    st = result.stats
+    named = min(len(st.sources), len(settings.report.palette))
+    per_source = Counter(p.source_id for p in report.passages)
+    sources: list[dict[str, Any]] = [
+        {
+            "number": n,
+            "source_ref": share.source_id,
+            "color": view.color,
+            "grouped_as_other": False,
+            "coverage": view.tenths / TENTHS,
+            "words": share.words,
+            "sentences": share.sentences,
+            "passages": view.passages,
+        }
+        for n, (share, view) in enumerate(
+            zip(st.sources[:named], report.sources[:named], strict=True), start=1
+        )
+    ]
+    grouped = st.sources[named:]
+    if grouped:
+        other = report.sources[named]
+        tenths = largest_remainder([s.words for s in grouped], st.eligible_words, other.tenths)
+        sources += [
+            {
+                "number": named + 1,
+                "source_ref": share.source_id,
+                "color": other.color,
+                "grouped_as_other": True,
+                "coverage": t / TENTHS,
+                "words": share.words,
+                "sentences": share.sentences,
+                "passages": per_source[share.source_id],
+            }
+            for share, t in zip(grouped, tenths, strict=True)
+        ]
+    passages = [
+        {
+            "number": p.number,
+            "source_ref": p.source_id,
+            "color": p.color,
+            "check_pages": sorted({w.page for w in p.words}),
+            "words": sum(span.hit for pair in p.pairs for span in pair.check),
+            "similarity": round(p.sim, DIGITS),
+            "label": p.label.value,
+            "matches": [
+                {
+                    "check_page": pair.check_page,
+                    "source_page": pair.source_page,
+                    "sim": round(pair.sim, DIGITS),
+                    "label": pair.label.value,
+                }
+                for pair in p.pairs
+            ],
+        }
+        for p in report.passages
+    ]
     return {
-        "sources": [
-            {
-                "number": n,
-                "source_id": s.source_id,
-                "color": s.color,
-                "words": s.words,
-                "tenths": s.tenths,
-                "passages": s.passages,
-                "members": s.members,
-            }
-            for n, s in enumerate(report.sources, start=1)
-        ],
-        "passages": [
-            {
-                "number": p.number,
-                "source_id": p.source_id,
-                "color": p.color,
-                "check_pages": list(p.check_pages),
-                "source_pages": list(p.source_pages),
-                "words": len(p.words),
-                "similarity": round(p.sim, DIGITS),
-                "label": p.label.value,
-                "matches": [
-                    {
-                        "check_page": pair.check_page,
-                        "source_page": pair.source_page,
-                        "sim": round(pair.sim, DIGITS),
-                        "label": pair.label.value,
-                    }
-                    for pair in p.pairs
-                ],
-            }
-            for p in report.passages
-        ],
+        "format": RESULT_FORMAT,
+        "excluded_words": dict(sorted(st.excluded.items())),
+        "sources": sources,
+        "passages": passages,
     }
 
 
@@ -314,7 +335,7 @@ def run_check(
                 level=summary["level"],
                 matched_sources=summary["matched_sources"],
                 summary=summary,
-                matches=matches_of(report),
+                matches=result_of(result, report, settings),
                 report_path=str(out / REPORT),
                 highlight_path=str(out / HIGHLIGHT),
             )

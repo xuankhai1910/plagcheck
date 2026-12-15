@@ -63,16 +63,20 @@ X-Signature: sha256=<hex HMAC-SHA256(webhook_secret, X-Timestamp + "." + body th
 
 Kiểm chữ ký trên **byte thô** của body (không parse rồi serialize lại), từ chối khi lệch giờ > 300 s, khử trùng theo `event_id`. Bộ dữ liệu thử: [`webhook-test-vector.json`](webhook-test-vector.json) (secret, timestamp, body, chữ ký đúng).
 
-Ở T1 webhook chỉ gửi **một lần** (retry: T6). Trong lúc chưa có T4, nếu không nhận được webhook thì hỏi file trực tiếp (mục 5): `409 NOT_READY` nghĩa là chưa xong.
+Ở T1 webhook chỉ gửi **một lần** (retry: T6). Không nhận được webhook thì hỏi trạng thái (mục 5).
 
-## 5. Tải kết quả
+## 5. Trạng thái và kết quả
 
 ```sh
+curl -H "X-API-Key: $API_KEY" http://localhost:8000/v1/checks/$CHECK_ID
+# 200 {"check_id":…,"status":"queued|extracting|matching|rendering|done|failed","summary":…,"files":…,"error_code":…,"error_detail":…}
+curl -H "X-API-Key: $API_KEY" http://localhost:8000/v1/checks/$CHECK_ID/result
+# 200 {"check_id":…,"summary":…,"excluded_words":…,"sources":[…],"passages":[…]}
 curl -H "X-API-Key: $API_KEY" -o report.pdf    http://localhost:8000/v1/checks/$CHECK_ID/report.pdf
 curl -H "X-API-Key: $API_KEY" -o highlight.pdf http://localhost:8000/v1/checks/$CHECK_ID/highlight.pdf
 ```
 
-`200` PDF; `409 NOT_READY` (chưa xong) / `CHECK_FAILED`; `404` (id lạ hoặc của client khác); `410 EXPIRED` sau `expires_at` (mặc định 7 ngày). `highlight.pdf` chứa toàn văn bài nộp: phía .NET cần phân quyền người tải.
+`GET /v1/checks/{id}`: `summary` chỉ có khi `done` và còn giữ sau hạn; `files` chỉ có khi `done` và chưa quá `expires_at` (gồm `report`, `highlight`, `result`). `/result`, `report.pdf`, `highlight.pdf`: `200`; `409 NOT_READY` (chưa xong) / `CHECK_FAILED`; `404` (id lạ hoặc của client khác); `410 EXPIRED` sau `expires_at` (mặc định 7 ngày). `/result` không có chữ của bài (D3): `passages[].number` là số `[n]` của `report.pdf` và của `highlight.pdf`; nguồn từ thứ 17 trở đi đều mang `number` 17 (dòng "Nguồn khác" của report), `grouped_as_other: true`, màu xám. `highlight.pdf` chứa toàn văn bài nộp: phía .NET cần phân quyền người tải.
 
 ## 6. Dừng
 

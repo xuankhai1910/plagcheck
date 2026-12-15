@@ -19,6 +19,8 @@ IMPLEMENTED = {
     ("/v1/checks", "post"),
     ("/v1/checks/{check_id}/report.pdf", "get"),
     ("/v1/checks/{check_id}/highlight.pdf", "get"),
+    ("/v1/checks/{check_id}", "get"),
+    ("/v1/checks/{check_id}/result", "get"),
 }
 
 

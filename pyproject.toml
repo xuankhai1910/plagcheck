@@ -29,6 +29,9 @@ dependencies = [
 
 [dependency-groups]
 dev = [
+    # response validation against docs/api/openapi-v0.json (T4); already locked via
+    # openapi-spec-validator, declared because tests import it (AGENTS 2.8)
+    "jsonschema>=4.26",
     "mypy>=1.13",
     "openapi-spec-validator>=0.9.0",
     "pytest>=8.3",
@@ -73,6 +76,10 @@ plugins = ["pydantic.mypy"]
 
 [[tool.mypy.overrides]]
 module = ["reportlab.*"]  # dev-only fixture generator; ships no type information
+ignore_missing_imports = true
+
+[[tool.mypy.overrides]]
+module = ["jsonschema.*"]  # dev-only (contract tests); no stubs without types-jsonschema
 ignore_missing_imports = true
 
 [[tool.mypy.overrides]]

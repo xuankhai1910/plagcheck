@@ -9,12 +9,14 @@ its check, the logs or the database as text.
 from __future__ import annotations
 
 import base64
+import io
 import json
 import os
 import re
 import shutil
 import subprocess
 import time
+import unicodedata
 import uuid
 from dataclasses import dataclass
 from datetime import UTC, datetime
@@ -22,6 +24,7 @@ from pathlib import Path
 from typing import Any
 
 import httpx
+import pdfplumber
 import pytest
 from sqlalchemy import create_engine, select, text
 from sqlalchemy.orm import Session
@@ -45,6 +48,7 @@ from plagcheck.service.idempotency import params_sha256
 from plagcheck.service.ids import new_check_id
 from plagcheck.service.storage import HIGHLIGHT, REPORT, LocalStorage
 from tests.fixtures.report_case import check_texts
+from tests.support.contract import errors
 from tests.support.signature import verify
 
 pytestmark = pytest.mark.integration
@@ -103,12 +107,13 @@ def received(path: str) -> list[dict[str, Any]]:
     return [e for e in events if e["path"] == path]
 
 
-def wait_for_webhook(path: str) -> dict[str, Any]:
+def wait_for_webhook(path: str, check_id: str) -> dict[str, Any]:
+    """The first webhook of ``check_id`` (the module's tests share one client)."""
     deadline = time.monotonic() + WEBHOOK_DEADLINE_S
     while time.monotonic() < deadline:
-        events = received(path)
-        if events:
-            return events[0]
+        for event in received(path):
+            if json.loads(base64.b64decode(event["body"]))["check_id"] == check_id:
+                return event
         time.sleep(0.5)
     pytest.fail(f"no webhook within {WEBHOOK_DEADLINE_S} s")
 
@@ -137,6 +142,32 @@ def leaks(blob: str) -> list[str]:
             if piece in blob or escaped in blob:
                 found.append(piece)
     return found
+
+
+def report_numbers(pdf: bytes) -> list[tuple[int, str]]:
+    """``[n] Nguồn <id>`` headings of report.pdf's passage list, in order."""
+    with pdfplumber.open(io.BytesIO(pdf)) as doc:
+        text = "\n".join(page.extract_text() or "" for page in doc.pages)
+    found = re.findall(r"\[(\d+)\]\s*Nguồn\s+(\S+)", unicodedata.normalize("NFC", text))
+    return [(int(n), ref) for n, ref in found]
+
+
+def test_status_moves_forward_to_done(client: Client) -> None:
+    """GET /v1/checks/{id} polled while the check runs: states only move forward
+    (queued -> extracting -> matching -> rendering -> done), every body valid."""
+    order = ["queued", "extracting", "matching", "rendering", "done"]
+    check_id = submit(client.key, f"req-{uuid.uuid4().hex}").json()["check_id"]
+    seen: list[str] = []
+    deadline = time.monotonic() + WEBHOOK_DEADLINE_S
+    while time.monotonic() < deadline and (not seen or seen[-1] != "done"):
+        body = httpx.get(f"{API}/v1/checks/{check_id}", headers={"X-API-Key": client.key}).json()
+        assert errors("Check", body) == []
+        if not seen or seen[-1] != body["status"]:
+            seen.append(body["status"])
+        assert (body["summary"] is None) == (body["status"] != "done")
+        time.sleep(0.05)
+    assert seen[-1] == "done" and len(seen) >= 2, seen
+    assert [order.index(s) for s in seen] == sorted({order.index(s) for s in seen}), seen
 
 
 def reference() -> tuple[ReportData, Any]:
@@ -170,7 +201,7 @@ def test_end_to_end(client: Client) -> None:
     assert CHECK_ID.match(check_id) and accepted["status"] == "queued"
 
     # Webhook received in the compose network, signature verified independently of webhook.py.
-    event = wait_for_webhook(client.hook_path)
+    event = wait_for_webhook(client.hook_path, check_id)
     raw = base64.b64decode(event["body"])
     headers = {k.lower(): v for k, v in event["headers"].items()}
     assert verify(client.secret, headers["x-timestamp"], headers["x-signature"], raw)
@@ -180,6 +211,7 @@ def test_end_to_end(client: Client) -> None:
     assert payload["files"] == {
         "report": f"/v1/checks/{check_id}/report.pdf",
         "highlight": f"/v1/checks/{check_id}/highlight.pdf",
+        "result": f"/v1/checks/{check_id}/result",
     }
 
     # Files downloadable.
@@ -190,8 +222,24 @@ def test_end_to_end(client: Client) -> None:
     other = httpx.get(f"{API}{payload['files']['report']}", headers={"X-API-Key": "x"})
     assert other.status_code == 401
 
+    # Status and result (T4): valid against the contract with no extra key, the webhook's
+    # summary, passages numbered as the [n] of report.pdf, no text.
+    key = {"X-API-Key": client.key}
+    status = httpx.get(f"{API}/v1/checks/{check_id}", headers=key).json()
+    assert errors("Check", status) == []
+    assert status["status"] == "done" and status["summary"] == payload["summary"]
+    assert status["files"] == payload["files"] and status["expires_at"] == payload["expires_at"]
+    got = httpx.get(f"{API}{payload['files']['result']}", headers=key)
+    assert got.status_code == 200 and errors("CheckResult", got.json()) == []
+    body = got.json()
+    assert body["check_id"] == check_id and body["summary"] == payload["summary"]
+    assert leaks(json.dumps(body, ensure_ascii=False)) == []
+    pdf = httpx.get(f"{API}{payload['files']['report']}", headers=key).content
+    assert report_numbers(pdf) == [(p["number"], p["source_ref"]) for p in body["passages"]]
+
     # Same numbers as the engine called directly (engine frozen at m2.11).
     report, result = reference()
+    assert len(body["passages"]) == len(report.passages) > 0
     summary = payload["summary"]
     assert summary["extractor"] == "pdfplumber" == result.document.stats.extractor.value
     assert summary["pages_without_text"] == result.document.stats.pages_without_text
