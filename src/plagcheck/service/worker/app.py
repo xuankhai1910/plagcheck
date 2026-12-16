@@ -2,7 +2,8 @@
 
 Four queues: ``check`` (default), ``ingest``, ``webhook``, ``maintenance``. Child lifetime
 (``worker.max_memory_per_child_kib``, ``worker.max_tasks_per_child``), the check time limit and
-the beat schedule of the sweeper come from ``Settings`` (PLAN M4 T5); ``acks_late`` is T8.
+the beat schedules of the sweeper (PLAN M4 T5) and of the outbox poll (T6) come from
+``Settings``; ``acks_late`` is T8.
 
 Celery's memory check reads the child's peak RSS (``ru_maxrss``, KiB on Linux) after a task:
 it counts the corpus index shared copy-on-write with the main process (findings/worker-ram.md).
@@ -20,6 +21,7 @@ TASK_ROUTES = {
     "plagcheck.check": {"queue": "check", "routing_key": "check"},
     "plagcheck.webhook": {"queue": "webhook", "routing_key": "webhook"},
     "plagcheck.sweep": {"queue": "maintenance", "routing_key": "maintenance"},
+    "plagcheck.outbox": {"queue": "webhook", "routing_key": "webhook"},
 }
 
 
@@ -46,7 +48,12 @@ def create_celery(settings: Settings) -> Celery:
                 "schedule": settings.sweeper.interval.total_seconds(),
                 # a sweep not picked up before the next one is useless
                 "options": {"expires": settings.sweeper.interval.total_seconds()},
-            }
+            },
+            "outbox": {
+                "task": "plagcheck.outbox",
+                "schedule": settings.webhook.poll_interval.total_seconds(),
+                "options": {"expires": settings.webhook.poll_interval.total_seconds()},
+            },
         },
     )
     return celery

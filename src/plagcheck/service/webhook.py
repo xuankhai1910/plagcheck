@@ -1,7 +1,7 @@
 """Webhook signing and one delivery attempt (ARCHITECTURE.md §3.12, contract D7 / D8).
 
 ``X-Timestamp``: unix seconds; ``X-Signature``: ``sha256=`` + hex HMAC-SHA256(secret,
-``X-Timestamp + "." + raw body``). Retries come with PLAN M4 T6. Redirects are not followed:
+``X-Timestamp + "." + raw body``). Retries: ``outbox.py`` (PLAN M4 T6). Redirects are not followed:
 the registered URL is the only destination (DECISIONS 2026-12-09).
 """
 

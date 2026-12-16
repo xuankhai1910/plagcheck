@@ -1,5 +1,6 @@
-"""Celery tasks: ``plagcheck.check`` (queue check), ``plagcheck.webhook`` (queue webhook) and
-``plagcheck.sweep`` (queue maintenance, sent by beat).
+"""Celery tasks: ``plagcheck.check`` (queue check), ``plagcheck.webhook`` and ``plagcheck.outbox``
+(queue webhook; the outbox poll is sent by beat) and ``plagcheck.sweep`` (queue maintenance, sent
+by beat).
 
 The corpus is indexed once in the worker's main process (``worker_init``), before the pool forks:
 children share it copy-on-write and never race on the index cache. A child without it (solo
@@ -14,8 +15,6 @@ container dies, the sweeper does it (``sweeper.py``).
 
 from __future__ import annotations
 
-import time
-from datetime import UTC, datetime
 from typing import Any
 
 import redis
@@ -30,11 +29,10 @@ from plagcheck.config import get_settings
 from plagcheck.engine.retrieval import InMemoryRetriever
 from plagcheck.service.checks import abort_check, run_check
 from plagcheck.service.corpus import load_retriever, startup_retriever
-from plagcheck.service.db.models import ApiClient, OutboxEvent
 from plagcheck.service.db.session import make_engine, make_sessionmaker
+from plagcheck.service.outbox import attempt, dispatch_due
 from plagcheck.service.storage import LocalStorage
 from plagcheck.service.sweeper import sweep as run_sweep
-from plagcheck.service.webhook import body_bytes, deliver
 from plagcheck.service.worker.app import TASK_ROUTES, app
 
 log = structlog.get_logger(__name__)
@@ -92,7 +90,7 @@ def check(check_id: str) -> str | None:
         settings=settings,
         storage=LocalStorage(settings),
     )
-    # After the commit: an event whose enqueue fails stays pending in the outbox (T6 sweeps).
+    # After the commit: an event whose enqueue fails stays due in the outbox (the poll sends it).
     if event_id is not None:
         app.send_task("plagcheck.webhook", args=[event_id])
     return event_id
@@ -127,16 +125,18 @@ def _check_lost(
 
 
 class _Gate:
-    """Requeue a check at most once per ``sweeper.requeue_after`` (Redis SET NX EX), and only
-    when no job waits in the check queue (``waiting``)."""
+    """Let a key through at most once per ``seconds`` (Redis SET NX EX): requeue a check once
+    per ``sweeper.requeue_after``, and only when no job waits in the check queue (``waiting``);
+    send the job of one outbox attempt once per ``webhook.redispatch_after``."""
 
-    def __init__(self, url: str, seconds: int) -> None:
+    def __init__(self, url: str, seconds: int, prefix: str = "requeued") -> None:
         self.client = redis.Redis.from_url(url)
         self.seconds = seconds
+        self.prefix = prefix
 
-    def __call__(self, check_id: str) -> bool:
-        key = f"plagcheck:requeued:{check_id}"
-        return bool(self.client.set(key, b"1", nx=True, ex=self.seconds))
+    def __call__(self, key: str) -> bool:
+        name = f"plagcheck:{self.prefix}:{key}"
+        return bool(self.client.set(name, b"1", nx=True, ex=self.seconds))
 
     def waiting(self) -> int:
         """Jobs waiting in the check queue: kombu's Redis transport keeps a queue as a list
@@ -172,27 +172,25 @@ def sweep() -> dict[str, int]:
 
 @app.task(name="plagcheck.webhook")
 def webhook(event_id: str) -> str:
-    """Deliver an outbox event once (retries: PLAN M4 T6)."""
-    settings = get_settings()
-    with sessions()() as session, session.begin():
-        event = session.get(OutboxEvent, event_id)
-        if event is None or event.delivered_at is not None or event.given_up_at is not None:
-            return event_id
-        client = session.get(ApiClient, event.client_id)
-        event.attempts += 1
-        if client is None or not client.webhook_url or not client.webhook_secret:
-            event.given_up_at, event.last_error = datetime.now(UTC), "NO_WEBHOOK_URL"
-            return event_id
-        result = deliver(
-            client.webhook_url,
-            client.webhook_secret,
-            body_bytes(event.payload),
-            int(time.time()),
-            settings.webhook.timeout_s,
-        )
-        if result.ok:
-            event.delivered_at = datetime.now(UTC)
-        else:
-            event.last_error = result.error
-        log.info("webhook_attempt", event_id=event_id, ok=result.ok, error=result.error)
+    """One delivery attempt of an outbox event (``outbox.attempt``); a failed one is retried by
+    the outbox poll at its next step (PLAN M4 T6)."""
+    attempt(sessions(), event_id, get_settings())
     return event_id
+
+
+@app.task(name="plagcheck.outbox")
+def outbox() -> int:
+    """Send the jobs of due outbox events; returns how many were sent."""
+    settings = get_settings()
+    gate = _Gate(
+        settings.infra.redis_url,
+        max(1, int(settings.webhook.redispatch_after.total_seconds())),
+        prefix="outbox",
+    )
+    try:
+        sent = dispatch_due(
+            sessions(), lambda id_: app.send_task("plagcheck.webhook", args=[id_]), gate
+        )
+    finally:
+        gate.client.close()
+    return len(sent)

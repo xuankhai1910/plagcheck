@@ -621,13 +621,33 @@ class WebhookSettings(_Group):
     retry_backoff_s: tuple[PositiveInt, ...] = Field(
         (60, 300, 1800, 7200, 21600, 86400),
         min_length=1,
-        description="Delay before each retry: 1m 5m 30m 2h 6h 24h, then given up (D7).",
+        description="Delay before each retry: 1m 5m 30m 2h 6h 24h, then given up (D7). "
+        "Counted from the end of the failed attempt; a retry goes out at the first outbox poll "
+        "after it is due (poll_interval).",
     )
     max_clock_skew_s: PositiveInt = Field(
         300,
         description="The receiver rejects a signature whose X-Timestamp is further than this from "
         "its clock (D8); stated in the contract, not enforced by the service.",
     )
+    poll_interval: timedelta = Field(
+        timedelta(seconds=15),
+        description="Beat schedule of the outbox poll, which sends the jobs of due events "
+        "(retries, and first attempts whose job was lost). A retry is late by at most this. TẠM.",
+    )
+    redispatch_after: timedelta = Field(
+        timedelta(minutes=5),
+        description="The poll sends the job of one attempt of an event at most once per this "
+        "period (Redis SET NX EX): a job waiting behind busy workers is not sent again every "
+        "poll, a lost one is. TẠM.",
+    )
+
+    @model_validator(mode="after")
+    def _positive(self) -> Self:
+        for name in ("poll_interval", "redispatch_after"):
+            if getattr(self, name) <= timedelta(0):
+                raise ValueError(f"webhook.{name} must be positive")
+        return self
 
 
 class WorkerSettings(_Group):
