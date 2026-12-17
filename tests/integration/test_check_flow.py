@@ -276,7 +276,7 @@ def test_end_to_end(client: Client) -> None:
     assert f"{check_id}.pdf" not in uploads
     assert corpus_listing() == corpus_before
     # No sentence of the submission in the logs of the run.
-    logs = docker("logs", "--no-color", "api", "worker")
+    logs = docker("logs", "--no-color", "api", "worker", "worker-io")
     assert "check_completed" in logs  # the logs were read at all
     assert leaks(logs) == []
 

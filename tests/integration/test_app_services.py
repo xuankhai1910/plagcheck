@@ -1,4 +1,4 @@
-"""`make up` runs the api and a worker (PLAN M4 T0). Needs `make up`."""
+"""`make up` runs the api and the two workers (PLAN M4 T0, T6b). Needs `make up`."""
 
 from __future__ import annotations
 
@@ -23,7 +23,10 @@ def test_api_health_answers() -> None:
     assert body == {"status": "ok", "api_version": API_VERSION, "pipeline_version": "m2.11"}
 
 
-def test_worker_answers_ping() -> None:
+def test_two_workers_share_the_queues() -> None:
+    """`worker` listens to check + ingest, `worker-io` to webhook + maintenance."""
     celery = create_celery(Settings(_env_file=None))
-    replies = celery.control.ping(timeout=5)
+    replies = celery.control.inspect(timeout=5).active_queues()
     assert replies, "no Celery worker answered"
+    listened = sorted(sorted(q["name"] for q in queues) for queues in replies.values())
+    assert listened == [["check", "ingest"], ["maintenance", "webhook"]]

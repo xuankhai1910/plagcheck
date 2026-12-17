@@ -1,5 +1,5 @@
-"""PLAN M4 T5 on the integration stack (make test-int): api, worker, beat, postgres, redis and the
-webhook receiver of compose.int.yml.
+"""PLAN M4 T5, T6b on the integration stack (make test-int): api, worker, worker-io, beat,
+postgres, redis and the webhook receiver of compose.int.yml.
 
 - Error branch (D4): SCANNED_PDF, UNREADABLE_TEXT, CORRUPT_PDF -> ``failed`` + error_detail of
   the contract + a signed ``check.failed``; no text of the submission in error_detail or logs.
@@ -11,6 +11,8 @@ webhook receiver of compose.int.yml.
 - The sweeper, sent by beat every 3 s: a queued check without a job runs to the end; a check
   stuck in rendering fails INTERNAL with its files deleted; an orphan highlight.pdf is deleted,
   the folder of a done check and a recent orphan are kept.
+- worker-io (T6b): webhooks and the sweep go on while two long checks hold the whole `check`
+  pool; with `worker` stopped, a stuck check is still failed and announced.
 """
 
 from __future__ import annotations
@@ -27,7 +29,7 @@ from typing import Any
 
 import httpx
 import pytest
-from sqlalchemy import Engine, create_engine, text
+from sqlalchemy import Engine, create_engine, select, text
 from sqlalchemy.orm import Session
 
 from plagcheck.service.checks import PROCESSING
@@ -113,9 +115,9 @@ def row(db: Engine, check_id: str) -> Check:
         return found
 
 
-def exec_worker(*args: str, stdin: bytes | None = None) -> str:
+def exec_worker(*args: str, stdin: bytes | None = None, service: str = "worker") -> str:
     out = subprocess.run(
-        ["docker", "compose", "-p", PROJECT, "exec", "-T", "worker", *args],
+        ["docker", "compose", "-p", PROJECT, "exec", "-T", service, *args],
         input=stdin,
         capture_output=True,
         check=True,
@@ -123,15 +125,19 @@ def exec_worker(*args: str, stdin: bytes | None = None) -> str:
     return out.stdout.decode("utf-8", errors="replace")
 
 
-def exists(path: str) -> bool:
-    return exec_worker("sh", "-c", f"test -e {path} && echo yes || echo no").strip() == "yes"
+def exists(path: str, service: str = "worker") -> bool:
+    out = exec_worker("sh", "-c", f"test -e {path} && echo yes || echo no", service=service)
+    return out.strip() == "yes"
 
 
-def celery_json(*args: str) -> dict[str, Any]:
-    out = exec_worker("celery", "-A", APP, "inspect", *args, "-j", "-t", "10")
-    start = out.index("{")
-    data: dict[str, Any] = json.loads(out[start:])
-    return data
+def celery_json(method: str) -> Any:
+    """The reply of `worker` alone to ``celery inspect <method>``: both workers answer a
+    broadcast. The container's shell expands $HOSTNAME."""
+    command = f"celery -A {APP} inspect {method} -d celery@$HOSTNAME -j -t 10"
+    out = exec_worker("sh", "-c", command)
+    replies: dict[str, Any] = json.loads(out[out.index("{") :])
+    assert len(replies) == 1, f"expected the reply of one worker, got {sorted(replies)}"
+    return next(iter(replies.values()))
 
 
 # --- error branch (D4) ---------------------------------------------------------------------------
@@ -189,7 +195,7 @@ def test_worker_errors_fail_with_the_contract_detail(
     result = httpx.get(f"{API}/v1/checks/{check_id}/result", headers={"X-API-Key": client.key})
     assert (result.status_code, result.json()["error_code"]) == (409, "CHECK_FAILED")
     assert not exists(f"{STORAGE}/uploads/{check_id}.pdf")
-    logs = docker("logs", "--no-color", "api", "worker")
+    logs = docker("logs", "--no-color", "api", "worker", "worker-io")
     assert check_id in logs and leaks(logs) == [] and leaks(json.dumps(detail)) == []
 
 
@@ -197,10 +203,9 @@ def test_worker_errors_fail_with_the_contract_detail(
 
 
 def running_pid(check_id: str) -> int | None:
-    for tasks in celery_json("active").values():
-        for task in tasks:
-            if task["name"] == "plagcheck.check" and task["args"] == [check_id]:
-                return int(task["worker_pid"])
+    for task in celery_json("active"):
+        if task["name"] == "plagcheck.check" and task["args"] == [check_id]:
+            return int(task["worker_pid"])
     return None
 
 
@@ -271,12 +276,11 @@ def test_check_over_the_hard_time_limit_fails_internal(client: Client, db: Engin
 
 
 def pool_pids() -> set[int]:
-    stats = celery_json("stats")
-    return {pid for node in stats.values() for pid in node["pool"]["processes"]}
+    return set(celery_json("stats")["pool"]["processes"])
 
 
 def test_children_are_replaced_when_over_the_memory_limit(client: Client) -> None:
-    stats = next(iter(celery_json("stats").values()))
+    stats = celery_json("stats")
     assert stats["pool"]["max-tasks-per-child"] == 1_000_000  # only memory can replace a child
     before = pool_pids()
     check_id = submit_file(client.key, SUBMISSION)
@@ -326,15 +330,34 @@ def insert_row(
     return check_id
 
 
-def plant_upload(check_id: str, source: Path = SUBMISSION) -> None:
-    exec_worker("sh", "-c", f"cat > {STORAGE}/uploads/{check_id}.pdf", stdin=source.read_bytes())
+def plant_upload(check_id: str, source: Path = SUBMISSION, service: str = "worker") -> None:
+    command = f"cat > {STORAGE}/uploads/{check_id}.pdf"
+    exec_worker("sh", "-c", command, stdin=source.read_bytes(), service=service)
 
 
-def plant_result(check_id: str, day: str, *, old: bool) -> str:
+def plant_result(check_id: str, day: str, *, old: bool, service: str = "worker") -> str:
     folder = f"{STORAGE}/checks/{day}/{check_id}"
     touch = f" && touch -d '2 hours ago' {folder}/highlight.pdf {folder}" if old else ""
-    exec_worker("sh", "-c", f"mkdir -p {folder} && printf %%PDF- > {folder}/highlight.pdf{touch}")
+    command = f"mkdir -p {folder} && printf %%PDF- > {folder}/highlight.pdf{touch}"
+    exec_worker("sh", "-c", command, service=service)
     return folder
+
+
+def plant_stuck(db: Engine, client: Client, service: str = "worker") -> tuple[str, str]:
+    """A check stuck in rendering for 2 hours, with its upload and result folder; files are
+    written through ``service``. Returns (check id, folder)."""
+    check_id = new_check_id()
+    plant_upload(check_id, service=service)
+    folder = plant_result(check_id, "2026-01-02", old=False, service=service)
+    insert_row(
+        db,
+        client,
+        "rendering",
+        age=timedelta(hours=3),
+        started_age=timedelta(hours=2),
+        check_id=check_id,
+    )
+    return check_id, folder
 
 
 def test_sweeper_runs_a_queued_check_whose_job_was_lost(client: Client, db: Engine) -> None:
@@ -346,21 +369,11 @@ def test_sweeper_runs_a_queued_check_whose_job_was_lost(client: Client, db: Engi
     payload = wait("check.completed", lambda: event_for(client, check_id))
     assert payload["type"] == "check.completed"
     assert row(db, check_id).status == "done"
-    assert "check_requeued" in docker("logs", "--no-color", "worker")
+    assert "check_requeued" in docker("logs", "--no-color", "worker-io")
 
 
 def test_sweeper_fails_a_check_stuck_in_rendering(client: Client, db: Engine) -> None:
-    check_id = new_check_id()
-    plant_upload(check_id)
-    folder = plant_result(check_id, "2026-01-02", old=False)
-    insert_row(
-        db,
-        client,
-        "rendering",
-        age=timedelta(hours=3),
-        started_age=timedelta(hours=2),
-        check_id=check_id,
-    )
+    check_id, folder = plant_stuck(db, client)
     payload = wait("check.failed", lambda: event_for(client, check_id))
     assert payload["error_code"] == "INTERNAL"
     failed = row(db, check_id)
@@ -381,3 +394,104 @@ def test_sweeper_deletes_an_orphan_highlight_only(client: Client, db: Engine) ->
     assert exists(f"{done_folder}/highlight.pdf") and exists(f"{done_folder}/report.pdf")
     assert exists(f"{recent}/highlight.pdf")
     exec_worker("rm", "-rf", recent)
+
+
+# --- worker-io (T6b) -----------------------------------------------------------------------------
+
+POOL = 2  # WORKER_CONCURRENCY of the stack: long checks that fill the `check` pool
+HOLD_S = 45  # hard limit of those checks: the pool is never held longer, whatever happens
+IO_DEADLINE_S = 20  # for worker-io to act; far below HOLD_S
+
+
+def holding(check_ids: list[str]) -> set[str]:
+    """Those of ``check_ids`` running in a child of `worker` now."""
+    active = {task["args"][0] for task in celery_json("active") if task["args"]}
+    return active & set(check_ids)
+
+
+def clear_checks(db: Engine, check_ids: list[str]) -> None:
+    """No job of ``check_ids`` left waiting, reserved or running, then no row nor file."""
+    from plagcheck.service.worker.app import create_celery
+
+    celery = create_celery(settings())
+
+    def idle() -> bool:
+        with celery.connection_for_write() as connection:
+            connection.default_channel.queue_purge("check")
+        for check_id in check_ids:
+            if (pid := running_pid(check_id)) is not None:
+                exec_worker("sh", "-c", f"kill -9 {pid} || true")
+        if celery_json("active") or celery_json("reserved"):
+            return False
+        # a killed child's check is failed by the main process, a little after the kill
+        with Session(db) as session:
+            found = session.execute(select(Check.status).where(Check.id.in_(check_ids))).scalars()
+            return all(status not in PROCESSING for status in found)
+
+    try:
+        wait("an idle check pool", idle, HOLD_S + 30)
+    finally:
+        with db.begin() as conn:
+            ids = {"ids": check_ids}
+            conn.execute(
+                text("DELETE FROM outbox_events WHERE payload->>'check_id' = ANY(:ids)"), ids
+            )
+            conn.execute(text("DELETE FROM checks WHERE id = ANY(:ids)"), ids)
+        for check_id in check_ids:
+            exec_worker("rm", "-f", f"{STORAGE}/uploads/{check_id}.pdf")
+
+
+def test_webhooks_and_sweep_go_on_while_long_checks_hold_the_pool(
+    client: Client, db: Engine
+) -> None:
+    """Also PLAN T8's "own queue" criterion. Both effects need worker-io: the sweep fails the
+    stuck check, and its webhook is delivered, while every child of `worker` is in a check."""
+    from plagcheck.service.worker.app import create_celery
+
+    assert celery_json("stats")["pool"]["max-concurrency"] == POOL
+    long_ids = [new_check_id() for _ in range(POOL)]
+    try:
+        for check_id in long_ids:
+            plant_upload(check_id, LONG)
+            insert_row(db, client, "queued", age=timedelta(0), started_age=None, check_id=check_id)
+            create_celery(settings()).send_task(
+                "plagcheck.check", args=[check_id], time_limit=HOLD_S
+            )
+        wait("a full pool", lambda: holding(long_ids) == set(long_ids), 20)
+
+        stuck, _ = plant_stuck(db, client)
+        payload = wait("check.failed", lambda: event_for(client, stuck), IO_DEADLINE_S)
+        assert (payload["type"], payload["error_code"]) == ("check.failed", "INTERNAL")
+        assert row(db, stuck).status == "failed"
+        # the pool was full all along: the same two checks are still running
+        assert holding(long_ids) == set(long_ids)
+    finally:
+        clear_checks(db, long_ids)
+
+
+def test_worker_io_fails_a_stuck_check_while_the_worker_is_down(client: Client, db: Engine) -> None:
+    def state(field: str = "State") -> str:
+        return docker("ps", "-a", "--format", f"{{{{.{field}}}}}", "worker").strip()
+
+    docker("stop", "worker")
+    try:
+        assert state() == "exited"
+        stuck, folder = plant_stuck(db, client, service="worker-io")
+        payload = wait("check.failed", lambda: event_for(client, stuck), IO_DEADLINE_S)
+        assert (payload["type"], payload["error_code"]) == ("check.failed", "INTERNAL")
+        assert row(db, stuck).status == "failed"
+        assert not exists(f"{STORAGE}/uploads/{stuck}.pdf", service="worker-io")
+        assert not exists(folder, service="worker-io")
+        assert state() == "exited"
+    finally:
+        # start, not up: up without the overlay would recreate the container
+        docker("start", "worker")
+        wait("a healthy worker", lambda: state("Health") == "healthy", 120)
+    again = submit_file(client.key, SUBMISSION)
+    assert wait("check.completed", lambda: event_for(client, again))["type"] == "check.completed"
+
+
+def test_worker_io_does_not_load_the_corpus() -> None:
+    logs = docker("logs", "--no-color", "worker-io")
+    assert "corpus_not_needed" in logs and "corpus_loaded" not in logs
+    assert "corpus_loaded" in docker("logs", "--no-color", "worker")

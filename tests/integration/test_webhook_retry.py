@@ -58,7 +58,7 @@ def db() -> Iterator[Engine]:
 def test_the_short_schedule_is_the_one_of_the_stack() -> None:
     text = COMPOSE_INT.read_text(encoding="utf-8")
     assert 'PLAGCHECK_WEBHOOK__RETRY_BACKOFF_S: "[2,3]"' in text
-    assert text.count("PLAGCHECK_WEBHOOK__POLL_INTERVAL: PT1S") == 2  # worker and beat
+    assert text.count("PLAGCHECK_WEBHOOK__POLL_INTERVAL: PT1S") == 2  # worker-io and beat
     assert 'PLAGCHECK_WEBHOOK__TIMEOUT_S: "2"' in text
 
 
