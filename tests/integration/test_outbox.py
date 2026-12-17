@@ -28,6 +28,27 @@ pytestmark = pytest.mark.integration
 
 SETTINGS = Settings(_env_file=None)
 BACKOFF = SETTINGS.webhook.retry_backoff_s
+BATCH = SETTINGS.webhook.poll_batch
+
+
+def no_release(key: str) -> None:
+    raise AssertionError(f"released {key}")
+
+
+class SetNxGate:
+    """The Redis gate in memory: a key goes through once until released."""
+
+    def __init__(self) -> None:
+        self.held: set[str] = set()
+
+    def __call__(self, key: str) -> bool:
+        if key in self.held:
+            return False
+        self.held.add(key)
+        return True
+
+    def release(self, key: str) -> None:
+        self.held.discard(key)
 
 
 class FakePost:
@@ -214,7 +235,7 @@ def test_an_attempt_that_dies_is_not_counted(
     event = row(sessions, event_id)
     assert (event.attempts, event.delivered_at, event.given_up_at) == (0, None, None)
     sent: list[str] = []
-    assert dispatch_due(sessions, sent.append, lambda key: True) == [event_id]
+    assert dispatch_due(sessions, sent.append, lambda key: True, no_release, BATCH) == [event_id]
     assert attempt(sessions, event_id, SETTINGS, FakePost(True)) is Outcome.DELIVERED
 
 
@@ -256,9 +277,48 @@ def test_poll_sends_due_pending_events_only_through_the_gate(
         keys.append(key)
         return key not in keys[:-1]  # once per key, like SET NX
 
-    assert dispatch_due(sessions, sent.append, gate) == [retried, due]  # oldest first
+    assert dispatch_due(sessions, sent.append, gate, no_release, BATCH) == [
+        retried,
+        due,
+    ]  # oldest first
     assert keys == [f"{retried}:2", f"{due}:0"]
     assert later not in sent
     # Same attempts again: held back by the gate.
-    assert dispatch_due(sessions, sent.append, gate) == []
+    assert dispatch_due(sessions, sent.append, gate, no_release, BATCH) == []
     assert sent == [retried, due]
+
+
+def test_a_failed_send_does_not_stop_the_poll_and_is_sent_again_next_poll(
+    sessions: sessionmaker[Session], client_id: int
+) -> None:
+    first = add_event(sessions, client_id, due_in=-timedelta(seconds=9))
+    second = add_event(sessions, client_id, due_in=-timedelta(seconds=6))
+    third = add_event(sessions, client_id, due_in=-timedelta(seconds=3))
+    gate = SetNxGate()
+    sent: list[str] = []
+    broken = {first}
+
+    def send(event_id: str) -> None:
+        if event_id in broken:
+            broken.discard(event_id)
+            raise ConnectionError("broker down")
+        sent.append(event_id)
+
+    assert dispatch_due(sessions, send, gate, gate.release, BATCH) == [second, third]
+    assert gate.held == {f"{second}:0", f"{third}:0"}  # the failed attempt's key was released
+    assert dispatch_due(sessions, send, gate, gate.release, BATCH) == [first]
+    assert sent == [second, third, first]
+
+
+def test_one_poll_reads_at_most_a_batch_oldest_first(
+    sessions: sessionmaker[Session], client_id: int
+) -> None:
+    newest = add_event(sessions, client_id, due_in=-timedelta(seconds=3))
+    oldest = add_event(sessions, client_id, due_in=-timedelta(seconds=9))
+    middle = add_event(sessions, client_id, due_in=-timedelta(seconds=6))
+    gate = SetNxGate()
+    sent: list[str] = []
+    assert dispatch_due(sessions, sent.append, gate, gate.release, 2) == [oldest, middle]
+    for event_id in sent:  # their jobs ran: no longer due
+        assert attempt(sessions, event_id, SETTINGS, FakePost(True)) is Outcome.DELIVERED
+    assert dispatch_due(sessions, sent.append, gate, gate.release, 2) == [newest]

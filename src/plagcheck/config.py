@@ -641,6 +641,11 @@ class WebhookSettings(_Group):
         "period (Redis SET NX EX): a job waiting behind busy workers is not sent again every "
         "poll, a lost one is. TẠM.",
     )
+    poll_batch: PositiveInt = Field(
+        500,
+        description="One outbox poll reads at most this many due events, oldest next_attempt_at "
+        "first; the rest wait for the next poll. TẠM.",
+    )
 
     @model_validator(mode="after")
     def _positive(self) -> Self:

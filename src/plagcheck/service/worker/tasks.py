@@ -134,9 +134,15 @@ class _Gate:
         self.seconds = seconds
         self.prefix = prefix
 
+    def _name(self, key: str) -> str:
+        return f"plagcheck:{self.prefix}:{key}"
+
     def __call__(self, key: str) -> bool:
-        name = f"plagcheck:{self.prefix}:{key}"
-        return bool(self.client.set(name, b"1", nx=True, ex=self.seconds))
+        return bool(self.client.set(self._name(key), b"1", nx=True, ex=self.seconds))
+
+    def release(self, key: str) -> None:
+        """Forget ``key``: the next call lets it through again."""
+        self.client.delete(self._name(key))
 
     def waiting(self) -> int:
         """Jobs waiting in the check queue: kombu's Redis transport keeps a queue as a list
@@ -189,7 +195,11 @@ def outbox() -> int:
     )
     try:
         sent = dispatch_due(
-            sessions(), lambda id_: app.send_task("plagcheck.webhook", args=[id_]), gate
+            sessions(),
+            lambda id_: app.send_task("plagcheck.webhook", args=[id_]),
+            gate,
+            gate.release,
+            settings.webhook.poll_batch,
         )
     finally:
         gate.client.close()

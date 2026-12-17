@@ -42,6 +42,18 @@ def test_outbox_periods_must_be_positive(name: str) -> None:
         Settings(_env_file=None, webhook={name: "PT0S"})  # type: ignore[arg-type]
 
 
+@pytest.mark.parametrize("value", [0, -1])
+def test_outbox_poll_batch_must_be_positive(value: int) -> None:
+    with pytest.raises(ValidationError):
+        Settings(_env_file=None, webhook={"poll_batch": value})  # type: ignore[arg-type]
+
+
+def test_outbox_poll_batch_comes_from_env(monkeypatch: pytest.MonkeyPatch) -> None:
+    assert Settings(_env_file=None).webhook.poll_batch == 500
+    monkeypatch.setenv("PLAGCHECK_WEBHOOK__POLL_BATCH", "7")
+    assert Settings(_env_file=None).webhook.poll_batch == 7
+
+
 def test_outbox_poll_is_scheduled_on_the_webhook_queue() -> None:
     settings = Settings(_env_file=None, webhook={"poll_interval": "PT20S"})  # type: ignore[arg-type]
     celery = create_celery(settings)

@@ -296,6 +296,22 @@ def test_waiting_counts_jobs_in_the_check_queue_on_redis(
         gate.client.close()
 
 
+def test_gate_lets_a_key_through_once_until_released(env: tuple[Settings, LocalStorage]) -> None:
+    """The outbox poll releases the key of a send that failed (Redis database 15)."""
+    from plagcheck.service.worker.tasks import _Gate
+
+    gate = _Gate(env[0].infra.redis_url.rsplit("/", 1)[0] + "/15", 60, prefix="outbox")
+    gate.client.flushdb()
+    try:
+        assert gate("evt_a:0") and not gate("evt_a:0")
+        gate.release("evt_a:0")
+        assert gate("evt_a:0")
+        assert gate("evt_a:1")  # another attempt, another key
+    finally:
+        gate.client.flushdb()
+        gate.client.close()
+
+
 # --- orphans ------------------------------------------------------------------------------------
 
 

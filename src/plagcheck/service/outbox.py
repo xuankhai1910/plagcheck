@@ -12,7 +12,9 @@ in all. The body is ``body_bytes(payload)`` every time (same ``event_id``, same 
 
 The poll (``dispatch_due``, task ``plagcheck.outbox``, beat every ``webhook.poll_interval``)
 sends the job of each due event, at most once per attempt per ``webhook.redispatch_after``:
-retries, and first attempts whose job was lost. Two jobs of one attempt are harmless.
+retries, and first attempts whose job was lost. Two jobs of one attempt are harmless. One poll
+reads at most ``webhook.poll_batch`` due events, oldest ``next_attempt_at`` first; a send that
+fails is logged, its gate key released (the next poll sends it again) and the loop goes on.
 
 A worker dying mid-attempt rolls the transaction back: the attempt is not counted and the event
 stays due (at least once). ``delivered_at`` / ``given_up_at`` keep the worker's clock, as before
@@ -39,6 +41,7 @@ log = structlog.get_logger(__name__)
 Post = Callable[[str, str, bytes, int, float], Delivery]  # url, secret, body, timestamp, timeout
 Send = Callable[[str], None]  # event id -> enqueue its webhook job
 Gate = Callable[[str], bool]  # "<event id>:<attempts>" -> may its job be sent now
+Release = Callable[[str], None]  # forget a gate key: the next poll may send it again
 
 PENDING = (OutboxEvent.delivered_at.is_(None), OutboxEvent.given_up_at.is_(None))
 
@@ -120,19 +123,35 @@ def attempt(
         return Outcome.RETRY
 
 
-def dispatch_due(sessions: Sessions, send: Send, gate: Gate) -> list[str]:
-    """Send the job of every due event, oldest first, when the gate lets its attempt through."""
+def dispatch_due(
+    sessions: Sessions, send: Send, gate: Gate, release: Release, batch: int
+) -> list[str]:
+    """Send the job of the ``batch`` oldest due events, each when the gate lets its attempt
+    through. A failed send does not stop the others: its key is released and it is logged."""
     with sessions() as session:
         due = session.execute(
             select(OutboxEvent.id, OutboxEvent.attempts)
             .where(*PENDING, OutboxEvent.next_attempt_at <= func.now())
-            .order_by(OutboxEvent.next_attempt_at)
+            .order_by(OutboxEvent.next_attempt_at, OutboxEvent.id)
+            .limit(batch)
         ).all()
     sent = []
+    failed = 0
     for event_id, attempts in due:
-        if gate(f"{event_id}:{attempts}"):
+        key = f"{event_id}:{attempts}"
+        if not gate(key):
+            continue
+        try:
             send(event_id)
-            sent.append(event_id)
-    if sent:
-        log.info("outbox_dispatched", events=len(sent), due=len(due))
+        except Exception as exc:
+            failed += 1
+            log.warning("outbox_send_failed", event_id=event_id, error=type(exc).__name__)
+            try:
+                release(key)
+            except Exception as rexc:  # the key expires after redispatch_after
+                log.warning("outbox_release_failed", event_id=event_id, error=type(rexc).__name__)
+            continue
+        sent.append(event_id)
+    if sent or failed:
+        log.info("outbox_dispatched", events=len(sent), failed=failed, due=len(due))
     return sent
