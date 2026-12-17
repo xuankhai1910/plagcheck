@@ -633,18 +633,18 @@ class WebhookSettings(_Group):
     poll_interval: timedelta = Field(
         timedelta(seconds=15),
         description="Beat schedule of the outbox poll, which sends the jobs of due events "
-        "(retries, and first attempts whose job was lost). A retry is late by at most this. TẠM.",
+        "(retries, and first attempts whose job was lost). A retry is late by at most this.",
     )
     redispatch_after: timedelta = Field(
         timedelta(minutes=5),
         description="The poll sends the job of one attempt of an event at most once per this "
         "period (Redis SET NX EX): a job waiting behind busy workers is not sent again every "
-        "poll, a lost one is. TẠM.",
+        "poll, a lost one is.",
     )
     poll_batch: PositiveInt = Field(
         500,
         description="One outbox poll reads at most this many due events, oldest next_attempt_at "
-        "first; the rest wait for the next poll. TẠM.",
+        "first; the rest wait for the next poll. Events held back by the gate take places too.",
     )
 
     @model_validator(mode="after")
