@@ -2,15 +2,17 @@
 (queue webhook; the outbox poll is sent by beat) and ``plagcheck.sweep`` (queue maintenance, sent
 by beat).
 
-The corpus is indexed once in the worker's main process (``worker_init``), before the pool forks:
-children share it copy-on-write and never race on the index cache. A child without it (solo
-pool, tests) loads it on first use. Tasks return ids only (Celery logs return values).
+A worker listening to a queue of ``CORPUS_QUEUES`` indexes the corpus once in its main process
+(``worker_init``), before the pool forks: children share it copy-on-write and never race on the
+index cache. The worker of the other queues (compose service ``worker-io``, PLAN M4 T6b) does
+not load it. A child without it (solo pool, tests) loads it on first use. Tasks return ids only
+(Celery logs return values).
 
 A child killed in the middle of a check (OOM killer, ``kill -9``, hard time limit) never runs
 the check's own cleanup: the main process gets ``task_failure`` with ``WorkerLostError`` /
 ``TimeLimitExceeded`` and fails the check INTERNAL there (``abort_check``), with a throwaway
 engine so no pooled connection is inherited by the children it forks later. If the whole
-container dies, the sweeper does it (``sweeper.py``).
+container dies, the sweeper does it (``sweeper.py``), from the ``worker-io`` container.
 """
 
 from __future__ import annotations
@@ -38,6 +40,9 @@ from plagcheck.service.worker.app import TASK_ROUTES, app
 log = structlog.get_logger(__name__)
 
 CHECK_QUEUE = TASK_ROUTES["plagcheck.check"]["queue"]
+# Queues whose tasks read the in-memory corpus. Not ``ingest``: indexing a document takes no
+# retriever (``index_document``), and its tasks will write to Postgres (M3).
+CORPUS_QUEUES = frozenset({CHECK_QUEUE})
 
 
 class _Process:
@@ -68,12 +73,24 @@ def _fresh_engine(**_: Any) -> None:
     _Process.engine, _Process.sessions = None, None
 
 
+def _needs_corpus(controller: Any) -> bool:
+    """Whether the starting worker listens to a queue of ``CORPUS_QUEUES``. ``worker_init`` is
+    sent after ``-Q`` / ``-X`` are applied; without them the worker listens to every queue.
+    No sender (called directly): load."""
+    if controller is None:
+        return True
+    return not CORPUS_QUEUES.isdisjoint(controller.app.amqp.queues.consume_from)
+
+
 @signals.worker_init.connect
-def _load_corpus(**_: Any) -> None:
+def _load_corpus(sender: Any = None, **_: Any) -> None:
     """Celery's Signal.send catches and only logs an Exception of a receiver: SystemExit gets
     through, so a worker that cannot load its corpus stops (and fails its healthcheck) instead
     of letting each child load it lazily."""
     try:
+        if not _needs_corpus(sender):
+            log.info("corpus_not_needed")
+            return
         _Process.retriever = startup_retriever(get_settings())
     except Exception as exc:
         log.error("corpus_load_failed", error=type(exc).__name__)

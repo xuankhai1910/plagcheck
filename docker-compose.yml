@@ -1,5 +1,5 @@
-# `make up`: postgres + redis, migrations, then api + worker + beat (PLAN M4 T0, T5: beat sends
-# the sweeper every sweeper.interval). `tools` (profile `tools`) runs tests and eval scripts in
+# `make up`: postgres + redis, migrations, then api + worker + worker-io + beat (PLAN M4 T0,
+# T5, T6b: beat sends the sweeper every sweeper.interval, worker-io runs it). `tools` (profile `tools`) runs tests and eval scripts in
 # the dev image.
 name: plagcheck
 
@@ -73,7 +73,7 @@ services:
   worker:
     <<: *app
     command: ["celery", "-A", "plagcheck.service.worker.app", "worker",
-              "-Q", "check,ingest,webhook,maintenance", "--prefetch-multiplier=1",
+              "-Q", "check,ingest", "--prefetch-multiplier=1",
               "--concurrency=${WORKER_CONCURRENCY:-2}", "--loglevel=INFO"]
     # --loglevel=INFO: structlog lines of the tasks go through Celery's stdout redirect at INFO
     # (worker_redirect_stdouts_level); the default WARNING level would drop them.
@@ -93,6 +93,24 @@ services:
     # the cap is swapped (measured: a 60 s check took 188 s) instead of killed.
     mem_limit: ${WORKER_MEM_LIMIT:-4g}
     memswap_limit: ${WORKER_MEM_LIMIT:-4g}
+
+  # Webhooks, outbox poll and sweeper in a container of their own (PLAN M4 T6b): long checks
+  # never delay them, and the sweeper outlives a dead `worker`. Does not load the corpus
+  # (worker_init: not listening to `check`).
+  worker-io:
+    <<: *app
+    command: ["celery", "-A", "plagcheck.service.worker.app", "worker",
+              "-Q", "webhook,maintenance", "--prefetch-multiplier=1",
+              "--concurrency=${WORKER_IO_CONCURRENCY:-4}", "--loglevel=INFO"]
+    healthcheck:
+      test: ["CMD-SHELL", "celery -A plagcheck.service.worker.app inspect ping -d celery@$$HOSTNAME -t 5"]
+      interval: 10s
+      timeout: 15s
+      retries: 12
+    # No swap, as for `worker`. Measured with 4 children (make test-int): ~460 MiB at rest, peak
+    # 534 MiB (findings/worker-ram.md); every process imports the whole service.
+    mem_limit: ${WORKER_IO_MEM_LIMIT:-1g}
+    memswap_limit: ${WORKER_IO_MEM_LIMIT:-1g}
 
   beat:
     <<: *app

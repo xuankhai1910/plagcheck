@@ -16,13 +16,16 @@ services:
   # Sweeper every 3 s (the tests backdate rows and files instead of shortening thresholds).
   # Webhook (PLAN M4 T6, test_webhook_retry.py): retries after 2 s then 3 s, outbox poll every
   # 1 s, timeout 2 s (the receiver's slow mode waits 5 s).
-  # Children: every task's child is replaced by memory (1 KiB is always passed) and never by
-  # task count, so the replacement test turns red when the memory limit is not applied.
+  # Children of `worker`: every task's child is replaced by memory (1 KiB is always passed) and
+  # never by task count, so the replacement test turns red when the memory limit is not applied.
+  # worker-io keeps the default child limits.
   worker:
     environment:
-      PLAGCHECK_SWEEPER__INTERVAL: PT3S
       PLAGCHECK_WORKER__MAX_MEMORY_PER_CHILD_KIB: "1"
       PLAGCHECK_WORKER__MAX_TASKS_PER_CHILD: "1000000"
+  worker-io:
+    environment:
+      PLAGCHECK_SWEEPER__INTERVAL: PT3S
       PLAGCHECK_WEBHOOK__RETRY_BACKOFF_S: "[2,3]"
       PLAGCHECK_WEBHOOK__POLL_INTERVAL: PT1S
       PLAGCHECK_WEBHOOK__TIMEOUT_S: "2"

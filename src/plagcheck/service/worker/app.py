@@ -1,6 +1,7 @@
 """Celery application (ARCHITECTURE.md §3.2): broker = ``Settings.infra.redis_url``.
 
-Four queues: ``check`` (default), ``ingest``, ``webhook``, ``maintenance``. Child lifetime
+Four queues: ``check`` (default) and ``ingest``, run by the compose service ``worker``;
+``webhook`` and ``maintenance``, run by ``worker-io`` (PLAN M4 T6b). Child lifetime
 (``worker.max_memory_per_child_kib``, ``worker.max_tasks_per_child``), the check time limit and
 the beat schedules of the sweeper (PLAN M4 T5) and of the outbox poll (T6) come from
 ``Settings``; ``acks_late`` is T8.

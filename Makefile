@@ -86,7 +86,7 @@ test-int:
 	$(INT_COMPOSE) build api
 	$(INT_COMPOSE) up -d --wait postgres redis receiver
 	$(INT_COMPOSE) run --rm --no-deps api alembic upgrade head
-	$(INT_COMPOSE) up -d --wait --force-recreate api worker beat
+	$(INT_COMPOSE) up -d --wait --force-recreate api worker worker-io beat
 	$(UV) run pytest -m integration
 
 test-int-down:
@@ -196,12 +196,12 @@ worker-mem: $(DEV_STAMP)
 demo: $(DEV_STAMP)
 	@$(COMPOSE) --progress quiet run --rm tools python -m eval.demo $(ARGS)
 
-# postgres + redis, then the migrations, then api + worker + beat (built from the runtime image).
+# postgres + redis, then the migrations, then api + both workers + beat (built from the runtime image).
 up:
 	$(COMPOSE) build api
 	$(COMPOSE) up -d --wait postgres redis
 	$(COMPOSE) run --rm --no-deps api alembic upgrade head
-	$(COMPOSE) up -d --wait api worker beat
+	$(COMPOSE) up -d --wait api worker worker-io beat
 
 down:
 	$(COMPOSE) down
