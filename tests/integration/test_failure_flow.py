@@ -289,9 +289,17 @@ def test_children_are_replaced_when_over_the_memory_limit(client: Client) -> Non
 
 
 def insert_row(
-    db: Engine, client: Client, status: str, *, age: timedelta, started_age: timedelta | None
+    db: Engine,
+    client: Client,
+    status: str,
+    *,
+    age: timedelta,
+    started_age: timedelta | None,
+    check_id: str | None = None,
 ) -> str:
-    check_id = new_check_id()
+    """Commit a check row. Its files go first: beat sweeps every 3 s, and a row committed before
+    its upload can be swept (failed, files deleted) before the file lands."""
+    check_id = check_id or new_check_id()
     with Session(db) as session, session.begin():
         found = client_by_key(session, client.key)
         assert found is not None
@@ -330,8 +338,11 @@ def plant_result(check_id: str, day: str, *, old: bool) -> str:
 
 
 def test_sweeper_runs_a_queued_check_whose_job_was_lost(client: Client, db: Engine) -> None:
-    check_id = insert_row(db, client, "queued", age=timedelta(hours=1), started_age=None)
-    plant_upload(check_id)  # no job was ever sent
+    check_id = new_check_id()
+    plant_upload(check_id)
+    insert_row(  # no job was ever sent
+        db, client, "queued", age=timedelta(hours=1), started_age=None, check_id=check_id
+    )
     payload = wait("check.completed", lambda: event_for(client, check_id))
     assert payload["type"] == "check.completed"
     assert row(db, check_id).status == "done"
@@ -339,11 +350,17 @@ def test_sweeper_runs_a_queued_check_whose_job_was_lost(client: Client, db: Engi
 
 
 def test_sweeper_fails_a_check_stuck_in_rendering(client: Client, db: Engine) -> None:
-    check_id = insert_row(
-        db, client, "rendering", age=timedelta(hours=3), started_age=timedelta(hours=2)
-    )
+    check_id = new_check_id()
     plant_upload(check_id)
     folder = plant_result(check_id, "2026-01-02", old=False)
+    insert_row(
+        db,
+        client,
+        "rendering",
+        age=timedelta(hours=3),
+        started_age=timedelta(hours=2),
+        check_id=check_id,
+    )
     payload = wait("check.failed", lambda: event_for(client, check_id))
     assert payload["error_code"] == "INTERNAL"
     failed = row(db, check_id)
