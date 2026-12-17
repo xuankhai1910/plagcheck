@@ -121,3 +121,20 @@ Trước đây chỉ có unit test bắn `TimeLimitExceeded` giả. Thử tay tr
 - Bài ngắn nộp ngay sau đó: `done` sau 2,1 s. Pool đã thay con bị giết.
 
 **Test tự động:** `test_check_over_the_hard_time_limit_fails_internal` (`tests/integration/test_failure_flow.py`). Gửi job với `time_limit=3` trong message (header `timelimit` của Celery thắng `time_limit` của task), nên không đổi cấu hình stack, không ảnh hưởng test khác. Kiểm: `failed INTERNAL` trong < 30 s (không phải sweeper, ngưỡng 20 phút), đúng một `check.failed`, upload và thư mục kết quả bị xóa, log `reason=time_limit`, check tiếp theo vẫn xong. Đột biến: handler bỏ qua `TimeLimitExceeded` → test đỏ (`check.failed: not within 30 s`).
+
+### 7. `worker-io` (T6b, 2026-12-17)
+
+Đo trong một lượt `make test-int` (75 test, ~10 phút; beat 3 s, poll outbox 1 s, concurrency 4, giới hạn con mặc định 1 GiB / 100 task). Lấy mẫu vài giây một lần bằng `docker stats` và cgroup (`memory.current`, `memory.peak`); kết nối đọc từ `pg_stat_activity`.
+
+| | `worker-io` |
+|---|---|
+| Rảnh / ổn định (`memory.current`) | 445–475 MiB |
+| Cao nhất theo `docker stats` | 525 MiB |
+| Đỉnh cgroup (`memory.peak`) | **534 MiB** |
+| PSS mỗi tiến trình (chính + 4 con) | 84–106 MiB |
+| Kết nối Postgres cùng lúc | nhiều nhất 3 |
+
+- Không nạp kho (log `corpus_not_needed`, không có `corpus_loaded`). Phần lớn RAM là code: mỗi tiến trình import cả service, gồm WeasyPrint và PyMuPDF qua `service/checks.py`.
+- Sau ~10 phút RAM không tăng dần. Chưa đo chạy nhiều giờ, cũng chưa đo `delete_orphans` trên thư mục kết quả lớn.
+- Healthcheck chạy thêm một tiến trình `celery inspect` mỗi 10 s trong cùng container, góp vào phần đỉnh.
+- Giới hạn đặt: `1g`, gần gấp đôi đỉnh.

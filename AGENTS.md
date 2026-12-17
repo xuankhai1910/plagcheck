@@ -61,7 +61,7 @@ docs/
 - Lint/format: **ruff**. Type check: **mypy** (strict cho `engine/`). Test: **pytest** (+ pytest-cov).
 - Lệnh chuẩn (đặt trong `Makefile`): `make quick`, `make lint`, `make type`, `make test`, `make cov`, `make test-docker`, `make test-int` (cần Docker), `make up`, `make down`, `make migrate`.
 - Image dev (`tools`) chỉ build lại khi `Dockerfile` / `pyproject.toml` / `uv.lock` đổi (stamp `storage/.dev-image.stamp`); source được mount vào container. Ép build: `make image`.
-- Docker Compose: `api`, `worker`, `beat`, `postgres`, `redis`. Image phải có `poppler-utils` và font Noto (tiếng Việt) cho WeasyPrint.
+- Docker Compose: `api`, `worker`, `worker-io`, `beat`, `postgres`, `redis`. Image phải có `poppler-utils` và font Noto (tiếng Việt) cho WeasyPrint.
 
 ## 5. Cách làm việc
 
