@@ -41,7 +41,7 @@ Service gồm 12 module. 4 module đầu là hạ tầng thông thường; modul
 - **Nhiệm vụ:** chạy các tác vụ nặng ngoài request: ingest, check, sinh PDF, gửi webhook, dọn dẹp.
 - **Cách làm:** 4 queue riêng — `check` (ưu tiên), `ingest` (nạp kho hàng loạt không chặn check), `webhook`, `maintenance`. Cấu hình `prefetch=1`, `acks_late`, giới hạn thời gian mỗi task, `max_tasks_per_child` để tránh rò RAM từ thư viện PDF. Celery beat chạy dọn file hết hạn. Theo dõi bằng Flower.
 - **Hai service worker** (M4 T6b), cùng image: `worker` nghe `check`, `ingest`; `worker-io` nghe `webhook`, `maintenance` (gửi webhook, poll outbox, sweeper). Check dài không làm trễ webhook và sweep; container `worker` chết thì sweeper ở `worker-io` vẫn đánh `failed` các check kẹt. `beat` là service riêng, chỉ gửi lịch.
-- **Kho trong RAM** (tới M3) chỉ nạp ở worker nghe queue cần kho (`check`). `ingest` không cần: trích xuất và fingerprint không đọc kho.
+- **Kho trong RAM** (tới M3) chỉ nạp ở worker nghe queue cần kho (`check`). `ingest` không cần: trích xuất và fingerprint không đọc kho (TẠM, DECISIONS 2026-12-17).
 - **Khó:** task CPU dài, file PDF lỗi làm treo worker → luôn có timeout và trạng thái `failed` kèm mã lỗi.
 
 ### 3.3 Lưu file
